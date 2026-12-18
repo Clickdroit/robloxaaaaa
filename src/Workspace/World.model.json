@@ -1,0 +1,33 @@
+{
+  "className": "Folder",
+  "children": [
+    {
+      "name": "Ground",
+      "className": "Part",
+      "properties": {
+        "Size": [270, 1, 84],
+        "CFrame": [0, -0.5, 10, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+        "Anchored": true,
+        "Color": [0.431, 0.6, 0.349],
+        "Material": "Grass",
+        "TopSurface": "Smooth",
+        "BottomSurface": "Smooth"
+      }
+    },
+    {
+      "name": "SpawnLocation",
+      "className": "SpawnLocation",
+      "properties": {
+        "Size": [12, 1, 10],
+        "CFrame": [0, 0.5, 34, 1, 0, 0, 0, 1, 0, 0, 0, 1],
+        "Anchored": true,
+        "Neutral": true,
+        "Duration": 0,
+        "Color": [0.839, 0.769, 0.659],
+        "Material": "Concrete",
+        "TopSurface": "Smooth",
+        "BottomSurface": "Smooth"
+      }
+    }
+  ]
+}

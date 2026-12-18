@@ -1,0 +1,55 @@
+{
+  "name": "PizzeriaTycoon",
+  "tree": {
+    "$className": "DataModel",
+
+    "Workspace": {
+      "$className": "Workspace",
+      "$ignoreUnknownInstances": true,
+      "World": { "$path": "src/Workspace/World.model.json" },
+      "Plots": { "$className": "Folder" }
+    },
+
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Brightness": 2,
+        "ClockTime": 14.5,
+        "Ambient": [0.35, 0.34, 0.38],
+        "OutdoorAmbient": [0.5, 0.5, 0.55],
+        "GeographicLatitude": 45
+      }
+    },
+
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$className": "Folder",
+        "Config": { "$path": "src/ReplicatedStorage/Shared/Config.luau" },
+        "Remotes": {
+          "$className": "Folder",
+          "RequestUpgrade": { "$className": "RemoteEvent" }
+        }
+      }
+    },
+
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "TycoonServer": { "$path": "src/ServerScriptService/TycoonServer.server.luau" },
+      "PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder.luau" }
+    },
+
+    "StarterGui": {
+      "$className": "StarterGui",
+      "HudGui": { "$path": "src/StarterGui/HudGui.model.json" }
+    },
+
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Hud": { "$path": "src/StarterPlayerScripts/Hud.client.luau" }
+      }
+    }
+  }
+}
