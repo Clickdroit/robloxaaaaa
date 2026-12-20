@@ -91,8 +91,8 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit le four à pizza (le collecteur) et son enseigne dans parent.
--- Renvoie le texte de l'enseigne (pour pouvoir le modifier plus tard).
-local function createOven(parent: Instance, center: Vector3, ownerName: string): TextLabel
+-- "level" est le niveau de départ du four. Renvoie le texte de l'enseigne.
+local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): TextLabel
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 
@@ -178,7 +178,7 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string):
 	label.Font = Enum.Font.GothamBold
 	label.TextScaled = true
 	label.TextWrapped = true
-	label.Text = PlotBuilder.makeSignText(ownerName, 1)
+	label.Text = PlotBuilder.makeSignText(ownerName, level)
 	label.Parent = billboard
 
 	oven.Parent = parent
@@ -190,9 +190,9 @@ end
 -- Fonctions publiques (utilisées par TycoonServer)
 ------------------------------------------------------------------------------
 
--- Construit la parcelle complète (sol, bordures, four) autour de "center".
--- Renvoie : la parcelle et le texte de l'enseigne.
-function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3): (Model, TextLabel)
+-- Construit la parcelle complète (sol, bordures, four) autour de "center",
+-- avec un four au niveau "level". Renvoie : la parcelle et le texte de l'enseigne.
+function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, TextLabel)
 	local half = PLOT_SIZE / 2
 
 	local plot = Instance.new("Model")
@@ -224,7 +224,7 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	end
 
 	-- Le four à pizza (le collecteur d'argent).
-	local signLabel = createOven(plot, center, ownerName)
+	local signLabel = createOven(plot, center, ownerName, level)
 
 	return plot, signLabel
 end

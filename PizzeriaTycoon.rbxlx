@@ -103,6 +103,266 @@ return Config
     </Properties>
     <Item class="ModuleScript" referent="7">
       <Properties>
+        <string name="Name">PlayerStore</string>
+        <string name="Source"><![CDATA[--!strict
+--[[
+	PlayerStore (module serveur)
+	Garde l'argent et le niveau du four de chaque joueur dans le stockage de Roblox
+	(DataStore). Chaque joueur a sa propre fiche, rangée sous la clé "Player_" .. UserId.
+
+	Pour éviter que deux serveurs écrasent la même fiche (reconnexion rapide, téléportation),
+	la fiche porte un verrou de session : quand un serveur charge la fiche, il pose un badge
+	(son identifiant de session + l'heure). Lui seul peut ensuite l'écrire, et il retire le
+	badge quand le joueur part ou quand la sauvegarde est terminée.
+]]
+
+local DataStoreService = game:GetService("DataStoreService")
+local HttpService = game:GetService("HttpService")
+
+local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
+local DATA_VERSION = 1 -- version de la fiche (utile pour la modifier plus tard)
+local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
+local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
+local MAX_MONEY = 1_000_000_000_000_000 -- plafond de sécurité pour l'argent
+local MAX_LEVEL = 1_000_000 -- plafond de sécurité pour le niveau
+
+local store = DataStoreService:GetDataStore(STORE_NAME)
+
+-- Pour chaque joueur connecté : l'identifiant de sa session (le propriétaire du verrou).
+local sessionByPlayer: { [Player]: string } = {}
+
+-- Les données d'un joueur.
+export type PlayerData = {
+	version: number,
+	money: number, -- argent du joueur (entier >= 0)
+	level: number, -- niveau du four (entier >= 1)
+}
+
+local PlayerStore = {}
+
+------------------------------------------------------------------------------
+-- Petites fonctions
+------------------------------------------------------------------------------
+
+-- Clé de la fiche d'un joueur (toujours le UserId, jamais le pseudo).
+local function getKey(player: Player): string
+	return "Player_" .. player.UserId
+end
+
+-- Vérifie les données chargées et renvoie des valeurs sûres.
+-- Argent : entier entre 0 et MAX_MONEY. Niveau : entier entre 1 et MAX_LEVEL.
+local function sanitize(raw: any): PlayerData
+	local money = 0
+	local level = 1
+
+	if type(raw) == "table" then
+		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
+		if type(raw.money) == "number" and raw.money >= 0 and raw.money < math.huge then
+			money = math.min(math.floor(raw.money), MAX_MONEY)
+		end
+		if type(raw.level) == "number" and raw.level >= 1 and raw.level < math.huge then
+			level = math.min(math.floor(raw.level), MAX_LEVEL)
+		end
+	end
+
+	return { version = DATA_VERSION, money = money, level = level }
+end
+
+-- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
+local function sameData(a: any, b: PlayerData): boolean
+	return type(a) == "table" and a.version == b.version and a.money == b.money and a.level == b.level
+end
+
+-- Attend un peu avant de réessayer (1 s après l'essai 1, 2 s après l'essai 2).
+local function waitBeforeRetry(attempt: number)
+	if attempt < MAX_ATTEMPTS then
+		task.wait(attempt)
+	end
+end
+
+------------------------------------------------------------------------------
+-- Charger et sauvegarder
+------------------------------------------------------------------------------
+
+-- Charge la fiche d'un joueur et pose le verrou de session.
+-- Renvoie (true, données) si ça a marché, (false, nil) sinon.
+-- En cas d'échec, l'appelant ne doit PAS sauvegarder (pour ne pas écraser les vraies données).
+function PlayerStore.load(player: Player): (boolean, PlayerData?)
+	local key = getKey(player)
+	local sessionId = HttpService:GenerateGUID(false)
+
+	for attempt = 1, MAX_ATTEMPTS do
+		local claimed = false
+		local loaded: PlayerData? = nil
+
+		local ok, err = pcall(function()
+			store:UpdateAsync(key, function(old: any)
+				-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
+				claimed = false
+				loaded = nil
+				local now = os.time()
+
+				local record = if type(old) == "table" then old else {}
+				local lock = record.lock
+
+				-- Un autre serveur (ou une ancienne session) tient-il la fiche ?
+				if
+					type(lock) == "table"
+					and lock.owner ~= sessionId
+					and type(lock.at) == "number"
+					and now - lock.at < LOCK_LEASE_SECONDS
+				then
+					return nil -- on annule l'écriture
+				end
+
+				-- On nettoie les données, on pose notre verrou et on garde les données lues.
+				local data = sanitize(record.data)
+				record.data = data
+				record.lock = { owner = sessionId, at = now }
+				claimed = true
+				loaded = data
+				return record
+			end)
+		end)
+
+		if ok and claimed then
+			sessionByPlayer[player] = sessionId
+			return true, loaded
+		end
+
+		if not ok then
+			warn(
+				string.format(
+					"Chargement impossible pour %s (essai %d/%d) : %s",
+					player.Name,
+					attempt,
+					MAX_ATTEMPTS,
+					tostring(err)
+				)
+			)
+		else
+			warn(
+				string.format(
+					"Fiche de %s déjà utilisée par un autre serveur (essai %d/%d)",
+					player.Name,
+					attempt,
+					MAX_ATTEMPTS
+				)
+			)
+		end
+
+		waitBeforeRetry(attempt)
+	end
+
+	return false, nil
+end
+
+-- Sauvegarde l'argent et le niveau d'un joueur.
+-- releaseLock = true quand le joueur part : on retire aussi le verrou de session.
+-- Renvoie true si la sauvegarde a réussi.
+function PlayerStore.save(player: Player, money: number, level: number, releaseLock: boolean): boolean
+	local sessionId = sessionByPlayer[player]
+	if not sessionId then
+		-- Aucune fiche chargée par ce serveur : on ne sauvegarde rien.
+		return false
+	end
+
+	local key = getKey(player)
+	local newData = sanitize({ money = money, level = level })
+	local saved = false
+
+	for attempt = 1, MAX_ATTEMPTS do
+		local written = false
+		local lockLost = false
+
+		local ok, err = pcall(function()
+			store:UpdateAsync(key, function(old: any)
+				-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
+				written = false
+				lockLost = false
+
+				-- La fiche doit encore nous appartenir (même verrou de session).
+				if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
+					-- Réponse perdue : notre sauvegarde précédente est peut-être déjà passée
+					-- (données déjà écrites et verrou déjà retiré). Dans ce cas, c'est réussi.
+					if releaseLock and type(old) == "table" and old.lock == nil and sameData(old.data, newData) then
+						written = true
+						return nil
+					end
+					lockLost = true
+					return nil -- on annule l'écriture
+				end
+
+				old.data = newData
+				old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
+				written = true
+				return old
+			end)
+		end)
+
+		if ok and written then
+			saved = true
+			break
+		end
+
+		if ok and lockLost then
+			-- Un autre serveur a repris la fiche : on n'écrit pas par-dessus.
+			warn(string.format("Sauvegarde annulée pour %s : la fiche n'appartient plus à ce serveur", player.Name))
+			break
+		end
+
+		if not ok then
+			warn(
+				string.format(
+					"Sauvegarde impossible pour %s (essai %d/%d) : %s",
+					player.Name,
+					attempt,
+					MAX_ATTEMPTS,
+					tostring(err)
+				)
+			)
+			waitBeforeRetry(attempt)
+		end
+	end
+
+	if releaseLock then
+		sessionByPlayer[player] = nil
+	end
+
+	return saved
+end
+
+-- Retire le verrou de session sans changer les données.
+-- Utile si le joueur part pendant le chargement de sa fiche.
+function PlayerStore.release(player: Player)
+	local sessionId = sessionByPlayer[player]
+	if not sessionId then
+		return
+	end
+	sessionByPlayer[player] = nil
+
+	local key = getKey(player)
+	local ok, err = pcall(function()
+		store:UpdateAsync(key, function(old: any)
+			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
+				return nil
+			end
+			old.lock = nil
+			return old
+		end)
+	end)
+
+	if not ok then
+		warn(string.format("Libération du verrou impossible pour %s : %s", player.Name, tostring(err)))
+	end
+end
+
+return PlayerStore
+]]></string>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="8">
+      <Properties>
         <string name="Name">PlotBuilder</string>
         <string name="Source"><![CDATA[--!strict
 --[[
@@ -197,8 +457,8 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit le four à pizza (le collecteur) et son enseigne dans parent.
--- Renvoie le texte de l'enseigne (pour pouvoir le modifier plus tard).
-local function createOven(parent: Instance, center: Vector3, ownerName: string): TextLabel
+-- "level" est le niveau de départ du four. Renvoie le texte de l'enseigne.
+local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): TextLabel
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 
@@ -284,7 +544,7 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string):
 	label.Font = Enum.Font.GothamBold
 	label.TextScaled = true
 	label.TextWrapped = true
-	label.Text = PlotBuilder.makeSignText(ownerName, 1)
+	label.Text = PlotBuilder.makeSignText(ownerName, level)
 	label.Parent = billboard
 
 	oven.Parent = parent
@@ -296,9 +556,9 @@ end
 -- Fonctions publiques (utilisées par TycoonServer)
 ------------------------------------------------------------------------------
 
--- Construit la parcelle complète (sol, bordures, four) autour de "center".
--- Renvoie : la parcelle et le texte de l'enseigne.
-function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3): (Model, TextLabel)
+-- Construit la parcelle complète (sol, bordures, four) autour de "center",
+-- avec un four au niveau "level". Renvoie : la parcelle et le texte de l'enseigne.
+function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, TextLabel)
 	local half = PLOT_SIZE / 2
 
 	local plot = Instance.new("Model")
@@ -330,7 +590,7 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	end
 
 	-- Le four à pizza (le collecteur d'argent).
-	local signLabel = createOven(plot, center, ownerName)
+	local signLabel = createOven(plot, center, ownerName, level)
 
 	return plot, signLabel
 end
@@ -344,19 +604,21 @@ return PlotBuilder
 ]]></string>
       </Properties>
     </Item>
-    <Item class="Script" referent="8">
+    <Item class="Script" referent="9">
       <Properties>
         <string name="Name">TycoonServer</string>
         <token name="RunContext">0</token>
         <string name="Source"><![CDATA[--!strict
 --[[
 	TycoonServer
-	Script serveur du tycoon "Pizzeria" (étape 1).
+	Script serveur du tycoon "Pizzeria".
 
 	Règle d'or : c'est le serveur qui décide de tout.
+	- Il charge l'argent et le niveau du four de chaque joueur (module PlayerStore).
 	- Il donne une parcelle à chaque joueur (ou le met en attente).
 	- Il ajoute l'argent toutes les X secondes.
 	- Il vérifie l'argent et applique les achats.
+	- Il sauvegarde l'argent et le niveau (départ, arrêt du serveur, toutes les 90 s).
 	Le client ne fait qu'afficher ce que le serveur décide.
 	Le décor (parcelle, four, enseigne) est construit par le module PlotBuilder.
 ]]
@@ -369,14 +631,18 @@ local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 
--- Le module qui construit le décor (dans le même dossier ServerScriptService).
+-- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
+local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
 
 -- Délai minimum entre deux demandes d'amélioration d'un même joueur (anti-spam).
 local UPGRADE_COOLDOWN = 0.2
+
+-- Intervalle de la sauvegarde automatique (en secondes).
+local AUTOSAVE_INTERVAL = 90
 
 ------------------------------------------------------------------------------
 -- Le sol doit être assez large pour toutes les parcelles
@@ -399,7 +665,6 @@ type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
 	model: Model, -- la parcelle elle-même
 	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
-	level: number, -- niveau du four (seul le serveur le décide)
 }
 
 -- Pour chaque joueur qui a une parcelle : ses données.
@@ -407,6 +672,12 @@ local plotsByPlayer: { [Player]: PlotData } = {}
 
 -- Pour chaque joueur : sa valeur "Argent" (créée à son arrivée).
 local moneyByPlayer: { [Player]: IntValue } = {}
+
+-- Pour chaque joueur : le niveau de son four (même s'il attend une parcelle).
+local levelByPlayer: { [Player]: number } = {}
+
+-- Pour chaque joueur : true si sa fiche a bien été chargée (on peut alors sauvegarder).
+local saveEnabledByPlayer: { [Player]: boolean } = {}
 
 -- Emplacements déjà pris (true = pris).
 local usedSlots: { [number]: boolean } = {}
@@ -446,9 +717,10 @@ end
 local function givePlot(player: Player, slot: number)
 	usedSlots[slot] = true
 
-	-- 1. On construit la parcelle et le four (le décor est dans PlotBuilder).
+	-- 1. On construit la parcelle et le four au niveau du joueur (1 par défaut).
+	local level = levelByPlayer[player] or 1
 	local center = getSlotCenter(slot)
-	local plot, signLabel = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center)
+	local plot, signLabel = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, level)
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
@@ -456,7 +728,6 @@ local function givePlot(player: Player, slot: number)
 		slot = slot,
 		model = plot,
 		signLabel = signLabel,
-		level = 1,
 	}
 
 	-- 3. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
@@ -468,8 +739,8 @@ local function givePlot(player: Player, slot: number)
 	end
 	player.CharacterAdded:Connect(moveCharacter)
 
-	-- 4. On prévient le client : le four est prêt (niveau 1).
-	player:SetAttribute("OvenLevel", 1)
+	-- 4. On prévient le client : le four est prêt (niveau chargé ou 1).
+	player:SetAttribute("OvenLevel", level)
 end
 
 ------------------------------------------------------------------------------
@@ -495,7 +766,30 @@ local function onPlayerAdded(player: Player)
 	leaderstats.Parent = player
 	moneyByPlayer[player] = money
 
-	-- 2. Une parcelle libre ? Sinon, le joueur attend son tour.
+	-- 2. Charger la fiche du joueur (argent et niveau du four).
+	--    Pendant ce temps, le HUD affiche "Préparation de ta parcelle…".
+	local loadedOk, saved = PlayerStore.load(player)
+
+	-- Le joueur est-il parti pendant le chargement ?
+	if not moneyByPlayer[player] then
+		if loadedOk then
+			PlayerStore.release(player) -- on retire le verrou posé par le chargement
+		end
+		return
+	end
+
+	if loadedOk and saved then
+		-- Fiche chargée : on reprend l'argent et le niveau sauvegardés.
+		money.Value = saved.money
+		levelByPlayer[player] = saved.level
+		saveEnabledByPlayer[player] = true
+	else
+		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
+		levelByPlayer[player] = 1
+		saveEnabledByPlayer[player] = false
+	end
+
+	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
 	local slot = findFreeSlot()
 	if slot then
 		givePlot(player, slot)
@@ -508,8 +802,17 @@ end
 
 -- Appelé quand un joueur quitte la partie.
 local function onPlayerRemoving(player: Player)
+	-- 1. Lire l'argent et le niveau AVANT toute attente (le joueur peut être détruit après).
+	local money = moneyByPlayer[player]
+	local savedMoney = if money then money.Value else 0
+	local savedLevel = levelByPlayer[player] or 1
+	local canSave = saveEnabledByPlayer[player] == true
+
+	-- 2. Nettoyer les données du joueur.
 	lastUpgradeRequest[player] = nil
 	moneyByPlayer[player] = nil
+	levelByPlayer[player] = nil
+	saveEnabledByPlayer[player] = nil
 
 	-- S'il attendait une parcelle, on le retire de la file d'attente.
 	local waitingIndex = table.find(waitingPlayers, player)
@@ -518,19 +821,23 @@ local function onPlayerRemoving(player: Player)
 	end
 
 	local data = plotsByPlayer[player]
-	if not data then
-		return
+	if data then
+		plotsByPlayer[player] = nil
+
+		-- On libère l'emplacement et on enlève la parcelle de la partie.
+		usedSlots[data.slot] = nil
+		data.model:Destroy()
+
+		-- Une place vient de se libérer : on la donne au premier joueur qui attend.
+		local nextPlayer = table.remove(waitingPlayers, 1)
+		if nextPlayer then
+			givePlot(nextPlayer, data.slot)
+		end
 	end
-	plotsByPlayer[player] = nil
 
-	-- On libère l'emplacement et on enlève la parcelle de la partie.
-	usedSlots[data.slot] = nil
-	data.model:Destroy()
-
-	-- Une place vient de se libérer : on la donne au premier joueur qui attend.
-	local nextPlayer = table.remove(waitingPlayers, 1)
-	if nextPlayer then
-		givePlot(nextPlayer, data.slot)
+	-- 3. Sauvegarder l'argent et le niveau, et libérer le verrou de session.
+	if canSave then
+		PlayerStore.save(player, savedMoney, savedLevel, true)
 	end
 end
 
@@ -554,7 +861,8 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	lastUpgradeRequest[player] = now
 
 	-- 3. Le serveur calcule le prix lui-même (il ne fait pas confiance au client).
-	local price: number = Config.getUpgradePrice(data.level)
+	local level = levelByPlayer[player]
+	local price: number = Config.getUpgradePrice(level)
 	local money = moneyByPlayer[player]
 
 	-- 4. Le joueur a-t-il assez d'argent ?
@@ -564,12 +872,12 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 
 	-- 5. Achat accepté : on retire l'argent et on améliore le four.
 	money.Value -= price
-	data.level += 1
-	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, data.level)
+	levelByPlayer[player] = level + 1
+	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level + 1)
 
 	-- Le client lit cet attribut pour afficher le niveau, le gain et le prix.
 	-- Un attribut est une petite valeur posée sur un objet, visible des deux côtés.
-	player:SetAttribute("OvenLevel", data.level)
+	player:SetAttribute("OvenLevel", level + 1)
 end)
 
 ------------------------------------------------------------------------------
@@ -581,9 +889,53 @@ task.spawn(function()
 		task.wait(Config.INCOME_INTERVAL)
 
 		-- Chaque joueur qui a une parcelle reçoit le gain de son four.
-		for player, data in plotsByPlayer do
-			moneyByPlayer[player].Value += Config.getIncome(data.level)
+		for player in plotsByPlayer do
+			moneyByPlayer[player].Value += Config.getIncome(levelByPlayer[player])
 		end
+	end
+end)
+
+------------------------------------------------------------------------------
+-- Sauvegarde automatique et arrêt du serveur
+------------------------------------------------------------------------------
+
+-- Toutes les 90 secondes, on sauvegarde les joueurs présents (pour perdre peu en cas de plantage).
+task.spawn(function()
+	while true do
+		task.wait(AUTOSAVE_INTERVAL)
+
+		for player, money in moneyByPlayer do
+			local level = levelByPlayer[player]
+			if saveEnabledByPlayer[player] == true and level then
+				PlayerStore.save(player, money.Value, level, false)
+			end
+		end
+	end
+end)
+
+-- Quand le serveur s'arrête, on sauvegarde tous les joueurs encore présents.
+game:BindToClose(function()
+	-- 1. Lire tout de suite l'argent et le niveau de chaque joueur.
+	type SaveItem = { player: Player, money: number, level: number }
+	local toSave: { SaveItem } = {}
+	for player, money in moneyByPlayer do
+		local level = levelByPlayer[player]
+		if saveEnabledByPlayer[player] == true and level then
+			table.insert(toSave, { player = player, money = money.Value, level = level })
+			saveEnabledByPlayer[player] = nil -- déjà pris en charge : PlayerRemoving n'a pas à recommencer
+		end
+	end
+
+	-- 2. Sauvegarder en parallèle, puis attendre la fin (30 secondes maximum au total).
+	local remaining = #toSave
+	for _, item in toSave do
+		task.spawn(function()
+			PlayerStore.save(item.player, item.money, item.level, true)
+			remaining -= 1
+		end)
+	end
+	while remaining > 0 do
+		task.wait()
 	end
 end)
 
@@ -596,23 +948,23 @@ Players.PlayerRemoving:Connect(onPlayerRemoving)
 
 -- Des joueurs peuvent déjà être présents quand le script démarre.
 for _, player in Players:GetPlayers() do
-	onPlayerAdded(player)
+	task.spawn(onPlayerAdded, player)
 end
 ]]></string>
       </Properties>
     </Item>
   </Item>
-  <Item class="StarterGui" referent="9">
+  <Item class="StarterGui" referent="10">
     <Properties>
       <string name="Name">StarterGui</string>
     </Properties>
-    <Item class="ScreenGui" referent="10">
+    <Item class="ScreenGui" referent="11">
       <Properties>
         <string name="Name">HudGui</string>
         <bool name="ResetOnSpawn">false</bool>
         <token name="ScreenInsets">2</token>
       </Properties>
-      <Item class="Frame" referent="11">
+      <Item class="Frame" referent="12">
         <Properties>
           <string name="Name">MainCard</string>
           <token name="AutomaticSize">2</token>
@@ -636,7 +988,7 @@ end
             <YO>0</YO>
           </UDim2>
         </Properties>
-        <Item class="UICorner" referent="12">
+        <Item class="UICorner" referent="13">
           <Properties>
             <string name="Name">UICorner</string>
             <UDim name="BottomLeftRadius">
@@ -657,7 +1009,7 @@ end
             </UDim>
           </Properties>
         </Item>
-        <Item class="UIPadding" referent="13">
+        <Item class="UIPadding" referent="14">
           <Properties>
             <string name="Name">UIPadding</string>
             <UDim name="PaddingBottom">
@@ -678,7 +1030,7 @@ end
             </UDim>
           </Properties>
         </Item>
-        <Item class="UIListLayout" referent="14">
+        <Item class="UIListLayout" referent="15">
           <Properties>
             <string name="Name">UIListLayout</string>
             <UDim name="Padding">
@@ -688,15 +1040,15 @@ end
             <token name="SortOrder">2</token>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="15">
+        <Item class="TextLabel" referent="16">
           <Properties>
             <string name="Name">MoneyCaption</string>
             <float name="BackgroundTransparency">1</float>
             <token name="Font">48</token>
             <int name="LayoutOrder">1</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
               <YO>14</YO>
             </UDim2>
@@ -711,15 +1063,15 @@ end
             <token name="TextYAlignment">1</token>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="16">
+        <Item class="TextLabel" referent="17">
           <Properties>
             <string name="Name">MoneyLabel</string>
             <float name="BackgroundTransparency">1</float>
             <token name="Font">48</token>
             <int name="LayoutOrder">2</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
               <YO>38</YO>
             </UDim2>
@@ -734,7 +1086,7 @@ end
             <token name="TextYAlignment">1</token>
           </Properties>
         </Item>
-        <Item class="Frame" referent="17">
+        <Item class="Frame" referent="18">
           <Properties>
             <string name="Name">Divider</string>
             <Color3 name="BackgroundColor3">
@@ -746,22 +1098,22 @@ end
             <int name="BorderSizePixel">0</int>
             <int name="LayoutOrder">3</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
               <YO>1</YO>
             </UDim2>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="18">
+        <Item class="TextLabel" referent="19">
           <Properties>
             <string name="Name">LevelLabel</string>
             <float name="BackgroundTransparency">1</float>
             <token name="Font">48</token>
             <int name="LayoutOrder">4</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
               <YO>22</YO>
             </UDim2>
@@ -776,15 +1128,15 @@ end
             <token name="TextYAlignment">1</token>
           </Properties>
         </Item>
-        <Item class="TextLabel" referent="19">
+        <Item class="TextLabel" referent="20">
           <Properties>
             <string name="Name">IncomeLabel</string>
             <float name="BackgroundTransparency">1</float>
             <token name="Font">46</token>
             <int name="LayoutOrder">5</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
               <YO>18</YO>
             </UDim2>
@@ -799,7 +1151,7 @@ end
             <token name="TextYAlignment">1</token>
           </Properties>
         </Item>
-        <Item class="TextButton" referent="20">
+        <Item class="TextButton" referent="21">
           <Properties>
             <string name="Name">UpgradeButton</string>
             <Color3 name="BackgroundColor3">
@@ -811,10 +1163,10 @@ end
             <token name="Font">48</token>
             <int name="LayoutOrder">6</int>
             <UDim2 name="Size">
-              <XS>0</XS>
-              <XO>256</XO>
+              <XS>1</XS>
+              <XO>0</XO>
               <YS>0</YS>
-              <YO>42</YO>
+              <YO>48</YO>
             </UDim2>
             <string name="Text">Améliorer — 25 €</string>
             <Color3 name="TextColor3">
@@ -824,7 +1176,7 @@ end
             </Color3>
             <float name="TextSize">16</float>
           </Properties>
-          <Item class="UICorner" referent="21">
+          <Item class="UICorner" referent="22">
             <Properties>
               <string name="Name">UICorner</string>
               <UDim name="BottomLeftRadius">
@@ -849,15 +1201,15 @@ end
       </Item>
     </Item>
   </Item>
-  <Item class="StarterPlayer" referent="22">
+  <Item class="StarterPlayer" referent="23">
     <Properties>
       <string name="Name">StarterPlayer</string>
     </Properties>
-    <Item class="StarterPlayerScripts" referent="23">
+    <Item class="StarterPlayerScripts" referent="24">
       <Properties>
         <string name="Name">StarterPlayerScripts</string>
       </Properties>
-      <Item class="LocalScript" referent="24">
+      <Item class="LocalScript" referent="25">
         <Properties>
           <string name="Name">Hud</string>
           <string name="Source"><![CDATA[--!strict
@@ -869,6 +1221,7 @@ end
 	- le bouton d'achat envoie juste une demande au serveur
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
+	Il adapte aussi la carte à la taille de l'écran (téléphone, tablette, ordinateur).
 ]]
 
 local Players = game:GetService("Players")
@@ -882,22 +1235,56 @@ local Config = require(Shared:WaitForChild("Config"))
 local RequestUpgrade = Shared:WaitForChild("Remotes"):WaitForChild("RequestUpgrade") :: RemoteEvent
 
 -- Les éléments de l'interface (créés dans StarterGui/HudGui).
-local hud = playerGui:WaitForChild("HudGui")
-local card = hud:WaitForChild("MainCard")
+local hud = playerGui:WaitForChild("HudGui") :: ScreenGui
+local card = hud:WaitForChild("MainCard") :: Frame
+local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
+local divider = card:WaitForChild("Divider") :: Frame
 local levelLabel = card:WaitForChild("LevelLabel") :: TextLabel
 local incomeLabel = card:WaitForChild("IncomeLabel") :: TextLabel
 local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
+local padding = card:WaitForChild("UIPadding") :: UIPadding
+local layout = card:WaitForChild("UIListLayout") :: UIListLayout
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")
 local money = leaderstats:WaitForChild("Argent") :: IntValue
+
+-- Réglages de mise en page (en pixels).
+local CARD_MAX_WIDTH = 280 -- largeur maximale de la carte
+local CARD_MARGIN = 16 -- marge entre la carte et les bords de l'écran
+local SMALL_SCREEN = 500 -- en dessous de 500 pixels de large ou de haut : mode compact
 
 -- Couleurs du bouton selon qu'on peut acheter ou non.
 local COLOR_BUTTON_ON = Color3.fromRGB(196, 76, 38)
 local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64)
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
+
+-- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
+local function applyLayout()
+	local screenSize = hud.AbsoluteSize
+	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
+
+	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
+	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
+	card.Size = UDim2.new(0, width, 0, 0)
+
+	-- 2. Marges intérieures et espace entre les lignes.
+	local paddingPx = if compact then 8 else 12
+	padding.PaddingTop = UDim.new(0, paddingPx)
+	padding.PaddingBottom = UDim.new(0, paddingPx)
+	padding.PaddingLeft = UDim.new(0, paddingPx)
+	padding.PaddingRight = UDim.new(0, paddingPx)
+	layout.Padding = UDim.new(0, if compact then 4 else 6)
+
+	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
+	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
+	moneyCaption.Visible = not compact
+	divider.Visible = not compact
+	moneyLabel.TextSize = if compact then 26 else 30
+	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
+end
 
 -- Affiche l'argent du joueur.
 local function refreshMoney()
@@ -966,7 +1353,11 @@ end)
 -- À chaque changement de niveau (décidé par le serveur), on rafraîchit l'affichage.
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
 
+-- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
+hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+
 -- Premier affichage.
+applyLayout()
 refreshMoney()
 refreshOven()
 ]]></string>
@@ -974,21 +1365,21 @@ refreshOven()
       </Item>
     </Item>
   </Item>
-  <Item class="Workspace" referent="25">
+  <Item class="Workspace" referent="26">
     <Properties>
       <string name="Name">Workspace</string>
       <bool name="NeedsPivotMigration">false</bool>
     </Properties>
-    <Item class="Folder" referent="26">
+    <Item class="Folder" referent="27">
       <Properties>
         <string name="Name">Plots</string>
       </Properties>
     </Item>
-    <Item class="Folder" referent="27">
+    <Item class="Folder" referent="28">
       <Properties>
         <string name="Name">World</string>
       </Properties>
-      <Item class="Part" referent="28">
+      <Item class="Part" referent="29">
         <Properties>
           <string name="Name">Ground</string>
           <bool name="Anchored">true</bool>
@@ -1017,7 +1408,7 @@ refreshOven()
           <token name="TopSurface">0</token>
         </Properties>
       </Item>
-      <Item class="SpawnLocation" referent="29">
+      <Item class="SpawnLocation" referent="30">
         <Properties>
           <string name="Name">SpawnLocation</string>
           <bool name="Anchored">true</bool>

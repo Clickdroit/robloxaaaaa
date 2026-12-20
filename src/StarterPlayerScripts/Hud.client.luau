@@ -7,6 +7,7 @@
 	- le bouton d'achat envoie juste une demande au serveur
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
+	Il adapte aussi la carte à la taille de l'écran (téléphone, tablette, ordinateur).
 ]]
 
 local Players = game:GetService("Players")
@@ -20,22 +21,56 @@ local Config = require(Shared:WaitForChild("Config"))
 local RequestUpgrade = Shared:WaitForChild("Remotes"):WaitForChild("RequestUpgrade") :: RemoteEvent
 
 -- Les éléments de l'interface (créés dans StarterGui/HudGui).
-local hud = playerGui:WaitForChild("HudGui")
-local card = hud:WaitForChild("MainCard")
+local hud = playerGui:WaitForChild("HudGui") :: ScreenGui
+local card = hud:WaitForChild("MainCard") :: Frame
+local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
+local divider = card:WaitForChild("Divider") :: Frame
 local levelLabel = card:WaitForChild("LevelLabel") :: TextLabel
 local incomeLabel = card:WaitForChild("IncomeLabel") :: TextLabel
 local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
+local padding = card:WaitForChild("UIPadding") :: UIPadding
+local layout = card:WaitForChild("UIListLayout") :: UIListLayout
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")
 local money = leaderstats:WaitForChild("Argent") :: IntValue
+
+-- Réglages de mise en page (en pixels).
+local CARD_MAX_WIDTH = 280 -- largeur maximale de la carte
+local CARD_MARGIN = 16 -- marge entre la carte et les bords de l'écran
+local SMALL_SCREEN = 500 -- en dessous de 500 pixels de large ou de haut : mode compact
 
 -- Couleurs du bouton selon qu'on peut acheter ou non.
 local COLOR_BUTTON_ON = Color3.fromRGB(196, 76, 38)
 local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64)
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
+
+-- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
+local function applyLayout()
+	local screenSize = hud.AbsoluteSize
+	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
+
+	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
+	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
+	card.Size = UDim2.new(0, width, 0, 0)
+
+	-- 2. Marges intérieures et espace entre les lignes.
+	local paddingPx = if compact then 8 else 12
+	padding.PaddingTop = UDim.new(0, paddingPx)
+	padding.PaddingBottom = UDim.new(0, paddingPx)
+	padding.PaddingLeft = UDim.new(0, paddingPx)
+	padding.PaddingRight = UDim.new(0, paddingPx)
+	layout.Padding = UDim.new(0, if compact then 4 else 6)
+
+	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
+	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
+	moneyCaption.Visible = not compact
+	divider.Visible = not compact
+	moneyLabel.TextSize = if compact then 26 else 30
+	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
+end
 
 -- Affiche l'argent du joueur.
 local function refreshMoney()
@@ -104,6 +139,10 @@ end)
 -- À chaque changement de niveau (décidé par le serveur), on rafraîchit l'affichage.
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
 
+-- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
+hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+
 -- Premier affichage.
+applyLayout()
 refreshMoney()
 refreshOven()

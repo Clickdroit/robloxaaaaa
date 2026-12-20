@@ -44,7 +44,7 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 1,
-            "Size": { "UDim2": [[0, 256], [0, 14]] },
+            "Size": { "UDim2": [[1, 0], [0, 14]] },
             "BackgroundTransparency": 1,
             "Text": "TON ARGENT",
             "TextColor3": [0.839, 0.745, 0.627],
@@ -59,7 +59,7 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 2,
-            "Size": { "UDim2": [[0, 256], [0, 38]] },
+            "Size": { "UDim2": [[1, 0], [0, 38]] },
             "BackgroundTransparency": 1,
             "Text": "0 €",
             "TextColor3": [1, 0.808, 0.4],
@@ -74,7 +74,7 @@
           "className": "Frame",
           "properties": {
             "LayoutOrder": 3,
-            "Size": { "UDim2": [[0, 256], [0, 1]] },
+            "Size": { "UDim2": [[1, 0], [0, 1]] },
             "BackgroundColor3": [1, 1, 1],
             "BackgroundTransparency": 0.85,
             "BorderSizePixel": 0
@@ -85,7 +85,7 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 4,
-            "Size": { "UDim2": [[0, 256], [0, 22]] },
+            "Size": { "UDim2": [[1, 0], [0, 22]] },
             "BackgroundTransparency": 1,
             "Text": "Four à pizza — Niveau 1",
             "TextColor3": [1, 1, 1],
@@ -100,7 +100,7 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 5,
-            "Size": { "UDim2": [[0, 256], [0, 18]] },
+            "Size": { "UDim2": [[1, 0], [0, 18]] },
             "BackgroundTransparency": 1,
             "Text": "+5 € toutes les 2 s",
             "TextColor3": [0.859, 0.816, 0.745],
@@ -115,7 +115,7 @@
           "className": "TextButton",
           "properties": {
             "LayoutOrder": 6,
-            "Size": { "UDim2": [[0, 256], [0, 42]] },
+            "Size": { "UDim2": [[1, 0], [0, 48]] },
             "BackgroundColor3": [0.769, 0.298, 0.149],
             "BorderSizePixel": 0,
             "Text": "Améliorer — 25 €",
