@@ -96,16 +96,18 @@
           }
         },
         {
-          "name": "IncomeLabel",
+          "name": "ReadyLabel",
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 5,
-            "Size": { "UDim2": [[1, 0], [0, 18]] },
+            "Size": { "UDim2": [[1, 0], [0, 32]] },
             "BackgroundTransparency": 1,
-            "Text": "+5 € toutes les 2 s",
+            "Text": "Pizzas prêtes : 0/3 · 5 € la pizza\n1 pizza toutes les 2 s",
             "TextColor3": [0.859, 0.816, 0.745],
-            "TextSize": 13,
+            "TextSize": 12,
+            "TextWrapped": true,
             "Font": "BuilderSans",
+            "TextWrapped": true,
             "TextXAlignment": "Left",
             "TextYAlignment": "Center"
           }

@@ -48,6 +48,9 @@ local COLOR_BRONZE = Color3.fromRGB(206, 134, 68) -- médaillon palier 3
 
 local COLOR_SIGN = Color3.fromRGB(44, 28, 22) -- fond de l'enseigne
 local COLOR_SIGN_TEXT = Color3.fromRGB(255, 240, 210) -- texte de l'enseigne
+local COLOR_STAND = Color3.fromRGB(160, 112, 68) -- planches du présentoir
+local COLOR_PIZZA = Color3.fromRGB(240, 150, 50) -- pâte cuite orange
+local COLOR_PEPPERONI = Color3.fromRGB(190, 40, 30) -- pepperonis rouges
 local COLOR_WARM_LAMP = Color3.fromRGB(255, 226, 152) -- verre lanternes
 
 local COLOR_ITALY_GREEN = Color3.fromRGB(56, 142, 60)
@@ -69,6 +72,22 @@ local PLOT_TOP = FLOOR_HEIGHT -- dessus du sol de la parcelle (y monde = 0,4)
 local LOW_WALL_HEIGHT = 1.4 -- murets bas (laisse de la place aux guirlandes étape 10)
 local OVEN_Z = -6 -- centre du four vers le fond de la parcelle
 local SPAWN_Z = 9 -- point d'apparition du joueur devant le four
+
+local STAND_CENTER_X = 8.5
+local STAND_CENTER_Z = -5
+local STAND_WIDTH = 9
+local STAND_DEPTH = 6
+local STAND_TOP = 2.2
+local STAND_THICKNESS = 0.4
+local PIZZA_COUNT = Config.MAX_READY_PIZZAS
+local PIZZA_RADIUS = 1.1
+local PIZZA_THICKNESS = 0.4
+
+export type PlotVisuals = {
+	signLabel: TextLabel,
+	prompt: ProximityPrompt,
+	pizzas: { Model },
+}
 
 ------------------------------------------------------------------------------
 -- Petites fonctions de construction
@@ -203,12 +222,101 @@ end
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
 function PlotBuilder.makeSignText(ownerName: string, level: number): string
 	return string.format(
-		"Four de %s\nNiveau %d · +%s € toutes les %d s",
+		"Four de %s\nNiveau %d · Pizza %d €",
 		ownerName,
 		level,
-		Config.formatMoney(Config.getIncome(level)),
-		Config.INCOME_INTERVAL
+		Config.getPizzaValue(level)
 	)
+end
+
+function PlotBuilder.setPizzaVisible(pizza: Model, visible: boolean)
+	local transparency = if visible then 0 else 1
+	for _, item in pizza:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Transparency = transparency
+		end
+	end
+end
+
+local function createPizza(parent: Instance, name: string, position: Vector3): Model
+	local pizza = Instance.new("Model")
+	pizza.Name = name
+	local base = createPart(
+		pizza,
+		"Base",
+		Vector3.new(PIZZA_THICKNESS, PIZZA_RADIUS * 2, PIZZA_RADIUS * 2),
+		position,
+		COLOR_PIZZA,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder,
+		false
+	)
+	base.CFrame = CFrame.new(position) * CFrame.fromEulerAnglesXYZ(0, 0, math.rad(90))
+
+	for index, offset in {
+		Vector3.new(0.5, 0.2, -0.4),
+		Vector3.new(-0.4, 0.2, 0.5),
+		Vector3.new(-0.2, 0.2, -0.5),
+	} do
+		createPart(
+			pizza,
+			"Pepperoni" .. index,
+			Vector3.new(0.35, 0.35, 0.35),
+			position + offset,
+			COLOR_PEPPERONI,
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Ball,
+			false
+		)
+	end
+
+	PlotBuilder.setPizzaVisible(pizza, false)
+	pizza.Parent = parent
+	return pizza
+end
+
+local function createDisplay(oven: Model, center: Vector3): { Model }
+	local plankPosition = Vector3.new(center.X + STAND_CENTER_X, PLOT_TOP + STAND_TOP, center.Z + STAND_CENTER_Z)
+	local plank = createPart(
+		oven,
+		"DisplayStand",
+		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
+		plankPosition,
+		COLOR_STAND,
+		Enum.Material.Wood,
+		nil,
+		false
+	)
+
+	local legHeight = STAND_TOP - STAND_THICKNESS
+	local legNumber = 0
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			legNumber += 1
+			createPart(
+				oven,
+				"DisplayLeg" .. legNumber,
+				Vector3.new(0.5, legHeight, 0.5),
+				Vector3.new(
+					plankPosition.X + sx * (STAND_WIDTH / 2 - 0.5),
+					PLOT_TOP + legHeight / 2,
+					plankPosition.Z + sz * (STAND_DEPTH / 2 - 0.5)
+				),
+				COLOR_STAND,
+				Enum.Material.Wood,
+				nil,
+				false
+			)
+		end
+	end
+
+	local pizzas: { Model } = {}
+	local topY = PLOT_TOP + STAND_TOP + STAND_THICKNESS / 2 + PIZZA_THICKNESS / 2
+	for index = 1, PIZZA_COUNT do
+		local x = plankPosition.X + (index - (PIZZA_COUNT + 1) / 2) * (PIZZA_RADIUS * 2)
+		table.insert(pizzas, createPizza(oven, "Pizza" .. index, Vector3.new(x, topY, plankPosition.Z)))
+	end
+	return pizzas
 end
 
 ------------------------------------------------------------------------------
@@ -504,14 +612,14 @@ function PlotBuilder.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel
 end
 
 -- Construit le four à pizza complet et renvoie le TextLabel de son enseigne.
-local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): TextLabel
+local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): PlotVisuals
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 
 	local origin = Vector3.new(center.X, PLOT_TOP, center.Z + OVEN_Z)
 
 	-- Pièces principales requises par l'étape 4 (contrats de noms conservés).
-	createPart(oven, "Base", Vector3.new(8.0, 4.6, 7.0), origin + Vector3.new(0, 2.3, 0), COLOR_OVEN, Enum.Material.Brick)
+	local base = createPart(oven, "Base", Vector3.new(8.0, 4.6, 7.0), origin + Vector3.new(0, 2.3, 0), COLOR_OVEN, Enum.Material.Brick)
 	local dome = createPart(oven, "Dome", Vector3.new(7.4, 4.2, 7.4), origin + Vector3.new(0, 5.2, 0), COLOR_OVEN, Enum.Material.Brick, Enum.PartType.Ball)
 	-- SpecialMesh Sphere pour un vrai dôme napolitain aplati (7,4 × 4,2 × 7,4) et non une sphère tronquée.
 	local domeMesh = Instance.new("SpecialMesh")
@@ -526,6 +634,17 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 		local trimPart = createPart(oven, trimName, Vector3.new(8.2, 0.24, 0.2), origin + Vector3.new(0, 4.45, 3.58), COLOR_TRIM_GOLD, Enum.Material.Neon, nil, false)
 		trimPart.Transparency = 1
 	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ServePrompt"
+	prompt.ActionText = "Servir"
+	prompt.ObjectText = "Pizza"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Enabled = false
+	prompt.Parent = base
+	local pizzas = createDisplay(oven, center)
 
 	-- Éléments architecturaux coordonnés du four.
 	createPart(oven, "Plinth", Vector3.new(8.5, 0.45, 7.5), origin + Vector3.new(0, 0.225, 0), COLOR_PLINTH, Enum.Material.Slate)
@@ -616,7 +735,7 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 	oven.Parent = parent
 	PlotBuilder.updateOvenLook(parent :: Model, center, level)
 
-	return label
+	return { signLabel = label, prompt = prompt, pizzas = pizzas }
 end
 
 ------------------------------------------------------------------------------
@@ -1042,7 +1161,7 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit la parcelle complète autour de "center", avec un four au niveau "level".
-function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, TextLabel)
+function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, PlotVisuals)
 	local plot = Instance.new("Model")
 	plot.Name = plotName
 
@@ -1116,9 +1235,9 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	buildDiningTerrace(plot, center)
 
 	-- 4. Le four à pizza napolitain (au centre de la cour cuisine).
-	local signLabel = createOven(plot, center, ownerName, level)
+	local visuals = createOven(plot, center, ownerName, level)
 
-	return plot, signLabel
+	return plot, visuals
 end
 
 -- Position où le joueur apparaît sur sa parcelle (devant le four).

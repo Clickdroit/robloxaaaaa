@@ -110,31 +110,43 @@ Config.PLOT_SPACING = 40
 Config.PLOT_SIZE = 32
 
 ------------------------------------------------------------------------------
--- Argent et four à pizza (le collecteur)
+-- Argent et four à pizza (les pizzas à servir)
 ------------------------------------------------------------------------------
 
 -- Argent donné à l'arrivée.
 Config.STARTING_MONEY = 0
 
--- Argent gagné à chaque fois, au niveau 1.
-Config.BASE_INCOME = 5
+-- Plafond de sécurité pour l'argent (bien en dessous de la limite exacte des nombres).
+Config.MAX_MONEY = 1_000_000_000_000_000
 
--- Nombre de secondes entre deux gains.
-Config.INCOME_INTERVAL = 2
+-- Niveau maximal du four.
+Config.MAX_OVEN_LEVEL = 1_000_000
 
--- Prix de l'amélioration, au niveau 1.
-Config.BASE_PRICE = 25
+-- Valeur d'une pizza au niveau 1.
+Config.BASE_PIZZA_VALUE = 5
 
--- Gain d'argent pour un niveau donné.
+-- Prix de l'amélioration du four, au niveau 1.
+Config.OVEN_BASE_PRICE = 25
+
+-- Temps de cuisson d'une pizza, en dixièmes de seconde (20 = 2,0 s).
+Config.PIZZA_INTERVAL_TENTHS = 20
+
+-- Nombre de pizzas prêtes au maximum dans le présentoir.
+Config.MAX_READY_PIZZAS = 3
+
+-- Temps entre deux tics de cuisson (en secondes).
+Config.PRODUCTION_TICK = 0.1
+
+-- Valeur d'une pizza servie pour un niveau de four donné.
 -- Niveau 1 = 5 €, niveau 2 = 10 €, niveau 3 = 15 €...
-function Config.getIncome(level: number): number
-	return Config.BASE_INCOME * level
+function Config.getPizzaValue(ovenLevel: number): number
+	return Config.BASE_PIZZA_VALUE * ovenLevel
 end
 
--- Prix pour passer au niveau suivant.
+-- Prix pour passer au niveau suivant du four.
 -- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 50 €, niveau 3 -> 4 = 75 €...
-function Config.getUpgradePrice(level: number): number
-	return Config.BASE_PRICE * level
+function Config.getOvenPrice(ovenLevel: number): number
+	return Config.OVEN_BASE_PRICE * ovenLevel
 end
 
 ------------------------------------------------------------------------------
@@ -489,6 +501,9 @@ local COLOR_BRONZE = Color3.fromRGB(206, 134, 68) -- médaillon palier 3
 
 local COLOR_SIGN = Color3.fromRGB(44, 28, 22) -- fond de l'enseigne
 local COLOR_SIGN_TEXT = Color3.fromRGB(255, 240, 210) -- texte de l'enseigne
+local COLOR_STAND = Color3.fromRGB(160, 112, 68) -- planches du présentoir
+local COLOR_PIZZA = Color3.fromRGB(240, 150, 50) -- pâte cuite orange
+local COLOR_PEPPERONI = Color3.fromRGB(190, 40, 30) -- pepperonis rouges
 local COLOR_WARM_LAMP = Color3.fromRGB(255, 226, 152) -- verre lanternes
 
 local COLOR_ITALY_GREEN = Color3.fromRGB(56, 142, 60)
@@ -510,6 +525,22 @@ local PLOT_TOP = FLOOR_HEIGHT -- dessus du sol de la parcelle (y monde = 0,4)
 local LOW_WALL_HEIGHT = 1.4 -- murets bas (laisse de la place aux guirlandes étape 10)
 local OVEN_Z = -6 -- centre du four vers le fond de la parcelle
 local SPAWN_Z = 9 -- point d'apparition du joueur devant le four
+
+local STAND_CENTER_X = 8.5
+local STAND_CENTER_Z = -5
+local STAND_WIDTH = 9
+local STAND_DEPTH = 6
+local STAND_TOP = 2.2
+local STAND_THICKNESS = 0.4
+local PIZZA_COUNT = Config.MAX_READY_PIZZAS
+local PIZZA_RADIUS = 1.1
+local PIZZA_THICKNESS = 0.4
+
+export type PlotVisuals = {
+	signLabel: TextLabel,
+	prompt: ProximityPrompt,
+	pizzas: { Model },
+}
 
 ------------------------------------------------------------------------------
 -- Petites fonctions de construction
@@ -644,12 +675,101 @@ end
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
 function PlotBuilder.makeSignText(ownerName: string, level: number): string
 	return string.format(
-		"Four de %s\nNiveau %d · +%s € toutes les %d s",
+		"Four de %s\nNiveau %d · Pizza %d €",
 		ownerName,
 		level,
-		Config.formatMoney(Config.getIncome(level)),
-		Config.INCOME_INTERVAL
+		Config.getPizzaValue(level)
 	)
+end
+
+function PlotBuilder.setPizzaVisible(pizza: Model, visible: boolean)
+	local transparency = if visible then 0 else 1
+	for _, item in pizza:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Transparency = transparency
+		end
+	end
+end
+
+local function createPizza(parent: Instance, name: string, position: Vector3): Model
+	local pizza = Instance.new("Model")
+	pizza.Name = name
+	local base = createPart(
+		pizza,
+		"Base",
+		Vector3.new(PIZZA_THICKNESS, PIZZA_RADIUS * 2, PIZZA_RADIUS * 2),
+		position,
+		COLOR_PIZZA,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder,
+		false
+	)
+	base.CFrame = CFrame.new(position) * CFrame.fromEulerAnglesXYZ(0, 0, math.rad(90))
+
+	for index, offset in {
+		Vector3.new(0.5, 0.2, -0.4),
+		Vector3.new(-0.4, 0.2, 0.5),
+		Vector3.new(-0.2, 0.2, -0.5),
+	} do
+		createPart(
+			pizza,
+			"Pepperoni" .. index,
+			Vector3.new(0.35, 0.35, 0.35),
+			position + offset,
+			COLOR_PEPPERONI,
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Ball,
+			false
+		)
+	end
+
+	PlotBuilder.setPizzaVisible(pizza, false)
+	pizza.Parent = parent
+	return pizza
+end
+
+local function createDisplay(oven: Model, center: Vector3): { Model }
+	local plankPosition = Vector3.new(center.X + STAND_CENTER_X, PLOT_TOP + STAND_TOP, center.Z + STAND_CENTER_Z)
+	local plank = createPart(
+		oven,
+		"DisplayStand",
+		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
+		plankPosition,
+		COLOR_STAND,
+		Enum.Material.Wood,
+		nil,
+		false
+	)
+
+	local legHeight = STAND_TOP - STAND_THICKNESS
+	local legNumber = 0
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			legNumber += 1
+			createPart(
+				oven,
+				"DisplayLeg" .. legNumber,
+				Vector3.new(0.5, legHeight, 0.5),
+				Vector3.new(
+					plankPosition.X + sx * (STAND_WIDTH / 2 - 0.5),
+					PLOT_TOP + legHeight / 2,
+					plankPosition.Z + sz * (STAND_DEPTH / 2 - 0.5)
+				),
+				COLOR_STAND,
+				Enum.Material.Wood,
+				nil,
+				false
+			)
+		end
+	end
+
+	local pizzas: { Model } = {}
+	local topY = PLOT_TOP + STAND_TOP + STAND_THICKNESS / 2 + PIZZA_THICKNESS / 2
+	for index = 1, PIZZA_COUNT do
+		local x = plankPosition.X + (index - (PIZZA_COUNT + 1) / 2) * (PIZZA_RADIUS * 2)
+		table.insert(pizzas, createPizza(oven, "Pizza" .. index, Vector3.new(x, topY, plankPosition.Z)))
+	end
+	return pizzas
 end
 
 ------------------------------------------------------------------------------
@@ -945,14 +1065,14 @@ function PlotBuilder.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel
 end
 
 -- Construit le four à pizza complet et renvoie le TextLabel de son enseigne.
-local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): TextLabel
+local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): PlotVisuals
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 
 	local origin = Vector3.new(center.X, PLOT_TOP, center.Z + OVEN_Z)
 
 	-- Pièces principales requises par l'étape 4 (contrats de noms conservés).
-	createPart(oven, "Base", Vector3.new(8.0, 4.6, 7.0), origin + Vector3.new(0, 2.3, 0), COLOR_OVEN, Enum.Material.Brick)
+	local base = createPart(oven, "Base", Vector3.new(8.0, 4.6, 7.0), origin + Vector3.new(0, 2.3, 0), COLOR_OVEN, Enum.Material.Brick)
 	local dome = createPart(oven, "Dome", Vector3.new(7.4, 4.2, 7.4), origin + Vector3.new(0, 5.2, 0), COLOR_OVEN, Enum.Material.Brick, Enum.PartType.Ball)
 	-- SpecialMesh Sphere pour un vrai dôme napolitain aplati (7,4 × 4,2 × 7,4) et non une sphère tronquée.
 	local domeMesh = Instance.new("SpecialMesh")
@@ -967,6 +1087,17 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 		local trimPart = createPart(oven, trimName, Vector3.new(8.2, 0.24, 0.2), origin + Vector3.new(0, 4.45, 3.58), COLOR_TRIM_GOLD, Enum.Material.Neon, nil, false)
 		trimPart.Transparency = 1
 	end
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ServePrompt"
+	prompt.ActionText = "Servir"
+	prompt.ObjectText = "Pizza"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Enabled = false
+	prompt.Parent = base
+	local pizzas = createDisplay(oven, center)
 
 	-- Éléments architecturaux coordonnés du four.
 	createPart(oven, "Plinth", Vector3.new(8.5, 0.45, 7.5), origin + Vector3.new(0, 0.225, 0), COLOR_PLINTH, Enum.Material.Slate)
@@ -1057,7 +1188,7 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 	oven.Parent = parent
 	PlotBuilder.updateOvenLook(parent :: Model, center, level)
 
-	return label
+	return { signLabel = label, prompt = prompt, pizzas = pizzas }
 end
 
 ------------------------------------------------------------------------------
@@ -1483,7 +1614,7 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit la parcelle complète autour de "center", avec un four au niveau "level".
-function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, TextLabel)
+function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, PlotVisuals)
 	local plot = Instance.new("Model")
 	plot.Name = plotName
 
@@ -1557,9 +1688,9 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	buildDiningTerrace(plot, center)
 
 	-- 4. Le four à pizza napolitain (au centre de la cour cuisine).
-	local signLabel = createOven(plot, center, ownerName, level)
+	local visuals = createOven(plot, center, ownerName, level)
 
-	return plot, signLabel
+	return plot, visuals
 end
 
 -- Position où le joueur apparaît sur sa parcelle (devant le four).
@@ -1583,11 +1714,11 @@ return PlotBuilder
 	Règle d'or : c'est le serveur qui décide de tout.
 	- Il charge l'argent et le niveau du four de chaque joueur (module PlayerStore).
 	- Il donne une parcelle à chaque joueur (ou le met en attente).
-	- Il ajoute l'argent toutes les X secondes.
+	- Le four cuit des pizzas ; le joueur les sert et gagne l'argent.
 	- Il vérifie l'argent et applique les achats.
 	- Il sauvegarde l'argent et le niveau (départ, arrêt du serveur, toutes les 90 s).
 	Le client ne fait qu'afficher ce que le serveur décide.
-	Le décor (parcelle, four, enseigne) est construit par le module PlotBuilder.
+	Le décor (parcelle, four, enseigne, présentoir) est construit par le module PlotBuilder.
 ]]
 
 local Players = game:GetService("Players")
@@ -1605,8 +1736,9 @@ local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
 
--- Délai minimum entre deux demandes d'amélioration d'un même joueur (anti-spam).
+-- Délais minimum entre deux actions d'un même joueur (anti-spam).
 local UPGRADE_COOLDOWN = 0.2
+local SERVE_COOLDOWN = 0.15
 
 -- Intervalle de la sauvegarde automatique (en secondes).
 local AUTOSAVE_INTERVAL = 90
@@ -1630,9 +1762,15 @@ end
 
 type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
-	center: Vector3, -- centre de la parcelle
+	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
 	model: Model, -- la parcelle elle-même
 	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
+	prompt: ProximityPrompt, -- l'invitation « Servir » posée sur le four
+	promptConnection: RBXScriptConnection, -- connexion de l'invitation (à couper au départ)
+	pizzas: { Model }, -- les pizzas du présentoir
+	readyPizzas: number, -- nombre de pizzas prêtes (0 à MAX_READY_PIZZAS)
+	progressTenths: number, -- avancement de la cuisson en cours (en dixièmes de seconde)
+	lastServe: number, -- dernière fois qu'une pizza a été servie (anti-spam)
 }
 
 -- Pour chaque joueur qui a une parcelle : ses données.
@@ -1677,6 +1815,41 @@ local function findFreeSlot(): number?
 	return nil
 end
 
+-- Ajoute de l'argent (entier >= 0) sans jamais dépasser le plafond.
+local function addMoney(player: Player, amount: number)
+	local money = moneyByPlayer[player]
+	if not money then
+		return
+	end
+	money.Value = math.min(money.Value + amount, Config.MAX_MONEY)
+end
+
+-- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
+-- Ne fait rien si le joueur n'est pas (ou plus) chargé.
+local function refreshPlayer(player: Player)
+	if moneyByPlayer[player] == nil then
+		return
+	end
+
+	local data = plotsByPlayer[player]
+	if not data then
+		-- En attente de parcelle : aucun four prêt.
+		player:SetAttribute("OvenLevel", 0)
+		player:SetAttribute("ReadyPizzas", 0)
+		return
+	end
+
+	local level = levelByPlayer[player] or 1
+	player:SetAttribute("OvenLevel", level)
+	player:SetAttribute("ReadyPizzas", data.readyPizzas)
+	PlotBuilder.updateOvenLook(data.model, data.center, level)
+	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level)
+	data.prompt.Enabled = data.readyPizzas > 0
+	for index, pizza in data.pizzas do
+		PlotBuilder.setPizzaVisible(pizza, index <= data.readyPizzas)
+	end
+end
+
 ------------------------------------------------------------------------------
 -- Parcelles : en donner une, en libérer une
 ------------------------------------------------------------------------------
@@ -1688,17 +1861,45 @@ local function givePlot(player: Player, slot: number)
 	-- 1. On construit la parcelle et le four au niveau du joueur (1 par défaut).
 	local level = levelByPlayer[player] or 1
 	local center = getSlotCenter(slot)
-	local plot, signLabel = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, level)
-	PlotBuilder.updateOvenLook(plot, center, level)
+	local plot, visuals = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, level)
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
-	plotsByPlayer[player] = {
+	--    (On déclare "data" avant pour que l'invitation puisse le comparer.)
+	local data: PlotData
+	data = {
 		slot = slot,
 		center = center,
 		model = plot,
-		signLabel = signLabel,
+		signLabel = visuals.signLabel,
+		prompt = visuals.prompt,
+		promptConnection = visuals.prompt.Triggered:Connect(function(who: Player)
+			-- Seul le propriétaire de cette parcelle peut servir son four.
+			if plotsByPlayer[who] ~= data then
+				return
+			end
+			if data.readyPizzas < 1 then
+				return
+			end
+
+			-- Anti-spam : une seule pizza servie toutes les 0,15 seconde.
+			local now = os.clock()
+			if now - data.lastServe < SERVE_COOLDOWN then
+				return
+			end
+			data.lastServe = now
+
+			-- Vérification et modification dans le même fil, sans attente.
+			data.readyPizzas -= 1
+			addMoney(who, Config.getPizzaValue(levelByPlayer[who] or 1))
+			refreshPlayer(who)
+		end),
+		pizzas = visuals.pizzas,
+		readyPizzas = 0,
+		progressTenths = 0,
+		lastServe = 0,
 	}
+	plotsByPlayer[player] = data
 
 	-- 3. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
 	local function moveCharacter(character: Model)
@@ -1709,8 +1910,8 @@ local function givePlot(player: Player, slot: number)
 	end
 	player.CharacterAdded:Connect(moveCharacter)
 
-	-- 4. On prévient le client : le four est prêt (niveau chargé ou 1).
-	player:SetAttribute("OvenLevel", level)
+	-- 4. On met à jour les attributs et le décor : le four est prêt.
+	refreshPlayer(player)
 end
 
 ------------------------------------------------------------------------------
@@ -1765,7 +1966,7 @@ local function onPlayerAdded(player: Player)
 		givePlot(player, slot)
 	else
 		table.insert(waitingPlayers, player)
-		player:SetAttribute("OvenLevel", 0) -- 0 = en attente d'une parcelle
+		refreshPlayer(player) -- OvenLevel = 0 : en attente d'une parcelle
 		warn("Toutes les parcelles sont prises : " .. player.Name .. " attend son tour")
 	end
 end
@@ -1794,6 +1995,9 @@ local function onPlayerRemoving(player: Player)
 	if data then
 		plotsByPlayer[player] = nil
 
+		-- On déconnecte l'invitation avant de détruire la parcelle.
+		data.promptConnection:Disconnect()
+
 		-- On libère l'emplacement et on enlève la parcelle de la partie.
 		usedSlots[data.slot] = nil
 		data.model:Destroy()
@@ -1817,8 +2021,7 @@ end
 
 RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	-- 1. Ce joueur a-t-il une parcelle ?
-	local data = plotsByPlayer[player]
-	if not data then
+	if not plotsByPlayer[player] then
 		return
 	end
 
@@ -1831,9 +2034,15 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	lastUpgradeRequest[player] = now
 
 	-- 3. Le serveur calcule le prix lui-même (il ne fait pas confiance au client).
-	local level = levelByPlayer[player]
-	local price: number = Config.getUpgradePrice(level)
+	local level = levelByPlayer[player] or 1
+	if level >= Config.MAX_OVEN_LEVEL then
+		return
+	end
+	local price: number = Config.getOvenPrice(level)
 	local money = moneyByPlayer[player]
+	if not money then
+		return
+	end
 
 	-- 4. Le joueur a-t-il assez d'argent ?
 	if money.Value < price then
@@ -1843,25 +2052,30 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	-- 5. Achat accepté : on retire l'argent et on améliore le four.
 	money.Value -= price
 	levelByPlayer[player] = level + 1
-	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level + 1)
-	PlotBuilder.updateOvenLook(data.model, data.center, level + 1)
-
-	-- Le client lit cet attribut pour afficher le niveau, le gain et le prix.
-	-- Un attribut est une petite valeur posée sur un objet, visible des deux côtés.
-	player:SetAttribute("OvenLevel", level + 1)
+	refreshPlayer(player)
 end)
 
 ------------------------------------------------------------------------------
--- Boucle d'argent : chaque four rapporte de l'argent à intervalles réguliers
+-- Cuisson : chaque four prépare des pizzas à intervalles réguliers
 ------------------------------------------------------------------------------
 
 task.spawn(function()
 	while true do
-		task.wait(Config.INCOME_INTERVAL)
+		task.wait(Config.PRODUCTION_TICK)
 
-		-- Chaque joueur qui a une parcelle reçoit le gain de son four.
-		for player in plotsByPlayer do
-			moneyByPlayer[player].Value += Config.getIncome(levelByPlayer[player])
+		-- On compte en dixièmes de seconde entiers : pas d'erreur d'arrondi.
+		for player, data in plotsByPlayer do
+			if data.readyPizzas >= Config.MAX_READY_PIZZAS then
+				-- Four plein : il s'arrête de cuire.
+				data.progressTenths = 0
+			else
+				data.progressTenths += 1
+				if data.progressTenths >= Config.PIZZA_INTERVAL_TENTHS then
+					data.progressTenths = 0
+					data.readyPizzas += 1
+					refreshPlayer(player)
+				end
+			end
 		end
 	end
 end)
@@ -2101,7 +2315,7 @@ end
         </Item>
         <Item class="TextLabel" referent="24">
           <Properties>
-            <string name="Name">IncomeLabel</string>
+            <string name="Name">ReadyLabel</string>
             <float name="BackgroundTransparency">1</float>
             <token name="Font">46</token>
             <int name="LayoutOrder">5</int>
@@ -2109,15 +2323,17 @@ end
               <XS>1</XS>
               <XO>0</XO>
               <YS>0</YS>
-              <YO>18</YO>
+              <YO>32</YO>
             </UDim2>
-            <string name="Text">+5 € toutes les 2 s</string>
+            <string name="Text">Pizzas prêtes : 0/3 · 5 € la pizza
+1 pizza toutes les 2 s</string>
             <Color3 name="TextColor3">
               <R>0.859</R>
               <G>0.816</G>
               <B>0.745</B>
             </Color3>
-            <float name="TextSize">13</float>
+            <float name="TextSize">12</float>
+            <bool name="TextWrapped">true</bool>
             <token name="TextXAlignment">0</token>
             <token name="TextYAlignment">1</token>
           </Properties>
@@ -2218,7 +2434,7 @@ end
 	Hud (script client)
 	Le client AFFICHE seulement :
 	- l'argent du joueur (déjà calculé par le serveur dans leaderstats)
-	- le niveau du four et le prix de l'amélioration
+	- le niveau du four, les pizzas prêtes et le prix de l'amélioration
 	- le bouton d'achat envoie juste une demande au serveur
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
@@ -2243,7 +2459,7 @@ local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
 local divider = card:WaitForChild("Divider") :: Frame
 local levelLabel = card:WaitForChild("LevelLabel") :: TextLabel
-local incomeLabel = card:WaitForChild("IncomeLabel") :: TextLabel
+local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
 local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
 local padding = card:WaitForChild("UIPadding") :: UIPadding
 local layout = card:WaitForChild("UIListLayout") :: UIListLayout
@@ -2283,30 +2499,8 @@ local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64)
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
 
--- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
-local function applyLayout()
-	local screenSize = hud.AbsoluteSize
-	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
-
-	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
-	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
-	card.Size = UDim2.new(0, width, 0, 0)
-
-	-- 2. Marges intérieures et espace entre les lignes.
-	local paddingPx = if compact then 8 else 12
-	padding.PaddingTop = UDim.new(0, paddingPx)
-	padding.PaddingBottom = UDim.new(0, paddingPx)
-	padding.PaddingLeft = UDim.new(0, paddingPx)
-	padding.PaddingRight = UDim.new(0, paddingPx)
-	layout.Padding = UDim.new(0, if compact then 4 else 6)
-
-	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
-	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
-	moneyCaption.Visible = not compact
-	divider.Visible = not compact
-	moneyLabel.TextSize = if compact then 26 else 30
-	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
-end
+-- Vrai si l'écran est petit (mode compact).
+local isCompact = false
 
 -- Couleurs et animation du popup d'argent.
 local COLOR_POPUP_GAIN = Color3.fromRGB(102, 230, 115)
@@ -2382,14 +2576,14 @@ local function setButtonEnabled(enabled: boolean)
 	upgradeButton.TextColor3 = if enabled then COLOR_TEXT_ON else COLOR_TEXT_OFF
 end
 
--- Affiche le four (niveau, gain) et met le bouton à jour.
+-- Affiche le four (niveau, pizzas prêtes) et met le bouton à jour.
 local function refreshOven()
 	local rawLevel = player:GetAttribute("OvenLevel")
 
 	if rawLevel == nil then
 		-- Le serveur n'a pas encore créé la parcelle.
 		levelLabel.Text = "Préparation de ta parcelle…"
-		incomeLabel.Text = ""
+		readyLabel.Text = ""
 		upgradeButton.Text = "Chargement…"
 		setButtonEnabled(false)
 		return
@@ -2398,7 +2592,7 @@ local function refreshOven()
 	if rawLevel == 0 then
 		-- Toutes les parcelles sont prises : le joueur attend son tour.
 		levelLabel.Text = "En attente d'une parcelle…"
-		incomeLabel.Text = "Une parcelle se libérera bientôt."
+		readyLabel.Text = ""
 		upgradeButton.Text = "Indisponible"
 		setButtonEnabled(false)
 		return
@@ -2409,23 +2603,79 @@ local function refreshOven()
 		return
 	end
 
+	local rawReady = player:GetAttribute("ReadyPizzas")
+	local ready = 0
+	if typeof(rawReady) == "number" then
+		ready = math.clamp(math.floor(rawReady), 0, Config.MAX_READY_PIZZAS)
+	end
+
 	local level: number = rawLevel
 	if lastOvenLevel ~= nil and level > lastOvenLevel then
 		playSound(upgradeSound)
 	end
 	lastOvenLevel = level
 
-	local income: number = Config.getIncome(level)
-	local price: number = Config.getUpgradePrice(level)
+	local value: number = Config.getPizzaValue(level)
+	local price: number = Config.getOvenPrice(level)
+	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
 	local canAfford = money.Value >= price
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
-	incomeLabel.Text = string.format("+%s € toutes les %d s", Config.formatMoney(income), Config.INCOME_INTERVAL)
+	if isCompact then
+		readyLabel.Text = string.format(
+			"%d/%d · %d €/pizza · %g s",
+			ready,
+			Config.MAX_READY_PIZZAS,
+			value,
+			intervalSeconds
+		)
+	else
+		readyLabel.Text = string.format(
+			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",
+			ready,
+			Config.MAX_READY_PIZZAS,
+			value,
+			intervalSeconds
+		)
+	end
 	upgradeButton.Text = string.format("Améliorer — %s €", Config.formatMoney(price))
 
 	-- Le bouton n'est cliquable que si le joueur a assez d'argent.
 	-- (Le serveur revérifie quand même : c'est lui qui décide.)
 	setButtonEnabled(canAfford)
+end
+
+-- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
+local function applyLayout()
+	local screenSize = hud.AbsoluteSize
+	isCompact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
+
+	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
+	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
+	card.Size = UDim2.new(0, width, 0, 0)
+	card.Position = UDim2.new(0, CARD_MARGIN, 0, if isCompact then 6 else 12)
+
+	-- 2. Marges intérieures et espace entre les lignes.
+	local paddingPx = if isCompact then 8 else 12
+	padding.PaddingTop = UDim.new(0, paddingPx)
+	padding.PaddingBottom = UDim.new(0, paddingPx)
+	padding.PaddingLeft = UDim.new(0, paddingPx)
+	padding.PaddingRight = UDim.new(0, paddingPx)
+	layout.Padding = UDim.new(0, if isCompact then 4 else 6)
+
+	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
+	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
+	moneyCaption.Visible = not isCompact
+	divider.Visible = not isCompact
+	moneyLabel.TextSize = if isCompact then 26 else 30
+	moneyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 34 else 38)
+
+	-- 4. Le texte des pizzas tient sur une seule ligne en mode compact.
+	readyLabel.TextWrapped = not isCompact
+	readyLabel.TextSize = if isCompact then 11 else 12
+	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 18 else 32)
+
+	refreshOven()
 end
 
 -- Quand on clique, on envoie seulement une demande au serveur (sans argument).
@@ -2439,11 +2689,15 @@ money:GetPropertyChangedSignal("Value"):Connect(function()
 	refreshOven()
 end)
 
--- À chaque changement de niveau (décidé par le serveur), on rafraîchit l'affichage.
+-- À chaque changement de niveau ou de pizzas prêtes (décidé par le serveur), on rafraîchit.
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
+player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 
 -- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
-hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	applyLayout()
+	refreshOven()
+end)
 
 -- Premier affichage.
 applyLayout()
