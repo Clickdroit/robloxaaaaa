@@ -134,6 +134,7 @@ local function refreshPlayer(player: Player)
 	local level = levelByPlayer[player] or 1
 	player:SetAttribute("OvenLevel", level)
 	player:SetAttribute("ReadyPizzas", data.readyPizzas)
+	PlotBuilder.updateOvenLook(data.model, data.center, level)
 	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level)
 	data.prompt.Enabled = data.readyPizzas > 0
 	for index, pizza in data.pizzas do

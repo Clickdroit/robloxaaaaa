@@ -1,6 +1,6 @@
 # Tycoon Pizzeria 🍕
 
-Jeu Roblox (Luau) — **étapes 1 à 3** : une parcelle par joueur, un four à pizza qui cuit des pizzas, un joueur qui les sert pour gagner de l'argent, un bouton pour améliorer le four, l'argent affiché dans `leaderstats`, et la sauvegarde de l'argent et du niveau du four.
+Jeu Roblox (Luau) — **étapes 1 à 4** : chaque joueur reçoit une parcelle aménagée, son four cuit des pizzas qu'il sert pour gagner de l'argent, et il peut améliorer son four. Le décor italien, les quatre paliers visuels du four, l'argent formaté (`1 250 €`), les popups, les sons configurables et la sauvegarde DataStore complètent le jeu.
 
 ## Tester le jeu
 
