@@ -4,11 +4,11 @@
 	Script serveur du tycoon "Pizzeria".
 
 	Règle d'or : c'est le serveur qui décide de tout.
-	- Il charge l'argent et le niveau du four de chaque joueur (module PlayerStore).
+	- Il charge l'argent et les trois niveaux d'amélioration de chaque joueur (module PlayerStore).
 	- Il donne une parcelle à chaque joueur (ou le met en attente).
 	- Le four cuit des pizzas ; le joueur les sert et gagne l'argent.
-	- Il vérifie l'argent et applique les achats.
-	- Il sauvegarde l'argent et le niveau (départ, arrêt du serveur, toutes les 90 s).
+	- Il vérifie l'argent et applique les achats (four, comptoir, présentoir).
+	- Il sauvegarde l'argent et les niveaux (départ, arrêt du serveur, toutes les 90 s).
 	Le client ne fait qu'afficher ce que le serveur décide.
 	Le décor (parcelle, four, enseigne, présentoir) est construit par le module PlotBuilder.
 ]]
@@ -52,6 +52,18 @@ end
 -- Données du serveur
 ------------------------------------------------------------------------------
 
+type Upgrades = {
+	oven: number,
+	counter: number,
+	display: number,
+}
+
+type Snapshot = {
+	version: number,
+	money: number,
+	upgrades: Upgrades,
+}
+
 type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
 	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
@@ -60,7 +72,7 @@ type PlotData = {
 	prompt: ProximityPrompt, -- l'invitation « Servir » posée sur le four
 	promptConnection: RBXScriptConnection, -- connexion de l'invitation (à couper au départ)
 	pizzas: { Model }, -- les pizzas du présentoir
-	readyPizzas: number, -- nombre de pizzas prêtes (0 à MAX_READY_PIZZAS)
+	readyPizzas: number, -- nombre de pizzas prêtes (0 à la capacité du présentoir)
 	progressTenths: number, -- avancement de la cuisson en cours (en dixièmes de seconde)
 	lastServe: number, -- dernière fois qu'une pizza a été servie (anti-spam)
 }
@@ -71,8 +83,8 @@ local plotsByPlayer: { [Player]: PlotData } = {}
 -- Pour chaque joueur : sa valeur "Argent" (créée à son arrivée).
 local moneyByPlayer: { [Player]: IntValue } = {}
 
--- Pour chaque joueur : le niveau de son four (même s'il attend une parcelle).
-local levelByPlayer: { [Player]: number } = {}
+-- Pour chaque joueur : les trois niveaux d'amélioration (même s'il attend une parcelle).
+local upgradesByPlayer: { [Player]: Upgrades } = {}
 
 -- Pour chaque joueur : true si sa fiche a bien été chargée (on peut alors sauvegarder).
 local saveEnabledByPlayer: { [Player]: boolean } = {}
@@ -111,6 +123,63 @@ local function findFreeSlot(): number?
 	return nil
 end
 
+-- Renvoie les niveaux d'amélioration du joueur (niveau 1 partout par défaut).
+local function getUpgrades(player: Player): Upgrades
+	local upgrades = upgradesByPlayer[player]
+	if not upgrades then
+		upgrades = { oven = 1, counter = 1, display = 1 }
+		upgradesByPlayer[player] = upgrades
+	end
+	return upgrades
+end
+
+-- Niveau maximal pour un identifiant d'amélioration connu (nil sinon).
+local function getMaxLevel(id: string): number?
+	if id == "oven" then
+		return Config.MAX_OVEN_LEVEL
+	elseif id == "counter" then
+		return Config.COUNTER_MAX_LEVEL
+	elseif id == "display" then
+		return Config.DISPLAY_MAX_LEVEL
+	end
+	return nil
+end
+
+-- Prix pour un identifiant et un niveau donnés (math.huge si l'identifiant est inconnu).
+local function getUpgradePrice(id: string, level: number): number
+	if id == "oven" then
+		return Config.getOvenPrice(level)
+	elseif id == "counter" then
+		return Config.getCounterPrice(level)
+	elseif id == "display" then
+		return Config.getDisplayPrice(level)
+	end
+	return math.huge
+end
+
+-- Lit un niveau d'amélioration par son identifiant.
+local function getUpgradeLevel(upgrades: Upgrades, id: string): number
+	if id == "oven" then
+		return upgrades.oven
+	elseif id == "counter" then
+		return upgrades.counter
+	elseif id == "display" then
+		return upgrades.display
+	end
+	return 1
+end
+
+-- Écrit un niveau d'amélioration par son identifiant.
+local function setUpgradeLevel(upgrades: Upgrades, id: string, level: number)
+	if id == "oven" then
+		upgrades.oven = level
+	elseif id == "counter" then
+		upgrades.counter = level
+	elseif id == "display" then
+		upgrades.display = level
+	end
+end
+
 -- Ajoute de l'argent (entier >= 0) sans jamais dépasser le plafond.
 local function addMoney(player: Player, amount: number)
 	local money = moneyByPlayer[player]
@@ -118,6 +187,21 @@ local function addMoney(player: Player, amount: number)
 		return
 	end
 	money.Value = math.min(money.Value + amount, Config.MAX_MONEY)
+end
+
+-- Copie l'état sauvegardable d'un joueur dans des tables neuves.
+-- Renvoie nil si le joueur n'est pas (ou plus) chargé.
+local function buildSnapshot(player: Player): Snapshot?
+	local money = moneyByPlayer[player]
+	if not money then
+		return nil
+	end
+	local upgrades = getUpgrades(player)
+	return {
+		version = 2,
+		money = money.Value,
+		upgrades = { oven = upgrades.oven, counter = upgrades.counter, display = upgrades.display },
+	}
 end
 
 -- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
@@ -131,15 +215,19 @@ local function refreshPlayer(player: Player)
 	if not data then
 		-- En attente de parcelle : aucun four prêt.
 		player:SetAttribute("OvenLevel", 0)
+		player:SetAttribute("CounterLevel", 0)
+		player:SetAttribute("DisplayLevel", 0)
 		player:SetAttribute("ReadyPizzas", 0)
 		return
 	end
 
-	local level = levelByPlayer[player] or 1
-	player:SetAttribute("OvenLevel", level)
+	local upgrades = getUpgrades(player)
+	player:SetAttribute("OvenLevel", upgrades.oven)
+	player:SetAttribute("CounterLevel", upgrades.counter)
+	player:SetAttribute("DisplayLevel", upgrades.display)
 	player:SetAttribute("ReadyPizzas", data.readyPizzas)
-	PlotBuilder.updateOvenLook(data.model, data.center, level)
-	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level)
+	PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
+	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, upgrades)
 	data.prompt.Enabled = data.readyPizzas > 0
 	for index, pizza in data.pizzas do
 		PlotBuilder.setPizzaVisible(pizza, index <= data.readyPizzas)
@@ -154,10 +242,10 @@ end
 local function givePlot(player: Player, slot: number)
 	usedSlots[slot] = true
 
-	-- 1. On construit la parcelle et le four au niveau du joueur (1 par défaut).
-	local level = levelByPlayer[player] or 1
+	-- 1. On construit la parcelle et le four au niveau du joueur.
+	local upgrades = getUpgrades(player)
 	local center = getSlotCenter(slot)
-	local plot, visuals = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, level)
+	local plot, visuals = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, upgrades)
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
@@ -187,7 +275,7 @@ local function givePlot(player: Player, slot: number)
 
 			-- Vérification et modification dans le même fil, sans attente.
 			data.readyPizzas -= 1
-			addMoney(who, Config.getPizzaValue(levelByPlayer[who] or 1))
+			addMoney(who, Config.getPizzaValue(getUpgrades(who).oven))
 			refreshPlayer(who)
 		end),
 		pizzas = visuals.pizzas,
@@ -233,7 +321,7 @@ local function onPlayerAdded(player: Player)
 	leaderstats.Parent = player
 	moneyByPlayer[player] = money
 
-	-- 2. Charger la fiche du joueur (argent et niveau du four).
+	-- 2. Charger la fiche du joueur (argent et trois niveaux).
 	--    Pendant ce temps, le HUD affiche "Préparation de ta parcelle…".
 	local loadedOk, saved = PlayerStore.load(player)
 
@@ -246,13 +334,17 @@ local function onPlayerAdded(player: Player)
 	end
 
 	if loadedOk and saved then
-		-- Fiche chargée : on reprend l'argent et le niveau sauvegardés.
+		-- Fiche chargée : on reprend l'argent et les niveaux sauvegardés.
 		money.Value = saved.money
-		levelByPlayer[player] = saved.level
+		upgradesByPlayer[player] = {
+			oven = saved.upgrades.oven,
+			counter = saved.upgrades.counter,
+			display = saved.upgrades.display,
+		}
 		saveEnabledByPlayer[player] = true
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
-		levelByPlayer[player] = 1
+		upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1 }
 		saveEnabledByPlayer[player] = false
 	end
 
@@ -269,16 +361,14 @@ end
 
 -- Appelé quand un joueur quitte la partie.
 local function onPlayerRemoving(player: Player)
-	-- 1. Lire l'argent et le niveau AVANT toute attente (le joueur peut être détruit après).
-	local money = moneyByPlayer[player]
-	local savedMoney = if money then money.Value else 0
-	local savedLevel = levelByPlayer[player] or 1
+	-- 1. Prendre l'instantané et le droit de sauvegarde AVANT toute attente et avant de vider les cartes.
+	local snapshot = buildSnapshot(player)
 	local canSave = saveEnabledByPlayer[player] == true
 
 	-- 2. Nettoyer les données du joueur.
 	lastUpgradeRequest[player] = nil
 	moneyByPlayer[player] = nil
-	levelByPlayer[player] = nil
+	upgradesByPlayer[player] = nil
 	saveEnabledByPlayer[player] = nil
 
 	-- S'il attendait une parcelle, on le retire de la file d'attente.
@@ -305,26 +395,35 @@ local function onPlayerRemoving(player: Player)
 		end
 	end
 
-	-- 3. Sauvegarder l'argent et le niveau, et libérer le verrou de session.
-	if canSave then
+	-- 3. Sauvegarder les données et libérer le verrou de session.
+	if canSave and snapshot then
 		-- On compte cette sauvegarde pour que BindToClose l'attende.
 		pendingSaves += 1
-		PlayerStore.save(player, savedMoney, savedLevel, true)
+		PlayerStore.save(player, snapshot, true)
 		pendingSaves -= 1
 	end
 end
 
 ------------------------------------------------------------------------------
--- Achat de l'amélioration (demandé par le client, décidé par le serveur)
+-- Achat d'une amélioration (demandé par le client, décidé par le serveur)
 ------------------------------------------------------------------------------
 
-RequestUpgrade.OnServerEvent:Connect(function(player: Player)
+RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 	-- 1. Ce joueur a-t-il une parcelle ?
 	if not plotsByPlayer[player] then
 		return
 	end
 
-	-- 2. Anti-spam : une seule demande toutes les 0,2 seconde.
+	-- 2. Argument : une chaîne, et un identifiant connu.
+	if type(id) ~= "string" then
+		return
+	end
+	local maxLevel = getMaxLevel(id)
+	if not maxLevel then
+		return
+	end
+
+	-- 3. Anti-spam : une seule demande toutes les 0,2 seconde.
 	local now = os.clock()
 	local last = lastUpgradeRequest[player]
 	if last and now - last < UPGRADE_COOLDOWN then
@@ -332,25 +431,26 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	end
 	lastUpgradeRequest[player] = now
 
-	-- 3. Le serveur calcule le prix lui-même (il ne fait pas confiance au client).
-	local level = levelByPlayer[player] or 1
-	if level >= Config.MAX_OVEN_LEVEL then
+	-- 4. Le serveur vérifie le niveau maximal et calcule le prix lui-même.
+	local upgrades = getUpgrades(player)
+	local level = getUpgradeLevel(upgrades, id)
+	if level >= maxLevel then
 		return
 	end
-	local price: number = Config.getOvenPrice(level)
+	local price: number = getUpgradePrice(id, level)
 	local money = moneyByPlayer[player]
 	if not money then
 		return
 	end
 
-	-- 4. Le joueur a-t-il assez d'argent ?
+	-- 5. Le joueur a-t-il assez d'argent ?
 	if money.Value < price then
 		return
 	end
 
-	-- 5. Achat accepté : on retire l'argent et on améliore le four.
+	-- 6. Achat accepté : on retire l'argent et on améliore l'axe choisi.
 	money.Value -= price
-	levelByPlayer[player] = level + 1
+	setUpgradeLevel(upgrades, id, level + 1)
 	refreshPlayer(player)
 end)
 
@@ -364,12 +464,16 @@ task.spawn(function()
 
 		-- On compte en dixièmes de seconde entiers : pas d'erreur d'arrondi.
 		for player, data in plotsByPlayer do
-			if data.readyPizzas >= Config.MAX_READY_PIZZAS then
-				-- Four plein : il s'arrête de cuire.
+			local upgrades = getUpgrades(player)
+			local capacity = Config.getMaxReady(upgrades.display)
+			local intervalTenths = Config.getPizzaIntervalTenths(upgrades.counter)
+
+			if data.readyPizzas >= capacity then
+				-- Présentoir plein : le four s'arrête de cuire.
 				data.progressTenths = 0
 			else
 				data.progressTenths += 1
-				if data.progressTenths >= Config.PIZZA_INTERVAL_TENTHS then
+				if data.progressTenths >= intervalTenths then
 					data.progressTenths = 0
 					data.readyPizzas += 1
 					refreshPlayer(player)
@@ -388,25 +492,37 @@ task.spawn(function()
 	while true do
 		task.wait(AUTOSAVE_INTERVAL)
 
-		for player, money in moneyByPlayer do
-			local level = levelByPlayer[player]
-			if saveEnabledByPlayer[player] == true and level then
-				PlayerStore.save(player, money.Value, level, false)
+		-- 1. Construire d'abord la liste des instantanés à sauvegarder.
+		type SaveItem = { player: Player, data: Snapshot }
+		local toSave: { SaveItem } = {}
+		for player in moneyByPlayer do
+			if saveEnabledByPlayer[player] == true then
+				local snapshot = buildSnapshot(player)
+				if snapshot then
+					table.insert(toSave, { player = player, data = snapshot })
+				end
 			end
+		end
+
+		-- 2. Sauvegarder chaque instantané (sans parcourir une table qui peut changer pendant l'attente).
+		for _, item in toSave do
+			PlayerStore.save(item.player, item.data, false)
 		end
 	end
 end)
 
 -- Quand le serveur s'arrête, on sauvegarde tous les joueurs encore présents.
 game:BindToClose(function()
-	-- 1. Lire tout de suite l'argent et le niveau de chaque joueur.
-	type SaveItem = { player: Player, money: number, level: number }
+	-- 1. Prendre tout de suite l'instantané de chaque joueur à sauvegarder.
+	type SaveItem = { player: Player, data: Snapshot }
 	local toSave: { SaveItem } = {}
-	for player, money in moneyByPlayer do
-		local level = levelByPlayer[player]
-		if saveEnabledByPlayer[player] == true and level then
-			table.insert(toSave, { player = player, money = money.Value, level = level })
-			saveEnabledByPlayer[player] = nil -- déjà pris en charge : PlayerRemoving n'a pas à recommencer
+	for player in moneyByPlayer do
+		if saveEnabledByPlayer[player] == true then
+			local snapshot = buildSnapshot(player)
+			if snapshot then
+				table.insert(toSave, { player = player, data = snapshot })
+				saveEnabledByPlayer[player] = nil -- déjà pris en charge : PlayerRemoving n'a pas à recommencer
+			end
 		end
 	end
 
@@ -414,7 +530,12 @@ game:BindToClose(function()
 	local remaining = #toSave
 	for _, item in toSave do
 		task.spawn(function()
-			PlayerStore.save(item.player, item.money, item.level, true)
+			local ok, err = pcall(function()
+				PlayerStore.save(item.player, item.data, true)
+			end)
+			if not ok then
+				warn(string.format("Sauvegarde impossible pour %s : %s", item.player.Name, tostring(err)))
+			end
 			remaining -= 1
 		end)
 	end

@@ -1,8 +1,9 @@
 --!strict
 --[[
 	PlayerStore (module serveur)
-	Garde l'argent et le niveau du four de chaque joueur dans le stockage de Roblox
-	(DataStore). Chaque joueur a sa propre fiche, rangée sous la clé "Player_" .. UserId.
+	Garde l'argent et les trois niveaux d'amélioration de chaque joueur dans le stockage
+	de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé
+	"Player_" .. UserId.
 
 	Pour éviter que deux serveurs écrasent la même fiche (reconnexion rapide, téléportation),
 	la fiche porte un verrou de session : quand un serveur charge la fiche, il pose un badge
@@ -12,13 +13,15 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 1 -- version de la fiche (utile pour la modifier plus tard)
+local DATA_VERSION = 2 -- version de la fiche (utile pour la modifier plus tard)
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
-local MAX_MONEY = 1_000_000_000_000_000 -- plafond de sécurité pour l'argent
-local MAX_LEVEL = 1_000_000 -- plafond de sécurité pour le niveau
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
@@ -29,7 +32,11 @@ local sessionByPlayer: { [Player]: string } = {}
 export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
-	level: number, -- niveau du four (entier >= 1)
+	upgrades: {
+		oven: number, -- niveau du four (entier >= 1)
+		counter: number, -- niveau du comptoir (entier >= 1)
+		display: number, -- niveau du présentoir (entier >= 1)
+	},
 }
 
 local PlayerStore = {}
@@ -43,28 +50,58 @@ local function getKey(player: Player): string
 	return "Player_" .. player.UserId
 end
 
--- Vérifie les données chargées et renvoie des valeurs sûres.
--- Argent : entier entre 0 et MAX_MONEY. Niveau : entier entre 1 et MAX_LEVEL.
+-- Lit un niveau entier borné ; sinon renvoie le défaut.
+local function sanitizeLevel(raw: any, default: number, max: number): number
+	if type(raw) == "number" and raw >= 1 and raw < math.huge then
+		return math.min(math.floor(raw), max)
+	end
+	return default
+end
+
+-- Vérifie les données chargées et renvoie une fiche complète et sûre (version 2).
+-- Une fiche version 1 (sans "upgrades") garde son niveau de four dans upgrades.oven,
+-- avec counter = 1 et display = 1.
 local function sanitize(raw: any): PlayerData
 	local money = 0
-	local level = 1
+	local oven = 1
+	local counter = 1
+	local display = 1
 
 	if type(raw) == "table" then
 		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
 		if type(raw.money) == "number" and raw.money >= 0 and raw.money < math.huge then
-			money = math.min(math.floor(raw.money), MAX_MONEY)
+			money = math.min(math.floor(raw.money), Config.MAX_MONEY)
 		end
-		if type(raw.level) == "number" and raw.level >= 1 and raw.level < math.huge then
-			level = math.min(math.floor(raw.level), MAX_LEVEL)
+
+		if type(raw.upgrades) == "table" and raw.upgrades.oven ~= nil then
+			oven = sanitizeLevel(raw.upgrades.oven, 1, Config.MAX_OVEN_LEVEL)
+		else
+			-- Ancienne fiche version 1 : le niveau du four était dans "level".
+			oven = sanitizeLevel(raw.level, 1, Config.MAX_OVEN_LEVEL)
+		end
+
+		if type(raw.upgrades) == "table" then
+			counter = sanitizeLevel(raw.upgrades.counter, 1, Config.COUNTER_MAX_LEVEL)
+			display = sanitizeLevel(raw.upgrades.display, 1, Config.DISPLAY_MAX_LEVEL)
 		end
 	end
 
-	return { version = DATA_VERSION, money = money, level = level }
+	return {
+		version = DATA_VERSION,
+		money = money,
+		upgrades = { oven = oven, counter = counter, display = display },
+	}
 end
 
 -- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
 local function sameData(a: any, b: PlayerData): boolean
-	return type(a) == "table" and a.version == b.version and a.money == b.money and a.level == b.level
+	return type(a) == "table"
+		and a.version == b.version
+		and a.money == b.money
+		and type(a.upgrades) == "table"
+		and a.upgrades.oven == b.upgrades.oven
+		and a.upgrades.counter == b.upgrades.counter
+		and a.upgrades.display == b.upgrades.display
 end
 
 -- Attend un peu avant de réessayer (1 s après l'essai 1, 2 s après l'essai 2).
@@ -109,7 +146,7 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 					return nil -- on annule l'écriture
 				end
 
-				-- On nettoie les données, on pose notre verrou et on garde les données lues.
+				-- On nettoie les données (migration incluse), on pose notre verrou et on garde les données lues.
 				local data = sanitize(record.data)
 				record.data = data
 				record.lock = { owner = sessionId, at = now }
@@ -151,10 +188,10 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 	return false, nil
 end
 
--- Sauvegarde l'argent et le niveau d'un joueur.
+-- Sauvegarde les données d'un joueur (argent et trois niveaux).
 -- releaseLock = true quand le joueur part : on retire aussi le verrou de session.
 -- Renvoie true si la sauvegarde a réussi.
-function PlayerStore.save(player: Player, money: number, level: number, releaseLock: boolean): boolean
+function PlayerStore.save(player: Player, data: PlayerData, releaseLock: boolean): boolean
 	local sessionId = sessionByPlayer[player]
 	if not sessionId then
 		-- Aucune fiche chargée par ce serveur : on ne sauvegarde rien.
@@ -162,7 +199,7 @@ function PlayerStore.save(player: Player, money: number, level: number, releaseL
 	end
 
 	local key = getKey(player)
-	local newData = sanitize({ money = money, level = level })
+	local newData = sanitize(data)
 	local saved = false
 
 	for attempt = 1, MAX_ATTEMPTS do

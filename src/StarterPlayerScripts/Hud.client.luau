@@ -3,8 +3,9 @@
 	Hud (script client)
 	Le client AFFICHE seulement :
 	- l'argent du joueur (déjà calculé par le serveur dans leaderstats)
-	- le niveau du four, les pizzas prêtes et le prix de l'amélioration
-	- le bouton d'achat envoie juste une demande au serveur
+	- les trois niveaux d'amélioration (four, comptoir, présentoir)
+	- les pizzas prêtes, la valeur d'une pizza et la vitesse de cuisson
+	- les boutons d'achat envoient juste une demande au serveur
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
 	Il adapte aussi la carte à la taille de l'écran (téléphone, tablette, ordinateur).
@@ -27,9 +28,10 @@ local card = hud:WaitForChild("MainCard") :: Frame
 local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
 local divider = card:WaitForChild("Divider") :: Frame
-local levelLabel = card:WaitForChild("LevelLabel") :: TextLabel
 local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
-local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
+local upgradeOvenButton = card:WaitForChild("UpgradeOvenButton") :: TextButton
+local upgradeCounterButton = card:WaitForChild("UpgradeCounterButton") :: TextButton
+local upgradeDisplayButton = card:WaitForChild("UpgradeDisplayButton") :: TextButton
 local padding = card:WaitForChild("UIPadding") :: UIPadding
 local layout = card:WaitForChild("UIListLayout") :: UIListLayout
 local popupLabel = hud:WaitForChild("PopupLabel") :: TextLabel
@@ -62,7 +64,7 @@ local CARD_MAX_WIDTH = 280 -- largeur maximale de la carte
 local CARD_MARGIN = 16 -- marge entre la carte et les bords de l'écran
 local SMALL_SCREEN = 500 -- en dessous de 500 pixels de large ou de haut : mode compact
 
--- Couleurs du bouton selon qu'on peut acheter ou non.
+-- Couleurs des boutons selon qu'on peut acheter ou non.
 local COLOR_BUTTON_ON = Color3.fromRGB(196, 76, 38)
 local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64)
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
@@ -77,6 +79,8 @@ local COLOR_POPUP_SPEND = Color3.fromRGB(240, 95, 85)
 local activePopupTween: Tween? = nil
 local lastMoney: number? = nil
 local lastOvenLevel: number? = nil
+local lastCounterLevel: number? = nil
+local lastDisplayLevel: number? = nil
 
 local function showMoneyPopup(delta: number)
 	if delta == 0 then
@@ -102,15 +106,11 @@ local function showMoneyPopup(delta: number)
 	popupLabel.Position = UDim2.fromOffset(startX, startY)
 	popupLabel.Visible = true
 
-	local tween = TweenService:Create(
-		popupLabel,
-		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Position = UDim2.fromOffset(startX, startY - 22),
-			TextTransparency = 1,
-			TextStrokeTransparency = 1,
-		}
-	)
+	local tween = TweenService:Create(popupLabel, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(startX, startY - 22),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	})
 	activePopupTween = tween
 	tween.Completed:Connect(function(state)
 		if activePopupTween == tween and state == Enum.PlaybackState.Completed then
@@ -138,32 +138,65 @@ local function refreshMoney()
 	lastMoney = current
 end
 
--- Active ou désactive le bouton, avec les bonnes couleurs.
-local function setButtonEnabled(enabled: boolean)
-	upgradeButton.Active = enabled
-	upgradeButton.BackgroundColor3 = if enabled then COLOR_BUTTON_ON else COLOR_BUTTON_OFF
-	upgradeButton.TextColor3 = if enabled then COLOR_TEXT_ON else COLOR_TEXT_OFF
+-- Active ou désactive un bouton, avec les bonnes couleurs.
+local function setButtonEnabled(button: TextButton, enabled: boolean)
+	button.Active = enabled
+	button.BackgroundColor3 = if enabled then COLOR_BUTTON_ON else COLOR_BUTTON_OFF
+	button.TextColor3 = if enabled then COLOR_TEXT_ON else COLOR_TEXT_OFF
 end
 
--- Affiche le four (niveau, pizzas prêtes) et met le bouton à jour.
+-- Met tous les boutons dans le même état (chargement ou attente).
+local function setAllButtons(text: string)
+	upgradeOvenButton.Text = text
+	upgradeCounterButton.Text = text
+	upgradeDisplayButton.Text = text
+	setButtonEnabled(upgradeOvenButton, false)
+	setButtonEnabled(upgradeCounterButton, false)
+	setButtonEnabled(upgradeDisplayButton, false)
+end
+
+-- Met à jour un bouton d'amélioration (texte, niveau max, prix, activation).
+local function updateUpgradeButton(
+	button: TextButton,
+	label: string,
+	level: number,
+	maxLevel: number,
+	price: number,
+	canAfford: boolean
+)
+	if level >= maxLevel then
+		button.Text = string.format("%s niv. %d · niveau max", label, level)
+		setButtonEnabled(button, false)
+	else
+		button.Text = string.format("%s niv. %d → %d · %s €", label, level, level + 1, Config.formatMoney(price))
+		setButtonEnabled(button, canAfford)
+	end
+end
+
+-- Lit un attribut de niveau (1 par défaut si absent ou invalide).
+local function readLevelAttribute(attributeName: string): number
+	local raw = player:GetAttribute(attributeName)
+	if typeof(raw) == "number" and raw >= 1 then
+		return math.floor(raw)
+	end
+	return 1
+end
+
+-- Affiche les niveaux, les pizzas prêtes et met les trois boutons à jour.
 local function refreshOven()
 	local rawLevel = player:GetAttribute("OvenLevel")
 
 	if rawLevel == nil then
 		-- Le serveur n'a pas encore créé la parcelle.
-		levelLabel.Text = "Préparation de ta parcelle…"
 		readyLabel.Text = ""
-		upgradeButton.Text = "Chargement…"
-		setButtonEnabled(false)
+		setAllButtons("Chargement…")
 		return
 	end
 
 	if rawLevel == 0 then
 		-- Toutes les parcelles sont prises : le joueur attend son tour.
-		levelLabel.Text = "En attente d'une parcelle…"
 		readyLabel.Text = ""
-		upgradeButton.Text = "Indisponible"
-		setButtonEnabled(false)
+		setAllButtons("Indisponible")
 		return
 	end
 
@@ -172,53 +205,74 @@ local function refreshOven()
 		return
 	end
 
+	local ovenLevel: number = math.floor(rawLevel)
+	local counterLevel = readLevelAttribute("CounterLevel")
+	local displayLevel = readLevelAttribute("DisplayLevel")
+
+	-- Un son d'amélioration quand l'un des trois niveaux augmente
+	-- (on ignore le premier affichage de chaque attribut).
+	local upgraded = false
+	if lastOvenLevel ~= nil and ovenLevel > lastOvenLevel then
+		upgraded = true
+	end
+	if lastCounterLevel ~= nil and counterLevel > lastCounterLevel then
+		upgraded = true
+	end
+	if lastDisplayLevel ~= nil and displayLevel > lastDisplayLevel then
+		upgraded = true
+	end
+	if upgraded then
+		playSound(upgradeSound)
+	end
+	lastOvenLevel = ovenLevel
+	lastCounterLevel = counterLevel
+	lastDisplayLevel = displayLevel
+
+	local capacity = Config.getMaxReady(displayLevel)
 	local rawReady = player:GetAttribute("ReadyPizzas")
 	local ready = 0
 	if typeof(rawReady) == "number" then
-		ready = math.clamp(math.floor(rawReady), 0, Config.MAX_READY_PIZZAS)
+		ready = math.clamp(math.floor(rawReady), 0, capacity)
 	end
 
-	local level: number = rawLevel
-	if lastOvenLevel ~= nil and level > lastOvenLevel then
-		playSound(upgradeSound)
-	end
-	lastOvenLevel = level
+	local value: number = Config.getPizzaValue(ovenLevel)
+	local intervalText = Config.formatInterval(Config.getPizzaIntervalTenths(counterLevel))
+	local valueText = Config.formatMoney(value)
 
-	local value: number = Config.getPizzaValue(level)
-	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
-	local isMaxLevel = level >= Config.MAX_OVEN_LEVEL
-
-	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		readyLabel.Text = string.format(
-			"%d/%d · %d €/pizza · %g s",
-			ready,
-			Config.MAX_READY_PIZZAS,
-			value,
-			intervalSeconds
-		)
+		readyLabel.Text = string.format("%d/%d · %s €/pizza · %s", ready, capacity, valueText, intervalText)
 	else
 		readyLabel.Text = string.format(
-			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",
+			"Pizzas prêtes : %d/%d · %s € la pizza\n1 pizza toutes les %s",
 			ready,
-			Config.MAX_READY_PIZZAS,
-			value,
-			intervalSeconds
+			capacity,
+			valueText,
+			intervalText
 		)
 	end
-	if isMaxLevel then
-		-- Le four est au niveau maximum : plus d'amélioration possible.
-		upgradeButton.Text = "Niveau max"
-		setButtonEnabled(false)
-	else
-		local price: number = Config.getOvenPrice(level)
-		local canAfford = money.Value >= price
-		upgradeButton.Text = string.format("Améliorer — %s €", Config.formatMoney(price))
 
-		-- Le bouton n'est cliquable que si le joueur a assez d'argent.
-		-- (Le serveur revérifie quand même : c'est lui qui décide.)
-		setButtonEnabled(canAfford)
-	end
+	local available = money.Value
+	local ovenPrice = Config.getOvenPrice(ovenLevel)
+	local counterPrice = Config.getCounterPrice(counterLevel)
+	local displayPrice = Config.getDisplayPrice(displayLevel)
+
+	updateUpgradeButton(upgradeOvenButton, "Four", ovenLevel, Config.MAX_OVEN_LEVEL, ovenPrice, available >= ovenPrice)
+	updateUpgradeButton(
+		upgradeCounterButton,
+		"Comptoir",
+		counterLevel,
+		Config.COUNTER_MAX_LEVEL,
+		counterPrice,
+		available >= counterPrice
+	)
+	updateUpgradeButton(
+		upgradeDisplayButton,
+		"Présentoir",
+		displayLevel,
+		Config.DISPLAY_MAX_LEVEL,
+		displayPrice,
+		available >= displayPrice
+	)
 end
 
 -- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
@@ -240,7 +294,7 @@ local function applyLayout()
 	layout.Padding = UDim.new(0, if isCompact then 4 else 6)
 
 	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
-	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
+	--    Les boutons, eux, gardent leur hauteur de 48 pixels pour rester faciles à toucher.
 	moneyCaption.Visible = not isCompact
 	divider.Visible = not isCompact
 	moneyLabel.TextSize = if isCompact then 26 else 30
@@ -254,9 +308,15 @@ local function applyLayout()
 	refreshOven()
 end
 
--- Quand on clique, on envoie seulement une demande au serveur (sans argument).
-upgradeButton.Activated:Connect(function()
-	RequestUpgrade:FireServer()
+-- Quand on clique, on envoie seulement une demande au serveur avec l'identifiant de l'axe.
+upgradeOvenButton.Activated:Connect(function()
+	RequestUpgrade:FireServer("oven")
+end)
+upgradeCounterButton.Activated:Connect(function()
+	RequestUpgrade:FireServer("counter")
+end)
+upgradeDisplayButton.Activated:Connect(function()
+	RequestUpgrade:FireServer("display")
 end)
 
 -- À chaque changement d'argent, on rafraîchit l'affichage.
@@ -267,6 +327,8 @@ end)
 
 -- À chaque changement de niveau ou de pizzas prêtes (décidé par le serveur), on rafraîchit.
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
+player:GetAttributeChangedSignal("CounterLevel"):Connect(refreshOven)
+player:GetAttributeChangedSignal("DisplayLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 
 -- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.

@@ -81,25 +81,10 @@
           }
         },
         {
-          "name": "LevelLabel",
-          "className": "TextLabel",
-          "properties": {
-            "LayoutOrder": 4,
-            "Size": { "UDim2": [[1, 0], [0, 22]] },
-            "BackgroundTransparency": 1,
-            "Text": "Four à pizza — Niveau 1",
-            "TextColor3": [1, 1, 1],
-            "TextSize": 16,
-            "Font": "BuilderSansBold",
-            "TextXAlignment": "Left",
-            "TextYAlignment": "Center"
-          }
-        },
-        {
           "name": "ReadyLabel",
           "className": "TextLabel",
           "properties": {
-            "LayoutOrder": 5,
+            "LayoutOrder": 4,
             "Size": { "UDim2": [[1, 0], [0, 32]] },
             "BackgroundTransparency": 1,
             "Text": "Pizzas prêtes : 0/3 · 5 € la pizza\n1 pizza toutes les 2 s",
@@ -107,22 +92,68 @@
             "TextSize": 12,
             "TextWrapped": true,
             "Font": "BuilderSans",
-            "TextWrapped": true,
             "TextXAlignment": "Left",
             "TextYAlignment": "Center"
           }
         },
         {
-          "name": "UpgradeButton",
+          "name": "UpgradeOvenButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 5,
+            "Size": { "UDim2": [[1, 0], [0, 48]] },
+            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "BorderSizePixel": 0,
+            "Text": "Four niv. 1 → 2 · 25 €",
+            "TextColor3": [1, 1, 1],
+            "TextSize": 15,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "UpgradeCounterButton",
           "className": "TextButton",
           "properties": {
             "LayoutOrder": 6,
             "Size": { "UDim2": [[1, 0], [0, 48]] },
             "BackgroundColor3": [0.769, 0.298, 0.149],
             "BorderSizePixel": 0,
-            "Text": "Améliorer — 25 €",
+            "Text": "Comptoir niv. 1 → 2 · 30 €",
             "TextColor3": [1, 1, 1],
-            "TextSize": 16,
+            "TextSize": 15,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "UpgradeDisplayButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 7,
+            "Size": { "UDim2": [[1, 0], [0, 48]] },
+            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "BorderSizePixel": 0,
+            "Text": "Présentoir niv. 1 → 2 · 50 €",
+            "TextColor3": [1, 1, 1],
+            "TextSize": 15,
+            "TextWrapped": true,
             "Font": "BuilderSansBold"
           },
           "children": [

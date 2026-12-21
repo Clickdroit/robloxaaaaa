@@ -26,7 +26,7 @@ Le projet met l'accent sur une architecture maintenable, une économie contrôl�
 
 Chaque joueur arrive dans sa propre parcelle et dispose d'un four à pizza. Le four produit automatiquement des pizzas. Lorsqu'une pizza est prête, le joueur peut la servir pour recevoir de l'argent.
 
-Cet argent permet d'améliorer le four : chaque niveau augmente le revenu obtenu par pizza. Les améliorations font également évoluer progressivement l'apparence du four.
+Cet argent permet d'améliorer trois axes : le four (valeur d'une pizza), le comptoir (vitesse de cuisson) et le présentoir (nombre de pizzas prêtes). Les améliorations du four font également évoluer progressivement son apparence.
 
 L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, une cuisine décorée, des pergolas, des éclairages et différents éléments de décoration.
 
@@ -35,16 +35,17 @@ L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, un
 ### Gameplay
 - Attribution automatique d'une parcelle à chaque joueur.
 - Production automatique de pizzas.
-- Capacité maximale de **3 pizzas prêtes** par four.
+- Capacité de **3 à 7 pizzas prêtes** selon le niveau du présentoir.
 - Interaction « Servir » pour récupérer les gains.
-- Amélioration du four jusqu'au **niveau 50**.
+- Trois améliorations : four (jusqu'au **niveau 50**), comptoir (jusqu'au **niveau 8**) et présentoir (jusqu'au **niveau 5**).
 - Prix des améliorations progressifs.
 - Apparence du four évolutive selon la progression.
 - Argent affiché dans les statistiques Roblox (leaderstats).
 
 ### Interface utilisateur
-- Affichage de l'argent, du niveau du four et des pizzas disponibles.
-- Bouton d'amélioration activé uniquement lorsque le joueur dispose des fonds nécessaires.
+- Affichage de l'argent, des trois niveaux, des pizzas disponibles et de la vitesse de cuisson.
+- Trois boutons d'amélioration activés uniquement lorsque le joueur dispose des fonds nécessaires et n'est pas au niveau maximal.
+- Textes des boutons et de l'enseigne : four, comptoir et présentoir.
 - Notifications animées lors des gains et des dépenses.
 - Sons configurables pour les gains et les améliorations.
 - Mise en page compacte sur les petits écrans.
@@ -59,16 +60,22 @@ L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, un
 
 ## 📈 Progression et économie
 
-La progression repose sur deux valeurs : le niveau du four et l'argent du joueur.
+La progression repose sur l'argent du joueur et trois axes d'amélioration : four, comptoir, présentoir.
 
 | Paramètre | Valeur |
 | --- | ---: |
 | Argent de départ | 0 € |
 | Valeur d'une pizza au niveau 1 | 5 € |
-| Prix de la première amélioration | 25 € |
-| Temps de cuisson | 2 secondes |
-| Capacité du présentoir | 3 pizzas |
+| Prix de la première amélioration du four | 25 € |
+| Prix de la première amélioration du comptoir | 30 € |
+| Prix de la première amélioration du présentoir | 50 € |
+| Temps de cuisson au comptoir niveau 1 | 2 secondes |
+| Temps de cuisson minimal (comptoir niveau 8) | 0,6 seconde |
+| Capacité du présentoir au niveau 1 | 3 pizzas |
+| Capacité maximale du présentoir (niveau 5) | 7 pizzas |
 | Niveau maximal du four | 50 |
+| Niveau maximal du comptoir | 8 |
+| Niveau maximal du présentoir | 5 |
 
 ### Revenus
 
@@ -84,11 +91,18 @@ Exemples :
 
 ### Prix des améliorations
 
-Le prix augmente de 50 % à chaque niveau, puis est arrondi à l'euro inférieur :
+Le prix du four augmente de 50 % à chaque niveau, puis est arrondi à l'euro inférieur :
 
-**Prix = floor(25 × 1,5^(niveau - 1))**
+**Prix du four = floor(25 × 1,5^(niveau - 1))**
 
-Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix d'une amélioration.
+Le comptoir coûte **30 × niveau** et le présentoir **50 × niveau**.
+
+### Vitesse et capacité
+
+- **Comptoir** : temps de cuisson = `max(6, 20 − 2 × (niveau − 1))` dixièmes de seconde (2 s au niveau 1, 1,8 s au niveau 2… 0,6 s au niveau 8).
+- **Présentoir** : capacité = `2 + niveau` pizzas (3 au niveau 1, 7 au niveau 5).
+
+Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix d'une amélioration : il envoie seulement `"oven"`, `"counter"` ou `"display"`.
 
 ## 👥 Multijoueur
 
@@ -108,7 +122,9 @@ Les données persistantes sont gérées avec le service **DataStoreService** de 
 
 Les informations sauvegardées sont :
 - L'argent du joueur.
-- Le niveau de son four.
+- Les trois niveaux d'amélioration : four, comptoir et présentoir (fiche version 2).
+
+Une ancienne fiche version 1 (argent + niveau du four) est migrée automatiquement au chargement : le niveau du four est conservé, le comptoir et le présentoir repartent au niveau 1.
 
 Chaque joueur possède une fiche identifiée par son **UserId**, avec une clé de la forme **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant.
 
@@ -234,8 +250,14 @@ Quelques valeurs modifiables :
 | **MAX_OVEN_LEVEL** | 50 | Niveau maximal du four. |
 | **BASE_PIZZA_VALUE** | 5 | Revenu d'une pizza au niveau 1. |
 | **OVEN_BASE_PRICE** | 25 | Prix de la première amélioration. |
-| **PIZZA_INTERVAL_TENTHS** | 20 | Durée de cuisson en dixièmes de seconde. |
-| **MAX_READY_PIZZAS** | 3 | Nombre maximal de pizzas prêtes. |
+| **BASE_PIZZA_INTERVAL_TENTHS** | 20 | Durée de cuisson au comptoir niveau 1 (dixièmes de seconde). |
+| **COUNTER_STEP_TENTHS** | 2 | Gain de vitesse par niveau de comptoir. |
+| **MIN_PIZZA_INTERVAL_TENTHS** | 6 | Durée de cuisson minimale (comptoir niveau 8). |
+| **COUNTER_MAX_LEVEL** | 8 | Niveau maximal du comptoir. |
+| **COUNTER_BASE_PRICE** | 30 | Prix de base du comptoir. |
+| **BASE_MAX_READY** | 2 | Pizzas prêtes de base (capacité = base + niveau du présentoir). |
+| **DISPLAY_MAX_LEVEL** | 5 | Niveau maximal du présentoir. |
+| **DISPLAY_BASE_PRICE** | 50 | Prix de base du présentoir. |
 | **SOUND_COIN** | chaîne vide | Identifiant audio du son de gain. |
 | **SOUND_UPGRADE** | chaîne vide | Identifiant audio du son d'amélioration. |
 
@@ -252,7 +274,7 @@ Le client :
 - Affiche les informations dans le HUD.
 - Envoie une simple demande lorsqu'un joueur clique sur le bouton d'amélioration.
 
-Le serveur vérifie ensuite que le joueur possède une parcelle, qu'il n'a pas atteint le niveau maximal et qu'il dispose de suffisamment d'argent. Des délais anti-spam limitent également les demandes répétées.
+Le serveur vérifie ensuite que le joueur possède une parcelle, que l'argument est bien `"oven"`, `"counter"` ou `"display"`, que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Des délais anti-spam limitent également les demandes répétées.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.
 
