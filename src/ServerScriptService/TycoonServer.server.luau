@@ -250,10 +250,13 @@ local function onPlayerAdded(player: Player)
 		money.Value = saved.money
 		levelByPlayer[player] = saved.level
 		saveEnabledByPlayer[player] = true
+		player:SetAttribute("SaveFailed", false)
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
 		levelByPlayer[player] = 1
 		saveEnabledByPlayer[player] = false
+		-- Le HUD lit cet attribut pour prévenir le joueur.
+		player:SetAttribute("SaveFailed", true)
 	end
 
 	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
@@ -388,11 +391,20 @@ task.spawn(function()
 	while true do
 		task.wait(AUTOSAVE_INTERVAL)
 
+		-- On copie d'abord la liste des joueurs à sauvegarder.
+		-- Ainsi, la table moneyByPlayer peut changer pendant les sauvegardes sans casser la boucle.
+		type AutoSaveItem = { player: Player, money: number, level: number }
+		local toSave: { AutoSaveItem } = {}
 		for player, money in moneyByPlayer do
 			local level = levelByPlayer[player]
 			if saveEnabledByPlayer[player] == true and level then
-				PlayerStore.save(player, money.Value, level, false)
+				table.insert(toSave, { player = player, money = money.Value, level = level })
 			end
+		end
+
+		-- Puis on sauvegarde chaque joueur de la liste.
+		for _, item in toSave do
+			PlayerStore.save(item.player, item.money, item.level, false)
 		end
 	end
 end)

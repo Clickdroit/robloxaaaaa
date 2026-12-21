@@ -29,6 +29,7 @@ local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
 local divider = card:WaitForChild("Divider") :: Frame
 local levelLabel = card:WaitForChild("LevelLabel") :: TextLabel
 local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
+local saveWarningLabel = card:WaitForChild("SaveWarningLabel") :: TextLabel
 local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
 local padding = card:WaitForChild("UIPadding") :: UIPadding
 local layout = card:WaitForChild("UIListLayout") :: UIListLayout
@@ -102,15 +103,11 @@ local function showMoneyPopup(delta: number)
 	popupLabel.Position = UDim2.fromOffset(startX, startY)
 	popupLabel.Visible = true
 
-	local tween = TweenService:Create(
-		popupLabel,
-		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Position = UDim2.fromOffset(startX, startY - 22),
-			TextTransparency = 1,
-			TextStrokeTransparency = 1,
-		}
-	)
+	local tween = TweenService:Create(popupLabel, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(startX, startY - 22),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	})
 	activePopupTween = tween
 	tween.Completed:Connect(function(state)
 		if activePopupTween == tween and state == Enum.PlaybackState.Completed then
@@ -190,13 +187,8 @@ local function refreshOven()
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		readyLabel.Text = string.format(
-			"%d/%d · %d €/pizza · %g s",
-			ready,
-			Config.MAX_READY_PIZZAS,
-			value,
-			intervalSeconds
-		)
+		readyLabel.Text =
+			string.format("%d/%d · %d €/pizza · %g s", ready, Config.MAX_READY_PIZZAS, value, intervalSeconds)
 	else
 		readyLabel.Text = string.format(
 			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",
@@ -219,6 +211,11 @@ local function refreshOven()
 		-- (Le serveur revérifie quand même : c'est lui qui décide.)
 		setButtonEnabled(canAfford)
 	end
+end
+
+-- Affiche un avertissement si le serveur n'a pas pu charger la fiche du joueur.
+local function refreshSaveWarning()
+	saveWarningLabel.Visible = player:GetAttribute("SaveFailed") == true
 end
 
 -- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
@@ -251,6 +248,10 @@ local function applyLayout()
 	readyLabel.TextSize = if isCompact then 11 else 12
 	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 18 else 32)
 
+	-- 5. L'avertissement de sauvegarde reste lisible en mode compact.
+	saveWarningLabel.TextSize = if isCompact then 11 else 12
+	saveWarningLabel.Size = UDim2.new(1, 0, 0, if isCompact then 28 else 32)
+
 	refreshOven()
 end
 
@@ -269,6 +270,9 @@ end)
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 
+-- Si le serveur signale que la fiche n'a pas pu être chargée, on affiche l'avertissement.
+player:GetAttributeChangedSignal("SaveFailed"):Connect(refreshSaveWarning)
+
 -- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
 hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 	applyLayout()
@@ -279,3 +283,4 @@ end)
 applyLayout()
 refreshMoney()
 refreshOven()
+refreshSaveWarning()
