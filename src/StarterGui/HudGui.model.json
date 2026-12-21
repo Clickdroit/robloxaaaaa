@@ -164,6 +164,23 @@
               }
             }
           ]
+        },
+        {
+          "name": "SaveWarningLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 8,
+            "Size": { "UDim2": [[1, 0], [0, 32]] },
+            "BackgroundTransparency": 1,
+            "Visible": false,
+            "Text": "Attention : chargement impossible, ta partie ne sera pas sauvegardée.",
+            "TextColor3": [1, 0.45, 0.4],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
         }
       ]
     },

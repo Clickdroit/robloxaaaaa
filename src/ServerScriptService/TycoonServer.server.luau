@@ -342,10 +342,13 @@ local function onPlayerAdded(player: Player)
 			display = saved.upgrades.display,
 		}
 		saveEnabledByPlayer[player] = true
+		player:SetAttribute("SaveFailed", false)
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
 		upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1 }
 		saveEnabledByPlayer[player] = false
+		-- Le HUD lit cet attribut pour prévenir le joueur.
+		player:SetAttribute("SaveFailed", true)
 	end
 
 	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.

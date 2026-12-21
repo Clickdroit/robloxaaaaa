@@ -29,6 +29,7 @@ local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
 local divider = card:WaitForChild("Divider") :: Frame
 local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
+local saveWarningLabel = card:WaitForChild("SaveWarningLabel") :: TextLabel
 local upgradeOvenButton = card:WaitForChild("UpgradeOvenButton") :: TextButton
 local upgradeCounterButton = card:WaitForChild("UpgradeCounterButton") :: TextButton
 local upgradeDisplayButton = card:WaitForChild("UpgradeDisplayButton") :: TextButton
@@ -275,6 +276,11 @@ local function refreshOven()
 	)
 end
 
+-- Affiche un avertissement si le serveur n'a pas pu charger la fiche du joueur.
+local function refreshSaveWarning()
+	saveWarningLabel.Visible = player:GetAttribute("SaveFailed") == true
+end
+
 -- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
 local function applyLayout()
 	local screenSize = hud.AbsoluteSize
@@ -305,6 +311,10 @@ local function applyLayout()
 	readyLabel.TextSize = if isCompact then 11 else 12
 	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 18 else 32)
 
+	-- 5. L'avertissement de sauvegarde reste lisible en mode compact.
+	saveWarningLabel.TextSize = if isCompact then 11 else 12
+	saveWarningLabel.Size = UDim2.new(1, 0, 0, if isCompact then 28 else 32)
+
 	refreshOven()
 end
 
@@ -331,6 +341,9 @@ player:GetAttributeChangedSignal("CounterLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("DisplayLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 
+-- Si le serveur signale que la fiche n'a pas pu être chargée, on affiche l'avertissement.
+player:GetAttributeChangedSignal("SaveFailed"):Connect(refreshSaveWarning)
+
 -- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
 hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 	applyLayout()
@@ -341,3 +354,4 @@ end)
 applyLayout()
 refreshMoney()
 refreshOven()
+refreshSaveWarning()
