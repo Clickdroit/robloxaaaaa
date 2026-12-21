@@ -86,6 +86,10 @@ local waitingPlayers: { Player } = {}
 -- Dernière demande d'amélioration de chaque joueur (pour limiter le spam).
 local lastUpgradeRequest: { [Player]: number } = {}
 
+-- Nombre de sauvegardes en cours quand un joueur part.
+-- BindToClose attend que ce compteur revienne à 0 avant de laisser fermer le serveur.
+local pendingSaves: number = 0
+
 ------------------------------------------------------------------------------
 -- Petites fonctions utiles
 ------------------------------------------------------------------------------
@@ -303,7 +307,10 @@ local function onPlayerRemoving(player: Player)
 
 	-- 3. Sauvegarder l'argent et le niveau, et libérer le verrou de session.
 	if canSave then
+		-- On compte cette sauvegarde pour que BindToClose l'attende.
+		pendingSaves += 1
 		PlayerStore.save(player, savedMoney, savedLevel, true)
+		pendingSaves -= 1
 	end
 end
 
@@ -411,7 +418,10 @@ game:BindToClose(function()
 			remaining -= 1
 		end)
 	end
-	while remaining > 0 do
+
+	-- 3. Attendre aussi les sauvegardes lancées par onPlayerRemoving
+	--    (par exemple quand le dernier joueur vient de partir).
+	while remaining > 0 or pendingSaves > 0 do
 		task.wait()
 	end
 end)
