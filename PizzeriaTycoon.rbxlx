@@ -746,7 +746,7 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	local plot = Instance.new("Model")
 	plot.Name = plotName
 
-	-- Le sol de la parcelle.
+	-- Le sol de la parcelle + allée d'entrée en pierre.
 	createPart(
 		plot,
 		"Floor",
@@ -755,24 +755,34 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 		COLOR_FLOOR,
 		Enum.Material.Concrete
 	)
+	createPart(
+		plot,
+		"Walkway",
+		Vector3.new(6.4, 0.06, 15.0),
+		center + Vector3.new(0, PLOT_TOP + 0.03, 8.2),
+		Color3.fromRGB(205, 188, 162),
+		Enum.Material.Cobblestone
+	)
 
-	-- Les bordures : murs nord, ouest, est et entrée ouverte au sud.
+	-- Les bordures : mur arrière plus haut (cuisine), murs latéraux et entrée ouverte au sud.
 	local wallY = PLOT_TOP + WALL_HEIGHT / 2
 	local wallOffset = half - WALL_THICKNESS / 2
-	local wallNS = Vector3.new(PLOT_SIZE, WALL_HEIGHT, WALL_THICKNESS)
+	local backWallHeight = 6.5
 	local wallEW = Vector3.new(WALL_THICKNESS, WALL_HEIGHT, PLOT_SIZE - WALL_THICKNESS * 2)
 	local entranceGap = 8
 	local southSegLen = (PLOT_SIZE - entranceGap) / 2
 	local southSegOffset = entranceGap / 2 + southSegLen / 2
 
-	local walls = {
-		{ name = "WallNorth", size = wallNS, offset = Vector3.new(0, wallY, -wallOffset) },
+	createPart(plot, "WallNorth", Vector3.new(PLOT_SIZE, backWallHeight, WALL_THICKNESS), center + Vector3.new(0, PLOT_TOP + backWallHeight / 2, -wallOffset), COLOR_WALL, Enum.Material.Brick)
+	createPart(plot, "WallNorthCap", Vector3.new(PLOT_SIZE + 0.4, 0.35, WALL_THICKNESS + 0.4), center + Vector3.new(0, PLOT_TOP + backWallHeight + 0.17, -wallOffset), COLOR_FLOOR, Enum.Material.Concrete)
+
+	local sideWalls = {
 		{ name = "WallWest", size = wallEW, offset = Vector3.new(-wallOffset, wallY, 0) },
 		{ name = "WallEast", size = wallEW, offset = Vector3.new(wallOffset, wallY, 0) },
 		{ name = "WallSouthLeft", size = Vector3.new(southSegLen, WALL_HEIGHT, WALL_THICKNESS), offset = Vector3.new(-southSegOffset, wallY, wallOffset) },
 		{ name = "WallSouthRight", size = Vector3.new(southSegLen, WALL_HEIGHT, WALL_THICKNESS), offset = Vector3.new(southSegOffset, wallY, wallOffset) },
 	}
-	for _, wall in walls do
+	for _, wall in sideWalls do
 		createPart(plot, wall.name, wall.size, center + wall.offset, COLOR_WALL, Enum.Material.Brick)
 	end
 
@@ -784,11 +794,25 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 		Vector3.new(wallOffset, 0, wallOffset),
 	}
 	for i, c in corners do
-		createPart(plot, "CornerPillar" .. i, Vector3.new(1.4, 2.6, 1.4), center + Vector3.new(c.X, PLOT_TOP + 1.3, c.Z), COLOR_WALL, Enum.Material.Brick)
-		createPart(plot, "CornerCap" .. i, Vector3.new(1.7, 0.3, 1.7), center + Vector3.new(c.X, PLOT_TOP + 2.75, c.Z), COLOR_FLOOR, Enum.Material.Concrete)
+		local h = if c.Z < 0 then backWallHeight + 0.5 else 2.6
+		createPart(plot, "CornerPillar" .. i, Vector3.new(1.4, h, 1.4), center + Vector3.new(c.X, PLOT_TOP + h / 2, c.Z), COLOR_WALL, Enum.Material.Brick)
+		createPart(plot, "CornerCap" .. i, Vector3.new(1.8, 0.35, 1.8), center + Vector3.new(c.X, PLOT_TOP + h + 0.17, c.Z), COLOR_FLOOR, Enum.Material.Concrete)
 	end
 
-	-- Arche d'entrée (piliers + auvent italien).
+	-- Pergola en bois au-dessus de la zone cuisine (fond de parcelle).
+	local pergola = Instance.new("Model")
+	pergola.Name = "Pergola"
+	local beamColor = Color3.fromRGB(122, 78, 48)
+	for _, px in { -14.5, 14.5 } do
+		createPart(pergola, "Post", Vector3.new(0.8, 6.5, 0.8), center + Vector3.new(px, PLOT_TOP + 3.25, -2.0), beamColor, Enum.Material.Wood)
+	end
+	createPart(pergola, "FrontBeam", Vector3.new(30.2, 0.6, 0.8), center + Vector3.new(0, PLOT_TOP + 6.5, -2.0), beamColor, Enum.Material.Wood)
+	for i = -3, 3 do
+		createPart(pergola, "Rafter" .. i, Vector3.new(0.5, 0.45, 14.0), center + Vector3.new(i * 4.2, PLOT_TOP + 6.8, -8.8), beamColor, Enum.Material.Wood)
+	end
+	pergola.Parent = plot
+
+	-- Arche d'entrée (piliers, lanternes, auvent italien, jardinières).
 	local entranceX = entranceGap / 2 + 0.6
 	for _, side in { -1, 1 } do
 		local px = side * entranceX
@@ -799,6 +823,11 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 		light.Brightness = 1.1
 		light.Range = 14
 		light.Parent = lamp
+
+		-- Jardinière devant l'entrée.
+		local planterX = side * (entranceGap / 2 + 3.2)
+		createPart(plot, "PlanterBox" .. side, Vector3.new(3.0, 1.0, 1.4), center + Vector3.new(planterX, PLOT_TOP + 0.5, wallOffset + 1.1), COLOR_WALL, Enum.Material.Brick)
+		createPart(plot, "PlanterBush" .. side, Vector3.new(2.4, 1.1, 1.0), center + Vector3.new(planterX, PLOT_TOP + 1.3, wallOffset + 1.1), Color3.fromRGB(72, 138, 64), Enum.Material.Grass)
 	end
 	local awningColors = {
 		Color3.fromRGB(56, 142, 60), -- vert
@@ -808,27 +837,46 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 	local slatWidth = (entranceGap + 1.2) / 3
 	for i, col in awningColors do
 		local sx = (i - 2) * slatWidth
-		createPart(plot, "Awning" .. i, Vector3.new(slatWidth, 0.35, 2.2), center + Vector3.new(sx, PLOT_TOP + 4.9, wallOffset + 0.4), col, Enum.Material.SmoothPlastic)
+		createPart(plot, "Awning" .. i, Vector3.new(slatWidth, 0.35, 2.4), center + Vector3.new(sx, PLOT_TOP + 4.9, wallOffset + 0.5), col, Enum.Material.SmoothPlastic)
 	end
 
-	-- Comptoir de service (à droite).
+	-- Comptoir de service détaillé (à droite).
 	local counter = Instance.new("Model")
 	counter.Name = "Counter"
-	createPart(counter, "Base", Vector3.new(3.2, 3.0, 9.0), center + Vector3.new(10.5, PLOT_TOP + 1.5, -2.0), COLOR_WALL, Enum.Material.Brick)
-	createPart(counter, "Top", Vector3.new(3.6, 0.35, 9.4), center + Vector3.new(10.5, PLOT_TOP + 3.17, -2.0), Color3.fromRGB(165, 110, 68), Enum.Material.WoodPlanks)
-	createPart(counter, "PizzaBox1", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.47, -4.2), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
-	createPart(counter, "PizzaBox2", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.72, -4.2), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
+	createPart(counter, "Base", Vector3.new(3.2, 3.0, 9.6), center + Vector3.new(10.5, PLOT_TOP + 1.5, -2.0), COLOR_WALL, Enum.Material.Brick)
+	createPart(counter, "Top", Vector3.new(3.6, 0.35, 10.0), center + Vector3.new(10.5, PLOT_TOP + 3.17, -2.0), Color3.fromRGB(165, 110, 68), Enum.Material.WoodPlanks)
+	createPart(counter, "RegisterBase", Vector3.new(1.4, 0.7, 1.4), center + Vector3.new(10.5, PLOT_TOP + 3.7, 1.2), Color3.fromRGB(65, 65, 72), Enum.Material.Metal)
+	createPart(counter, "RegisterScreen", Vector3.new(0.2, 0.7, 1.0), center + Vector3.new(10.0, PLOT_TOP + 4.3, 1.2), Color3.fromRGB(110, 210, 235), Enum.Material.Neon)
+	createPart(counter, "PizzaBox1", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.47, -4.4), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
+	createPart(counter, "PizzaBox2", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.72, -4.4), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
+	createPart(counter, "PizzaBox3", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.97, -4.4), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
 	counter.Parent = plot
 
-	-- Espace repas (2 tables bistrot à gauche).
+	-- Tas de bûches à côté du four (pour le feu de bois).
+	local woodPile = Instance.new("Model")
+	woodPile.Name = "WoodPile"
+	local logColor = Color3.fromRGB(115, 74, 45)
+	for row = 0, 1 do
+		for col = 0, 2 - row do
+			local lx = 6.2 + col * 0.65 + row * 0.32
+			local ly = PLOT_TOP + 0.3 + row * 0.55
+			createPart(woodPile, "Log", Vector3.new(0.55, 0.55, 2.2), center + Vector3.new(lx, ly, -10.2), logColor, Enum.Material.Wood)
+		end
+	end
+	woodPile.Parent = plot
+
+	-- Espace repas (2 tables bistrot avec chaises à dossier et bougies, à gauche).
 	for idx, tz in { -5.0, 2.5 } do
 		local tableModel = Instance.new("Model")
 		tableModel.Name = "DiningTable" .. idx
 		local tx = -10.0
 		createPart(tableModel, "Leg", Vector3.new(0.5, 2.2, 0.5), center + Vector3.new(tx, PLOT_TOP + 1.1, tz), Color3.fromRGB(60, 48, 42), Enum.Material.Metal)
 		createPart(tableModel, "TableTop", Vector3.new(3.2, 0.25, 3.2), center + Vector3.new(tx, PLOT_TOP + 2.32, tz), Color3.fromRGB(205, 55, 45), Enum.Material.Fabric)
+		createPart(tableModel, "Candle", Vector3.new(0.3, 0.45, 0.3), center + Vector3.new(tx, PLOT_TOP + 2.67, tz), Color3.fromRGB(255, 235, 170), Enum.Material.Neon)
 		for _, cz in { -2.2, 2.2 } do
-			createPart(tableModel, "Seat", Vector3.new(1.2, 1.3, 1.2), center + Vector3.new(tx, PLOT_TOP + 0.65, tz + cz), Color3.fromRGB(150, 96, 58), Enum.Material.Wood)
+			createPart(tableModel, "Seat", Vector3.new(1.3, 1.3, 1.3), center + Vector3.new(tx, PLOT_TOP + 0.65, tz + cz), Color3.fromRGB(150, 96, 58), Enum.Material.Wood)
+			local backZ = if cz < 0 then cz - 0.55 else cz + 0.55
+			createPart(tableModel, "Backrest", Vector3.new(1.3, 1.2, 0.2), center + Vector3.new(tx, PLOT_TOP + 1.8, tz + backZ), Color3.fromRGB(150, 96, 58), Enum.Material.Wood)
 		end
 		tableModel.Parent = plot
 	end
@@ -1830,6 +1878,64 @@ refreshOven()
             <X>250</X>
             <Y>0.2</Y>
             <Z>10</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="33">
+        <Properties>
+          <string name="Name">CurbNorth</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <CoordinateFrame name="CFrame">
+            <X>0</X>
+            <Y>0.175</Y>
+            <Z>16.6</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Color3uint8 name="Color3uint8">10918282</Color3uint8>
+          <token name="Material">816</token>
+          <Vector3 name="size">
+            <X>250</X>
+            <Y>0.35</Y>
+            <Z>0.8</Z>
+          </Vector3>
+          <token name="TopSurface">0</token>
+        </Properties>
+      </Item>
+      <Item class="Part" referent="34">
+        <Properties>
+          <string name="Name">CurbSouth</string>
+          <bool name="Anchored">true</bool>
+          <token name="BottomSurface">0</token>
+          <CoordinateFrame name="CFrame">
+            <X>0</X>
+            <Y>0.175</Y>
+            <Z>27.4</Z>
+            <R00>1</R00>
+            <R01>0</R01>
+            <R02>0</R02>
+            <R10>0</R10>
+            <R11>1</R11>
+            <R12>0</R12>
+            <R20>0</R20>
+            <R21>0</R21>
+            <R22>1</R22>
+          </CoordinateFrame>
+          <Color3uint8 name="Color3uint8">10918282</Color3uint8>
+          <token name="Material">816</token>
+          <Vector3 name="size">
+            <X>250</X>
+            <Y>0.35</Y>
+            <Z>0.8</Z>
           </Vector3>
           <token name="TopSurface">0</token>
         </Properties>
