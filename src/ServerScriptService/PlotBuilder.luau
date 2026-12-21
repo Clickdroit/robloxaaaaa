@@ -1,7 +1,8 @@
 --!strict
 --[[
 	PlotBuilder (module serveur)
-	Construit le décor d'une parcelle : le sol, les bordures et le four à pizza.
+	Construit le décor d'une parcelle : le sol, les bordures, le four à pizza,
+	l'enseigne, le présentoir à pizzas et l'invitation à servir.
 	Il ne décide de rien : l'argent et les achats sont gérés par TycoonServer.
 ]]
 
@@ -23,6 +24,9 @@ local COLOR_OPENING = Color3.fromRGB(42, 30, 26) -- ouverture sombre du four
 local COLOR_FIRE = Color3.fromRGB(255, 150, 40) -- feu orange
 local COLOR_SIGN = Color3.fromRGB(44, 28, 22) -- fond de l'enseigne
 local COLOR_SIGN_TEXT = Color3.fromRGB(255, 240, 210) -- texte de l'enseigne
+local COLOR_STAND = Color3.fromRGB(160, 112, 68) -- planches du présentoir
+local COLOR_PIZZA = Color3.fromRGB(240, 150, 50) -- pâte cuite orange
+local COLOR_PEPPERONI = Color3.fromRGB(190, 40, 30) -- pepperonis rouges
 
 ------------------------------------------------------------------------------
 -- Mesures (en studs)
@@ -36,6 +40,19 @@ local WALL_THICKNESS = 0.6 -- épaisseur des bordures
 local OVEN_Z = -6 -- le four est placé vers le fond de la parcelle
 local SPAWN_Z = 9 -- le joueur apparaît devant le four
 
+-- Présentoir : planche à droite du four (zone x de 4 à 13, z de -8 à -2).
+local STAND_CENTER_X = 8.5
+local STAND_CENTER_Z = -5
+local STAND_WIDTH = 9
+local STAND_DEPTH = 6
+local STAND_TOP = 2.2 -- hauteur du dessus de la planche par rapport au sol de la parcelle
+local STAND_THICKNESS = 0.4
+
+-- Pizzas posées sur le présentoir (3 pour l'instant, 7 à l'étape 5).
+local PIZZA_COUNT = Config.MAX_READY_PIZZAS
+local PIZZA_RADIUS = 1.1
+local PIZZA_THICKNESS = 0.4
+
 -- Description d'une pièce à construire (voir le tableau "specs" plus bas).
 type PartSpec = {
 	name: string,
@@ -45,6 +62,13 @@ type PartSpec = {
 	material: Enum.Material,
 	shape: Enum.PartType?, -- nil = bloc normal
 	collide: boolean?, -- nil ou true = le joueur peut marcher dessus
+}
+
+-- Ce que buildPlot rend au serveur pour mettre le décor à jour.
+export type PlotVisuals = {
+	signLabel: TextLabel, -- le texte de l'enseigne
+	prompt: ProximityPrompt, -- l'invitation « Servir » sur le four
+	pizzas: { Model }, -- les pizzas du présentoir (cachées au départ)
 }
 
 ------------------------------------------------------------------------------
@@ -77,22 +101,120 @@ end
 
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
 function PlotBuilder.makeSignText(ownerName: string, level: number): string
-	return string.format(
-		"Four de %s\nNiveau %d · +%d € toutes les %d s",
-		ownerName,
-		level,
-		Config.getIncome(level),
-		Config.INCOME_INTERVAL
+	return string.format("Four de %s\nNiveau %d · Pizza %d €", ownerName, level, Config.getPizzaValue(level))
+end
+
+------------------------------------------------------------------------------
+-- Présentoir et pizzas
+------------------------------------------------------------------------------
+
+-- Cache ou montre toutes les parties d'une pizza (Transparency = 0 ou 1).
+function PlotBuilder.setPizzaVisible(pizza: Model, visible: boolean)
+	local transparency = if visible then 0 else 1
+	for _, item in pizza:GetDescendants() do
+		if item:IsA("BasePart") then
+			item.Transparency = transparency
+		end
+	end
+end
+
+-- Construit une pizza (une part plate orange + 3 pepperonis rouges), cachée.
+local function createPizza(parent: Instance, name: string, position: Vector3): Model
+	local pizza = Instance.new("Model")
+	pizza.Name = name
+
+	-- La pâte : un cylindre orange aplati, tourné pour être posé à plat.
+	local base = createPart(
+		pizza,
+		"Base",
+		Vector3.new(PIZZA_THICKNESS, PIZZA_RADIUS * 2, PIZZA_RADIUS * 2),
+		position,
+		COLOR_PIZZA,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Cylinder
 	)
+	base.CFrame = CFrame.new(position) * CFrame.fromEulerAnglesXYZ(0, 0, math.rad(90))
+	base.CanCollide = false
+
+	-- Trois pepperonis rouges posés sur la pâte.
+	local pepperoniOffsets = {
+		Vector3.new(0.5, 0.2, -0.4),
+		Vector3.new(-0.4, 0.2, 0.5),
+		Vector3.new(-0.2, 0.2, -0.5),
+	}
+	for index, offset in pepperoniOffsets do
+		local pepperoni = createPart(
+			pizza,
+			"Pepperoni" .. index,
+			Vector3.new(0.35, 0.35, 0.35),
+			position + offset,
+			COLOR_PEPPERONI,
+			Enum.Material.SmoothPlastic,
+			Enum.PartType.Ball
+		)
+		pepperoni.CanCollide = false
+	end
+
+	PlotBuilder.setPizzaVisible(pizza, false)
+	pizza.Parent = parent
+	return pizza
+end
+
+-- Construit le présentoir à droite du four et ses pizzas.
+local function createDisplay(oven: Model, center: Vector3): { Model }
+	-- La planche du présentoir.
+	local plankPosition = Vector3.new(center.X + STAND_CENTER_X, PLOT_TOP + STAND_TOP, center.Z + STAND_CENTER_Z)
+	local plank = createPart(
+		oven,
+		"DisplayStand",
+		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
+		plankPosition,
+		COLOR_STAND,
+		Enum.Material.Wood
+	)
+	plank.CanCollide = false
+
+	-- Quatre pieds sous la planche, pour qu'elle tienne debout.
+	local legHeight = STAND_TOP - STAND_THICKNESS
+	local legNumber = 0
+	for _, sx in { -1, 1 } do
+		for _, sz in { -1, 1 } do
+			legNumber += 1
+			local leg = createPart(
+				oven,
+				"DisplayLeg" .. legNumber,
+				Vector3.new(0.5, legHeight, 0.5),
+				Vector3.new(
+					plankPosition.X + sx * (STAND_WIDTH / 2 - 0.5),
+					PLOT_TOP + legHeight / 2,
+					plankPosition.Z + sz * (STAND_DEPTH / 2 - 0.5)
+				),
+				COLOR_STAND,
+				Enum.Material.Wood
+			)
+			leg.CanCollide = false
+		end
+	end
+
+	-- Les pizzas, alignées sur la planche (posées sur son dessus).
+	local pizzas: { Model } = {}
+	local topY = PLOT_TOP + STAND_TOP + STAND_THICKNESS / 2 + PIZZA_THICKNESS / 2
+	for index = 1, PIZZA_COUNT do
+		local x = plankPosition.X + (index - (PIZZA_COUNT + 1) / 2) * (PIZZA_RADIUS * 2)
+		local position = Vector3.new(x, topY, plankPosition.Z)
+		table.insert(pizzas, createPizza(oven, "Pizza" .. index, position))
+	end
+
+	return pizzas
 end
 
 ------------------------------------------------------------------------------
 -- Construction du four
 ------------------------------------------------------------------------------
 
--- Construit le four à pizza (le collecteur) et son enseigne dans parent.
--- "level" est le niveau de départ du four. Renvoie le texte de l'enseigne.
-local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): TextLabel
+-- Construit le four à pizza, son enseigne, son présentoir et l'invitation « Servir ».
+-- "level" est le niveau de départ du four (affiché sur l'enseigne).
+local function createOven(parent: Instance, center: Vector3, ownerName: string, level: number): PlotVisuals
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 
@@ -153,6 +275,21 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 		parts[spec.name] = part
 	end
 
+	-- L'invitation « Servir », posée sur le corps du four (cachée au départ).
+	-- Roblox l'affiche seul à l'écran (touche E, manette, bouton tactile).
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "ServePrompt"
+	prompt.ActionText = "Servir"
+	prompt.ObjectText = "Pizza"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Enabled = false
+	prompt.Parent = parts.Base
+
+	-- Le présentoir à droite du four et ses pizzas (cachées au départ).
+	local pizzas = createDisplay(oven, center)
+
 	-- L'enseigne : un panneau accroché au-dessus du dôme, qui regarde toujours le joueur.
 	-- Astuce : pour un BillboardGui, la partie "scale" de Size est en studs.
 	-- On choisit donc 12 studs de large et 3 studs de haut : l'enseigne rapetisse
@@ -183,7 +320,7 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 
 	oven.Parent = parent
 
-	return label
+	return { signLabel = label, prompt = prompt, pizzas = pizzas }
 end
 
 ------------------------------------------------------------------------------
@@ -191,8 +328,13 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit la parcelle complète (sol, bordures, four) autour de "center",
--- avec un four au niveau "level". Renvoie : la parcelle et le texte de l'enseigne.
-function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vector3, level: number): (Model, TextLabel)
+-- avec un four au niveau "level". Renvoie : la parcelle et ses éléments visuels.
+function PlotBuilder.buildPlot(
+	ownerName: string,
+	plotName: string,
+	center: Vector3,
+	level: number
+): (Model, PlotVisuals)
 	local half = PLOT_SIZE / 2
 
 	local plot = Instance.new("Model")
@@ -223,10 +365,10 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 		createPart(plot, wall.name, wall.size, center + wall.offset, COLOR_WALL, Enum.Material.Brick)
 	end
 
-	-- Le four à pizza (le collecteur d'argent).
-	local signLabel = createOven(plot, center, ownerName, level)
+	-- Le four à pizza, son enseigne, son présentoir et l'invitation à servir.
+	local visuals = createOven(plot, center, ownerName, level)
 
-	return plot, signLabel
+	return plot, visuals
 end
 
 -- Position où le joueur apparaît sur sa parcelle (devant le four).
