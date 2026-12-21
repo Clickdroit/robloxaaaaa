@@ -102,15 +102,11 @@ local function showMoneyPopup(delta: number)
 	popupLabel.Position = UDim2.fromOffset(startX, startY)
 	popupLabel.Visible = true
 
-	local tween = TweenService:Create(
-		popupLabel,
-		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-		{
-			Position = UDim2.fromOffset(startX, startY - 22),
-			TextTransparency = 1,
-			TextStrokeTransparency = 1,
-		}
-	)
+	local tween = TweenService:Create(popupLabel, TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Position = UDim2.fromOffset(startX, startY - 22),
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+	})
 	activePopupTween = tween
 	tween.Completed:Connect(function(state)
 		if activePopupTween == tween and state == Enum.PlaybackState.Completed then
@@ -190,13 +186,8 @@ local function refreshOven()
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		readyLabel.Text = string.format(
-			"%d/%d · %d €/pizza · %g s",
-			ready,
-			Config.MAX_READY_PIZZAS,
-			value,
-			intervalSeconds
-		)
+		readyLabel.Text =
+			string.format("%d/%d · %d €/pizza · %g s", ready, Config.MAX_READY_PIZZAS, value, intervalSeconds)
 	else
 		readyLabel.Text = string.format(
 			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",

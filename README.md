@@ -196,7 +196,12 @@ robloxaaaaa/
     │           └── RequestUpgrade
     ├── ServerScriptService/
     │   ├── TycoonServer.server.luau
-    │   ├── PlotBuilder.luau
+    │   ├── PlotBuilder/
+    │   │   ├── init.luau
+    │   │   ├── Common.luau
+    │   │   ├── Decor.luau
+    │   │   ├── Oven.luau
+    │   │   └── Terrace.luau
     │   └── PlayerStore.luau
     ├── StarterGui/
     │   └── HudGui.model.json
@@ -211,11 +216,17 @@ robloxaaaaa/
 | **default.project.json** | Décrit l'organisation des instances Roblox et leur correspondance avec les fichiers du projet. |
 | **Config.luau** | Centralise les paramètres du gameplay, de l'économie, des parcelles et des sons. |
 | **TycoonServer.server.luau** | Gère les joueurs, les parcelles, la production, les ventes, les améliorations et les sauvegardes automatiques. |
-| **PlotBuilder.luau** | Construit les parcelles, le décor, les fours, les présentoirs et leurs éléments visuels. |
+| **PlotBuilder/init.luau** | Point d'entrée du décor : assemble les modules et expose les fonctions publiques utilisées par le serveur (`buildPlot`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, `getSpawnPosition`). |
+| **PlotBuilder/Common.luau** | Palette de couleurs, mesures et fonctions de construction partagées (pièces, cylindres, lumières, textes, lanternes). |
+| **PlotBuilder/Decor.luau** | Sol de la parcelle, façade arrière, murs, pergolas, arche d'entrée et comptoir. |
+| **PlotBuilder/Terrace.luau** | Terrasse repas : tables bistrot et chaises. |
+| **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne et paliers visuels. |
 | **PlayerStore.luau** | Charge, valide et sauvegarde les données des joueurs avec DataStoreService. |
 | **HudGui.model.json** | Définit les éléments de l'interface utilisateur. |
 | **Hud.client.luau** | Met à jour le HUD, les animations, les sons et transmet les demandes d'amélioration. |
 | **World.model.json** | Contient l'environnement et le point d'apparition du monde. |
+
+Le décor d'une parcelle est découpé en modules dans `src/ServerScriptService/PlotBuilder/`. Le serveur continue d'appeler les mêmes fonctions de `PlotBuilder` ; seul le rangement interne change, sans effet sur le rendu ni sur le gameplay.
 
 ## ⚙️ Configuration
 

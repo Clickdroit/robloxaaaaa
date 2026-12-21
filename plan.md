@@ -3,7 +3,7 @@
 Ce document décrit tout le projet Tycoon Pizzeria : ce qui existe déjà (étapes 1 et 2) et toutes les étapes suivantes (3 à 10), dans l'ordre. Il sert de référence unique à toute personne ou IA (Claude, ChatGPT, Gemini…) qui reprend le projet. Chaque étape est assez précise pour être codée sans deviner, sans casser l'existant et sans créer de faille.
 
 - Dépôt : https://github.com/Clickdroit/robloxaaaaa (branche `main`).
-- Version du document : 1, écrite après l'étape 2 (sauvegarde DataStore).
+- Version du document : 2, écrite après l'étape 2 (sauvegarde DataStore), avec le décor découpé en modules (branche `refactor/decor`, section 3.7).
 
 ## 1. Mode d'emploi (pour l'IA qui reprend le projet)
 
@@ -36,10 +36,10 @@ Exemple de demande à envoyer à une IA : « Implémente uniquement l'étape 3 d
 
 | Fichier | Rôle |
 | --- | --- |
-| `default.project.json` | Projet Rojo : construit le lieu. Contient `Workspace.World`, `Workspace.Plots` (dossier vide), `ReplicatedStorage.Shared.Config`, `ReplicatedStorage.Shared.Remotes.RequestUpgrade`, les trois modules serveur, `StarterGui.HudGui`, `StarterPlayerScripts.Hud`. |
+| `default.project.json` | Projet Rojo : construit le lieu. Contient `Workspace.World`, `Workspace.Plots` (dossier vide), `ReplicatedStorage.Shared.Config`, `ReplicatedStorage.Shared.Remotes.RequestUpgrade`, les modules serveur (`TycoonServer`, `PlotBuilder` et ses sous-modules, `PlayerStore`), `StarterGui.HudGui`, `StarterPlayerScripts.Hud`. |
 | `src/ReplicatedStorage/Shared/Config.luau` | Tous les réglages (gain, prix, délais, parcelles). Partagé serveur + client. |
 | `src/ServerScriptService/TycoonServer.server.luau` | Règles du jeu : parcelles, file d'attente, argent, achat d'amélioration, boucle de gain, sauvegarde auto, arrêt serveur. |
-| `src/ServerScriptService/PlotBuilder.luau` | Décor d'une parcelle : sol, bordures, four, enseigne. Ne décide de rien. |
+| `src/ServerScriptService/PlotBuilder/` | Décor d'une parcelle, découpé en modules (section 3.7) : `init.luau` (assemblage et fonctions publiques), `Common.luau` (palette, mesures, construction), `Decor.luau` (sol, façade, murs, pergolas, entrée, comptoir), `Terrace.luau` (tables et chaises), `Oven.luau` (four, présentoir, enseigne, paliers). Ne décide de rien. |
 | `src/ServerScriptService/PlayerStore.luau` | Chargement / sauvegarde / verrou de session (DataStore). |
 | `src/StarterGui/HudGui.model.json` | Interface : `ScreenGui` `HudGui` (ResetOnSpawn=false, CoreUISafeInsets) contenant `MainCard`. |
 | `src/StarterPlayerScripts/Hud.client.luau` | Client : affiche l'argent, le four, adapte la carte aux petits écrans, envoie la demande d'achat. |
@@ -84,6 +84,25 @@ Fonctions : `getIncome(level) = BASE_INCOME * level`, `getUpgradePrice(level) = 
 
 - Tester la sauvegarde exige un lieu **publié** et, dans Studio : **Fichier → Paramètres de l'expérience → Sécurité**, activer **Enable Studio Access to API Services**, puis **Enregistrer**. Ne jamais activer ce réglage sur le jeu en ligne : Studio lit et écrit les vraies données ; utiliser un lieu de test.
 - Multi-joueurs : option « Local Server » de Studio. Téléphone : émulateur d'appareils de Studio.
+
+### 3.7 Décor découpé en modules (`refactor/decor`)
+
+L'ancien fichier `PlotBuilder.luau` dépassait 1 200 lignes. Le décor est maintenant rangé dans le dossier `src/ServerScriptService/PlotBuilder/`, déclaré par `"PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder" }` dans `default.project.json` (Rojo transforme le dossier en `ModuleScript` grâce à `init.luau`) :
+
+| Module | Rôle |
+| --- | --- |
+| `init.luau` | Assemble la parcelle (`buildPlot`) et expose les fonctions publiques : `buildPlot`, `getSpawnPosition`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`. |
+| `Common.luau` | Palette (`COLOR_*`), mesures (`PLOT_SIZE`, `PLOT_TOP`, `OVEN_Z`, `STAND_*`, `PIZZA_*`…) et fonctions de construction : `createPartCF`, `createPart`, `createUprightCylinder`, `addPointLight`, `addSurfaceText`, `createWallLantern`. |
+| `Decor.luau` | Sol (`buildGround`), façade arrière (`buildBackFacade`), murs (`buildSideAndFrontWalls`), pergolas (`buildPergolas`), entrée (`buildEntranceGate`) et comptoir (`buildCounter`). |
+| `Terrace.luau` | Terrasse repas (`buildDiningTerrace`) et chaises bistrot. |
+| `Oven.luau` | Four, présentoir, enseigne et paliers visuels : `createOven`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`. |
+
+Règles :
+- Aucun changement de rendu ni de gameplay : les noms des instances, les propriétés, les positions et l'ordre de création sont identiques à l'ancien fichier unique. `TycoonServer` n'est pas modifié et appelle toujours `PlotBuilder.buildPlot`, `PlotBuilder.updateOvenLook`, `PlotBuilder.makeSignText`, `PlotBuilder.setPizzaVisible` et `PlotBuilder.getSpawnPosition`.
+- `init.luau` réexporte `makeSignText`, `setPizzaVisible` et `updateOvenLook` depuis `Oven.luau`.
+- Dans le reste du document, les listes de fichiers touchés qui citaient `PlotBuilder.luau` désignent désormais le dossier `PlotBuilder/`.
+- Pour une future décoration (étape 10, `PlotBuilder.addDecor`), ajouter le code dans `Decor.luau` (ou un nouveau module voisin) et le réexporter dans `init.luau` ; ne pas recréer de fichier `PlotBuilder.luau` à côté du dossier.
+- Vérification : `stylua --check src/`, `rojo build default.project.json -o PizzeriaTycoon.rbxlx`, `luau-lsp analyze` et comparaison de l'arbre d'instances construit avant/après (identique).
 
 ## 4. Contrats communs à toutes les étapes futures
 
@@ -287,7 +306,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 - Quitter avec des pizzas prêtes → perdues (non sauvegardées), pas de duplication au retour.
 - Joueur en attente → aucune invitation, aucun gain, `ReadyPizzas = 0`.
 
-**Fichiers touchés.** `Config.luau`, `TycoonServer.server.luau`, `PlotBuilder.luau`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
+**Fichiers touchés.** `Config.luau`, `TycoonServer.server.luau`, `PlotBuilder/`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
 1. Nouveau joueur : aucune pizza à l'arrivée ; après ~2 s, une invitation apparaît et une pizza est visible ; servir → +5 €, pizza disparue, compteur 0/3.
@@ -339,7 +358,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 - Un achat suivi d'un gain rapide : le popup rouge puis le vert se remplacent proprement (un seul popup).
 - Le multiplicateur d'une renaissance (étape 6) et les récompenses de mission (étape 7) profitent automatiquement du popup et du son, sans code spécial.
 
-**Fichiers touchés.** `Config.luau`, `PlotBuilder.luau`, `TycoonServer.server.luau` (un appel en plus dans `refreshPlayer`), `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
+**Fichiers touchés.** `Config.luau`, `PlotBuilder/`, `TycoonServer.server.luau` (un appel en plus dans `refreshPlayer`), `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
 1. Four niveau 1 : aspect actuel. Pour voir les paliers rapidement, baisser temporairement `OVEN_BASE_PRICE` dans `Config` (ne pas enregistrer) : vérifier les paliers à 3, 6 et 10, sans dépasser la parcelle ni gêner le joueur.
@@ -403,7 +422,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 - Joueur sans parcelle (en attente) → aucun achat possible.
 - Un présentoir plus petit après un rechargement (fiche ancienne) → `readyPizzas` est de toute façon remis à 0 à la création de la parcelle.
 
-**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder.luau`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
+**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder/`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
 1. Nouveau joueur : trois boutons ; acheter le four (25 €) → valeur 10 €/pizza ; acheter le comptoir (30 €) → « 1 pizza toutes les 1,8 s » et cuisson plus rapide ; acheter le présentoir (50 €) → capacité 4 et 4 pizzas visibles au maximum.
@@ -454,7 +473,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 - Pizzas prêtes et cuisson en cours → remises à zéro.
 - Multiplicateur : `math.floor` garde un entier ; le plafond `MAX_MONEY` protège les très grandes valeurs.
 
-**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder.luau`, `default.project.json`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
+**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder/`, `default.project.json`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
 1. Pour tester vite, baisser temporairement `PRESTIGE_MIN_OVEN_LEVEL` à 2 (ne pas enregistrer) : bouton inactif avant, actif au niveau requis, confirmation en deux appuis, retour à l'état initial après 3 s sans second appui.
@@ -656,6 +675,7 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
   - `table` : table ronde (cylindre, plateau à y ≈ 3) et deux tabourets, côté avant droit (x ≈ +9, z ≈ +5).
   - `parasol` : mât fin et chapeau conique ou cylindrique orange/rouge, côté avant gauche (x ≈ −9, z ≈ +5), sommet ≈ 8 studs.
   - `neon` : part de pizza lumineuse (quelques parties `Neon` orange/jaune formant un triangle) sur le mur du fond uniquement (z ≈ −14,5, y ≈ 8 à 9, x de −4 à 4), sous le panneau de l'enseigne et sans toucher le four, avec un `PointLight` orange.
+- Emplacement : ajouter `addDecor` dans `PlotBuilder/Decor.luau` (ou un module voisin de `PlotBuilder/`) et le réexporter dans `PlotBuilder/init.luau` (section 3.7).
 
 **HUD.**
 - `HudGui.model.json` :
@@ -677,7 +697,7 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 - Fiche avec des clés inconnues dans `owned` → supprimées au chargement.
 - Décorations : `CanCollide = false` pour que personne ne reste coincé ; positions fixes sans chevauchement.
 
-**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder.luau`, `default.project.json` (ajouter le `RemoteEvent` `RequestDecor` dans `Shared.Remotes`), `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
+**Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `PlotBuilder/`, `default.project.json` (ajouter le `RemoteEvent` `RequestDecor` dans `Shared.Remotes`), `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
 1. Gagner 150 €, ouvrir la boutique : quatre articles, « Fermer » ; la carte principale est masquée puis revient.

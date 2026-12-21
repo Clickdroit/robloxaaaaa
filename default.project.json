@@ -76,7 +76,7 @@
     "ServerScriptService": {
       "$className": "ServerScriptService",
       "TycoonServer": { "$path": "src/ServerScriptService/TycoonServer.server.luau" },
-      "PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder.luau" },
+      "PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder" },
       "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" }
     },
 
