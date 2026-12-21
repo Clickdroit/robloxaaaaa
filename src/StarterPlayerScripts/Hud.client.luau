@@ -185,9 +185,8 @@ local function refreshOven()
 	lastOvenLevel = level
 
 	local value: number = Config.getPizzaValue(level)
-	local price: number = Config.getOvenPrice(level)
 	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
-	local canAfford = money.Value >= price
+	local isMaxLevel = level >= Config.MAX_OVEN_LEVEL
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
@@ -207,11 +206,19 @@ local function refreshOven()
 			intervalSeconds
 		)
 	end
-	upgradeButton.Text = string.format("Améliorer — %s €", Config.formatMoney(price))
+	if isMaxLevel then
+		-- Le four est au niveau maximum : plus d'amélioration possible.
+		upgradeButton.Text = "Niveau max"
+		setButtonEnabled(false)
+	else
+		local price: number = Config.getOvenPrice(level)
+		local canAfford = money.Value >= price
+		upgradeButton.Text = string.format("Améliorer — %s €", Config.formatMoney(price))
 
-	-- Le bouton n'est cliquable que si le joueur a assez d'argent.
-	-- (Le serveur revérifie quand même : c'est lui qui décide.)
-	setButtonEnabled(canAfford)
+		-- Le bouton n'est cliquable que si le joueur a assez d'argent.
+		-- (Le serveur revérifie quand même : c'est lui qui décide.)
+		setButtonEnabled(canAfford)
+	end
 end
 
 -- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
