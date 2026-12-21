@@ -78,10 +78,10 @@ end
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
 function PlotBuilder.makeSignText(ownerName: string, level: number): string
 	return string.format(
-		"Four de %s\nNiveau %d · +%d € toutes les %d s",
+		"Four de %s\nNiveau %d · +%s € toutes les %d s",
 		ownerName,
 		level,
-		Config.getIncome(level),
+		Config.formatMoney(Config.getIncome(level)),
 		Config.INCOME_INTERVAL
 	)
 end
@@ -144,6 +144,15 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 			material = Enum.Material.Neon,
 			collide = false,
 		},
+		-- Liseré doré (visible à partir du palier 2).
+		{
+			name = "Trim",
+			size = Vector3.new(8.2, 0.25, 0.2),
+			offset = Vector3.new(0, 4.45, 3.6),
+			color = Color3.fromRGB(255, 200, 70),
+			material = Enum.Material.Neon,
+			collide = false,
+		},
 	}
 
 	local parts: { [string]: Part } = {}
@@ -152,6 +161,32 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 		part.CanCollide = spec.collide ~= false
 		parts[spec.name] = part
 	end
+
+	-- Liseré caché au palier 1.
+	parts.Trim.Transparency = 1
+
+	-- Braises (ParticleEmitter enfant de Opening).
+	local embers = Instance.new("ParticleEmitter")
+	embers.Name = "Embers"
+	embers.Color = ColorSequence.new(Color3.fromRGB(255, 180, 60), Color3.fromRGB(255, 90, 20))
+	embers.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.22),
+		NumberSequenceKeypoint.new(1, 0.05),
+	})
+	embers.Lifetime = NumberRange.new(0.6, 1.1)
+	embers.Speed = NumberRange.new(1.5, 3.5)
+	embers.SpreadAngle = Vector2.new(25, 25)
+	embers.Rate = 0
+	embers.Enabled = false
+	embers.Parent = parts.Opening
+
+	-- Lumière du feu (PointLight enfant de Fire).
+	local fireLight = Instance.new("PointLight")
+	fireLight.Name = "FireLight"
+	fireLight.Color = Color3.fromRGB(255, 145, 45)
+	fireLight.Brightness = 0.8
+	fireLight.Range = 8
+	fireLight.Parent = parts.Fire
 
 	-- L'enseigne : un panneau accroché au-dessus du dôme, qui regarde toujours le joueur.
 	-- Astuce : pour un BillboardGui, la partie "scale" de Size est en studs.
@@ -186,6 +221,134 @@ local function createOven(parent: Instance, center: Vector3, ownerName: string, 
 	return label
 end
 
+-- Paliers visuels du four (étape 4).
+type OvenTierSpec = {
+	baseSize: Vector3,
+	domeSize: Vector3,
+	fireSize: Vector3,
+	fireColor: Color3,
+	embersRate: number,
+	lightBrightness: number,
+	lightRange: number,
+	showTrim: boolean,
+}
+
+local OVEN_TIERS: { [number]: OvenTierSpec } = {
+	[1] = {
+		baseSize = Vector3.new(8, 4.6, 7),
+		domeSize = Vector3.new(7.4, 4.2, 7.4),
+		fireSize = Vector3.new(2.4, 0.6, 0.2),
+		fireColor = Color3.fromRGB(255, 150, 40),
+		embersRate = 0,
+		lightBrightness = 0.8,
+		lightRange = 8,
+		showTrim = false,
+	},
+	[2] = {
+		baseSize = Vector3.new(8.8, 4.8, 7.6),
+		domeSize = Vector3.new(8.2, 4.6, 8.2),
+		fireSize = Vector3.new(2.8, 0.7, 0.24),
+		fireColor = Color3.fromRGB(255, 130, 30),
+		embersRate = 6,
+		lightBrightness = 1.2,
+		lightRange = 10,
+		showTrim = true,
+	},
+	[3] = {
+		baseSize = Vector3.new(9.6, 5.0, 8.2),
+		domeSize = Vector3.new(9.0, 5.0, 9.0),
+		fireSize = Vector3.new(3.2, 0.8, 0.28),
+		fireColor = Color3.fromRGB(255, 110, 20),
+		embersRate = 12,
+		lightBrightness = 1.6,
+		lightRange = 12,
+		showTrim = true,
+	},
+	[4] = {
+		baseSize = Vector3.new(10.4, 5.2, 8.8),
+		domeSize = Vector3.new(9.8, 5.4, 9.8),
+		fireSize = Vector3.new(3.6, 0.9, 0.32),
+		fireColor = Color3.fromRGB(255, 95, 15),
+		embersRate = 20,
+		lightBrightness = 2.0,
+		lightRange = 14,
+		showTrim = true,
+	},
+}
+
+local function getOvenTier(ovenLevel: number): number
+	if ovenLevel >= 10 then
+		return 4
+	elseif ovenLevel >= 6 then
+		return 3
+	elseif ovenLevel >= 3 then
+		return 2
+	else
+		return 1
+	end
+end
+
+-- Met à jour l'apparence du four selon son niveau (idempotent).
+function PlotBuilder.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: number)
+	local oven = plotModel:FindFirstChild("Oven")
+	if not oven then
+		return
+	end
+
+	local tierIndex = getOvenTier(ovenLevel)
+	local tier = OVEN_TIERS[tierIndex]
+	local origin = Vector3.new(center.X, PLOT_TOP, center.Z + OVEN_Z)
+
+	local base = oven:FindFirstChild("Base") :: Part?
+	local dome = oven:FindFirstChild("Dome") :: Part?
+	local chimney = oven:FindFirstChild("Chimney") :: Part?
+	local opening = oven:FindFirstChild("Opening") :: Part?
+	local fire = oven:FindFirstChild("Fire") :: Part?
+	local trim = oven:FindFirstChild("Trim") :: Part?
+
+	if base then
+		base.Size = tier.baseSize
+		base.Position = origin + Vector3.new(0, tier.baseSize.Y / 2, 0)
+	end
+
+	if dome then
+		dome.Size = tier.domeSize
+		dome.Position = origin + Vector3.new(0, tier.baseSize.Y + 0.6, 0)
+	end
+
+	if chimney then
+		local domeCenterY = tier.baseSize.Y + 0.6
+		chimney.Position = origin + Vector3.new(tier.baseSize.X * 0.2, domeCenterY + tier.domeSize.Y * 0.55, -tier.baseSize.Z * 0.17)
+	end
+
+	local frontZ = tier.baseSize.Z / 2 + 0.1
+	if opening then
+		opening.Position = origin + Vector3.new(0, 1.9, frontZ)
+		local embers = opening:FindFirstChild("Embers") :: ParticleEmitter?
+		if embers then
+			embers.Rate = tier.embersRate
+			embers.Enabled = tier.embersRate > 0
+		end
+	end
+
+	if fire then
+		fire.Size = tier.fireSize
+		fire.Color = tier.fireColor
+		fire.Position = origin + Vector3.new(0, 1.0, frontZ + 0.2)
+		local fireLight = fire:FindFirstChild("FireLight") :: PointLight?
+		if fireLight then
+			fireLight.Brightness = tier.lightBrightness
+			fireLight.Range = tier.lightRange
+		end
+	end
+
+	if trim then
+		trim.Size = Vector3.new(tier.baseSize.X + 0.2, 0.25, 0.2)
+		trim.Position = origin + Vector3.new(0, tier.baseSize.Y - 0.15, frontZ)
+		trim.Transparency = if tier.showTrim then 0 else 1
+	end
+end
+
 ------------------------------------------------------------------------------
 -- Fonctions publiques (utilisées par TycoonServer)
 ------------------------------------------------------------------------------
@@ -208,19 +371,81 @@ function PlotBuilder.buildPlot(ownerName: string, plotName: string, center: Vect
 		Enum.Material.Concrete
 	)
 
-	-- Les quatre bordures (des murets bas qui montrent les limites).
+	-- Les bordures : murs nord, ouest, est et entrée ouverte au sud.
 	local wallY = PLOT_TOP + WALL_HEIGHT / 2
 	local wallOffset = half - WALL_THICKNESS / 2
-	local wallNS = Vector3.new(PLOT_SIZE, WALL_HEIGHT, WALL_THICKNESS) -- murs nord et sud
-	local wallEW = Vector3.new(WALL_THICKNESS, WALL_HEIGHT, PLOT_SIZE - WALL_THICKNESS * 2) -- murs ouest et est
+	local wallNS = Vector3.new(PLOT_SIZE, WALL_HEIGHT, WALL_THICKNESS)
+	local wallEW = Vector3.new(WALL_THICKNESS, WALL_HEIGHT, PLOT_SIZE - WALL_THICKNESS * 2)
+	local entranceGap = 8
+	local southSegLen = (PLOT_SIZE - entranceGap) / 2
+	local southSegOffset = entranceGap / 2 + southSegLen / 2
+
 	local walls = {
 		{ name = "WallNorth", size = wallNS, offset = Vector3.new(0, wallY, -wallOffset) },
-		{ name = "WallSouth", size = wallNS, offset = Vector3.new(0, wallY, wallOffset) },
 		{ name = "WallWest", size = wallEW, offset = Vector3.new(-wallOffset, wallY, 0) },
 		{ name = "WallEast", size = wallEW, offset = Vector3.new(wallOffset, wallY, 0) },
+		{ name = "WallSouthLeft", size = Vector3.new(southSegLen, WALL_HEIGHT, WALL_THICKNESS), offset = Vector3.new(-southSegOffset, wallY, wallOffset) },
+		{ name = "WallSouthRight", size = Vector3.new(southSegLen, WALL_HEIGHT, WALL_THICKNESS), offset = Vector3.new(southSegOffset, wallY, wallOffset) },
 	}
 	for _, wall in walls do
 		createPart(plot, wall.name, wall.size, center + wall.offset, COLOR_WALL, Enum.Material.Brick)
+	end
+
+	-- Piliers d'angle avec chapiteaux.
+	local corners = {
+		Vector3.new(-wallOffset, 0, -wallOffset),
+		Vector3.new(wallOffset, 0, -wallOffset),
+		Vector3.new(-wallOffset, 0, wallOffset),
+		Vector3.new(wallOffset, 0, wallOffset),
+	}
+	for i, c in corners do
+		createPart(plot, "CornerPillar" .. i, Vector3.new(1.4, 2.6, 1.4), center + Vector3.new(c.X, PLOT_TOP + 1.3, c.Z), COLOR_WALL, Enum.Material.Brick)
+		createPart(plot, "CornerCap" .. i, Vector3.new(1.7, 0.3, 1.7), center + Vector3.new(c.X, PLOT_TOP + 2.75, c.Z), COLOR_FLOOR, Enum.Material.Concrete)
+	end
+
+	-- Arche d'entrée (piliers + auvent italien).
+	local entranceX = entranceGap / 2 + 0.6
+	for _, side in { -1, 1 } do
+		local px = side * entranceX
+		createPart(plot, "EntrancePillar" .. side, Vector3.new(1.2, 5.2, 1.2), center + Vector3.new(px, PLOT_TOP + 2.6, wallOffset), COLOR_WALL, Enum.Material.Brick)
+		local lamp = createPart(plot, "EntranceLamp" .. side, Vector3.new(0.8, 0.8, 0.8), center + Vector3.new(px, PLOT_TOP + 5.6, wallOffset), Color3.fromRGB(255, 225, 150), Enum.Material.Neon)
+		local light = Instance.new("PointLight")
+		light.Color = Color3.fromRGB(255, 210, 130)
+		light.Brightness = 1.1
+		light.Range = 14
+		light.Parent = lamp
+	end
+	local awningColors = {
+		Color3.fromRGB(56, 142, 60), -- vert
+		Color3.fromRGB(245, 240, 230), -- blanc
+		Color3.fromRGB(205, 55, 45), -- rouge
+	}
+	local slatWidth = (entranceGap + 1.2) / 3
+	for i, col in awningColors do
+		local sx = (i - 2) * slatWidth
+		createPart(plot, "Awning" .. i, Vector3.new(slatWidth, 0.35, 2.2), center + Vector3.new(sx, PLOT_TOP + 4.9, wallOffset + 0.4), col, Enum.Material.SmoothPlastic)
+	end
+
+	-- Comptoir de service (à droite).
+	local counter = Instance.new("Model")
+	counter.Name = "Counter"
+	createPart(counter, "Base", Vector3.new(3.2, 3.0, 9.0), center + Vector3.new(10.5, PLOT_TOP + 1.5, -2.0), COLOR_WALL, Enum.Material.Brick)
+	createPart(counter, "Top", Vector3.new(3.6, 0.35, 9.4), center + Vector3.new(10.5, PLOT_TOP + 3.17, -2.0), Color3.fromRGB(165, 110, 68), Enum.Material.WoodPlanks)
+	createPart(counter, "PizzaBox1", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.47, -4.2), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
+	createPart(counter, "PizzaBox2", Vector3.new(1.8, 0.25, 1.8), center + Vector3.new(10.5, PLOT_TOP + 3.72, -4.2), Color3.fromRGB(235, 215, 185), Enum.Material.Cardboard)
+	counter.Parent = plot
+
+	-- Espace repas (2 tables bistrot à gauche).
+	for idx, tz in { -5.0, 2.5 } do
+		local tableModel = Instance.new("Model")
+		tableModel.Name = "DiningTable" .. idx
+		local tx = -10.0
+		createPart(tableModel, "Leg", Vector3.new(0.5, 2.2, 0.5), center + Vector3.new(tx, PLOT_TOP + 1.1, tz), Color3.fromRGB(60, 48, 42), Enum.Material.Metal)
+		createPart(tableModel, "TableTop", Vector3.new(3.2, 0.25, 3.2), center + Vector3.new(tx, PLOT_TOP + 2.32, tz), Color3.fromRGB(205, 55, 45), Enum.Material.Fabric)
+		for _, cz in { -2.2, 2.2 } do
+			createPart(tableModel, "Seat", Vector3.new(1.2, 1.3, 1.2), center + Vector3.new(tx, PLOT_TOP + 0.65, tz + cz), Color3.fromRGB(150, 96, 58), Enum.Material.Wood)
+		end
+		tableModel.Parent = plot
 	end
 
 	-- Le four à pizza (le collecteur d'argent).

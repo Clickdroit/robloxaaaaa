@@ -51,4 +51,23 @@ function Config.getUpgradePrice(level: number): number
 	return Config.BASE_PRICE * level
 end
 
+------------------------------------------------------------------------------
+-- Sons et affichage (étape 4)
+------------------------------------------------------------------------------
+
+-- Identifiants audio Roblox ("rbxassetid://...") ou "" pour désactiver.
+Config.SOUND_COIN = ""
+Config.SOUND_UPGRADE = ""
+
+-- Formate un montant entier avec un espace tous les 3 chiffres (ex: 1250 -> "1 250").
+function Config.formatMoney(amount: number): string
+	local rounded = math.floor(math.abs(amount) + 0.5)
+	local str = tostring(rounded)
+	local formatted = str:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
+	if amount < 0 then
+		return "-" .. formatted
+	end
+	return formatted
+end
+
 return Config

@@ -53,6 +53,7 @@ end
 
 type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
+	center: Vector3, -- centre de la parcelle
 	model: Model, -- la parcelle elle-même
 	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
 }
@@ -111,11 +112,13 @@ local function givePlot(player: Player, slot: number)
 	local level = levelByPlayer[player] or 1
 	local center = getSlotCenter(slot)
 	local plot, signLabel = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, level)
+	PlotBuilder.updateOvenLook(plot, center, level)
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
 	plotsByPlayer[player] = {
 		slot = slot,
+		center = center,
 		model = plot,
 		signLabel = signLabel,
 	}
@@ -264,6 +267,7 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	money.Value -= price
 	levelByPlayer[player] = level + 1
 	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level + 1)
+	PlotBuilder.updateOvenLook(data.model, data.center, level + 1)
 
 	-- Le client lit cet attribut pour afficher le niveau, le gain et le prix.
 	-- Un attribut est une petite valeur posée sur un objet, visible des deux côtés.

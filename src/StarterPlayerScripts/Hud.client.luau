@@ -12,6 +12,7 @@
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
@@ -31,6 +32,26 @@ local incomeLabel = card:WaitForChild("IncomeLabel") :: TextLabel
 local upgradeButton = card:WaitForChild("UpgradeButton") :: TextButton
 local padding = card:WaitForChild("UIPadding") :: UIPadding
 local layout = card:WaitForChild("UIListLayout") :: UIListLayout
+local popupLabel = hud:WaitForChild("PopupLabel") :: TextLabel
+
+-- Sons côté client (volume 0,4 ; ne joue rien si l'identifiant est "").
+local function createSound(name: string, soundId: string): Sound
+	local sound = Instance.new("Sound")
+	sound.Name = name
+	sound.Volume = 0.4
+	sound.SoundId = soundId
+	sound.Parent = hud
+	return sound
+end
+
+local coinSound = createSound("CoinSound", Config.SOUND_COIN)
+local upgradeSound = createSound("UpgradeSound", Config.SOUND_UPGRADE)
+
+local function playSound(sound: Sound)
+	if sound.SoundId ~= "" then
+		sound:Play()
+	end
+end
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")
@@ -72,9 +93,71 @@ local function applyLayout()
 	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
 end
 
+-- Couleurs et animation du popup d'argent.
+local COLOR_POPUP_GAIN = Color3.fromRGB(102, 230, 115)
+local COLOR_POPUP_SPEND = Color3.fromRGB(240, 95, 85)
+local activePopupTween: Tween? = nil
+local lastMoney: number? = nil
+local lastOvenLevel: number? = nil
+
+local function showMoneyPopup(delta: number)
+	if delta == 0 then
+		return
+	end
+
+	if activePopupTween then
+		activePopupTween:Cancel()
+		activePopupTween = nil
+	end
+
+	local isGain = delta > 0
+	local prefix = if isGain then "+" else "−"
+	popupLabel.Text = string.format("%s%s €", prefix, Config.formatMoney(math.abs(delta)))
+	popupLabel.TextColor3 = if isGain then COLOR_POPUP_GAIN else COLOR_POPUP_SPEND
+	popupLabel.TextTransparency = 0
+	popupLabel.TextStrokeTransparency = 0.6
+
+	local labelPos = moneyLabel.AbsolutePosition
+	local labelSize = moneyLabel.AbsoluteSize
+	local startX = labelPos.X + labelSize.X + 8
+	local startY = labelPos.Y + labelSize.Y / 2
+	popupLabel.Position = UDim2.fromOffset(startX, startY)
+	popupLabel.Visible = true
+
+	local tween = TweenService:Create(
+		popupLabel,
+		TweenInfo.new(0.6, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		{
+			Position = UDim2.fromOffset(startX, startY - 22),
+			TextTransparency = 1,
+			TextStrokeTransparency = 1,
+		}
+	)
+	activePopupTween = tween
+	tween.Completed:Connect(function(state)
+		if activePopupTween == tween and state == Enum.PlaybackState.Completed then
+			popupLabel.Visible = false
+			activePopupTween = nil
+		end
+	end)
+	tween:Play()
+end
+
 -- Affiche l'argent du joueur.
 local function refreshMoney()
-	moneyLabel.Text = tostring(money.Value) .. " €"
+	local current = money.Value
+	moneyLabel.Text = Config.formatMoney(current) .. " €"
+
+	if lastMoney ~= nil then
+		local delta = current - lastMoney
+		if delta ~= 0 then
+			showMoneyPopup(delta)
+			if delta > 0 then
+				playSound(coinSound)
+			end
+		end
+	end
+	lastMoney = current
 end
 
 -- Active ou désactive le bouton, avec les bonnes couleurs.
@@ -112,13 +195,18 @@ local function refreshOven()
 	end
 
 	local level: number = rawLevel
+	if lastOvenLevel ~= nil and level > lastOvenLevel then
+		playSound(upgradeSound)
+	end
+	lastOvenLevel = level
+
 	local income: number = Config.getIncome(level)
 	local price: number = Config.getUpgradePrice(level)
 	local canAfford = money.Value >= price
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
-	incomeLabel.Text = string.format("+%d € toutes les %d s", income, Config.INCOME_INTERVAL)
-	upgradeButton.Text = string.format("Améliorer — %d €", price)
+	incomeLabel.Text = string.format("+%s € toutes les %d s", Config.formatMoney(income), Config.INCOME_INTERVAL)
+	upgradeButton.Text = string.format("Améliorer — %s €", Config.formatMoney(price))
 
 	-- Le bouton n'est cliquable que si le joueur a assez d'argent.
 	-- (Le serveur revérifie quand même : c'est lui qui décide.)
