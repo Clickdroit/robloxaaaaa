@@ -32,9 +32,6 @@ local plotsFolder = workspace:WaitForChild("Plots")
 local UPGRADE_COOLDOWN = 0.2
 local SERVE_COOLDOWN = 0.15
 
--- Délai minimum entre deux pizzas servies par le même joueur (anti-spam).
-local SERVE_COOLDOWN = 0.15
-
 -- Intervalle de la sauvegarde automatique (en secondes).
 local AUTOSAVE_INTERVAL = 90
 
@@ -195,30 +192,7 @@ local function givePlot(player: Player, slot: number)
 	}
 	plotsByPlayer[player] = data
 
-	-- 3. Le joueur sert une pizza en appuyant sur l'invitation de son propre four.
-	data.promptConnection = visuals.prompt.Triggered:Connect(function(whoTriggered: Player)
-		-- Seul le propriétaire de la parcelle peut servir ce four.
-		if plotsByPlayer[whoTriggered] ~= data then
-			return
-		end
-		if data.readyPizzas < 1 then
-			return
-		end
-
-		-- Anti-spam : une seule pizza servie toutes les 0,15 seconde.
-		local now = os.clock()
-		if now - data.lastServe < SERVE_COOLDOWN then
-			return
-		end
-		data.lastServe = now
-
-		-- Tout de suite, sans attente : on retire la pizza et on ajoute l'argent.
-		data.readyPizzas -= 1
-		addMoney(player, Config.getPizzaValue(levelByPlayer[player] or 1))
-		refreshPlayer(player)
-	end)
-
-	-- 4. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
+	-- 3. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
 	local function moveCharacter(character: Model)
 		character:PivotTo(CFrame.new(PlotBuilder.getSpawnPosition(center)))
 	end

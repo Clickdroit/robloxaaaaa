@@ -50,39 +50,6 @@ local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
 -- Vrai si l'écran est petit (mode compact).
 local isCompact = false
 
--- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
-local function applyLayout()
-	local screenSize = hud.AbsoluteSize
-	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
-	isCompact = compact
-
-	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
-	--    En mode compact, la carte est un peu plus haute dans l'écran (Y = 6 px).
-	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
-	card.Size = UDim2.new(0, width, 0, 0)
-	card.Position = UDim2.new(0, CARD_MARGIN, 0, if compact then 6 else 12)
-
-	-- 2. Marges intérieures et espace entre les lignes.
-	local paddingPx = if compact then 8 else 12
-	padding.PaddingTop = UDim.new(0, paddingPx)
-	padding.PaddingBottom = UDim.new(0, paddingPx)
-	padding.PaddingLeft = UDim.new(0, paddingPx)
-	padding.PaddingRight = UDim.new(0, paddingPx)
-	layout.Padding = UDim.new(0, if compact then 4 else 6)
-
-	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
-	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
-	moneyCaption.Visible = not compact
-	divider.Visible = not compact
-	moneyLabel.TextSize = if compact then 26 else 30
-	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
-
-	-- La ligne des pizzas prêtes : une seule ligne courte en mode compact.
-	readyLabel.Size = UDim2.new(1, 0, 0, if compact then 18 else 32)
-	readyLabel.TextSize = if compact then 11 else 12
-	readyLabel.TextWrapped = not compact
-end
-
 -- Affiche l'argent du joueur.
 local function refreshMoney()
 	moneyLabel.Text = tostring(money.Value) .. " €"
@@ -123,21 +90,29 @@ local function refreshOven()
 	end
 
 	local rawReady = player:GetAttribute("ReadyPizzas")
-	local ready: number = if typeof(rawReady) == "number" then rawReady else 0
+	local ready = 0
+	if typeof(rawReady) == "number" then
+		ready = math.clamp(math.floor(rawReady), 0, Config.MAX_READY_PIZZAS)
+	end
 
 	local level: number = rawLevel
 	local value: number = Config.getPizzaValue(level)
 	local price: number = Config.getOvenPrice(level)
-	local intervalSeconds = math.floor(Config.PIZZA_INTERVAL_TENTHS / 10)
+	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
 	local canAfford = money.Value >= price
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		readyLabel.Text =
-			string.format("%d/%d · %d €/pizza · %d s", ready, Config.MAX_READY_PIZZAS, value, intervalSeconds)
+		readyLabel.Text = string.format(
+			"%d/%d · %d €/pizza · %g s",
+			ready,
+			Config.MAX_READY_PIZZAS,
+			value,
+			intervalSeconds
+		)
 	else
 		readyLabel.Text = string.format(
-			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %d s",
+			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",
 			ready,
 			Config.MAX_READY_PIZZAS,
 			value,

@@ -390,13 +390,6 @@ local Config = require(Shared:WaitForChild("Config"))
 
 local PlotBuilder = {}
 
--- Ce que le serveur doit garder pour mettre la parcelle à jour.
-export type PlotVisuals = {
-	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
-	prompt: ProximityPrompt, -- l'invitation "Servir" posée sur le four
-	pizzas: { Model }, -- les pizzas du présentoir (Pizza1, Pizza2, Pizza3)
-}
-
 ------------------------------------------------------------------------------
 -- Réglages visuels (thème pizzeria)
 ------------------------------------------------------------------------------
@@ -482,64 +475,6 @@ local function createPart(
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
 	return part
-end
-
--- Crée un disque plat (part de pizza ou pepperoni) posé à l'horizontale.
-local function createDisc(
-	parent: Instance,
-	name: string,
-	position: Vector3,
-	diameter: number,
-	thickness: number,
-	color: Color3
-): Part
-	local part = createPart(
-		parent,
-		name,
-		Vector3.new(thickness, diameter, diameter),
-		position,
-		color,
-		Enum.Material.SmoothPlastic,
-		Enum.PartType.Cylinder
-	)
-	-- Un cylindre Roblox est couché sur l'axe X : on le redresse pour qu'il soit plat.
-	part.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-	part.CanCollide = false
-	return part
-end
-
--- Crée une pizza (une part plate orange + 3 petits pepperonis rouges), cachée au départ.
-local function createPizza(parent: Instance, name: string, position: Vector3): Model
-	local pizza = Instance.new("Model")
-	pizza.Name = name
-
-	createDisc(pizza, "Base", position, 1.4, 0.18, COLOR_PIZZA)
-
-	local pepperoniSpots = {
-		Vector3.new(-0.32, 0, -0.2),
-		Vector3.new(0.28, 0, -0.28),
-		Vector3.new(0.02, 0, 0.3),
-	}
-	for index, spot in pepperoniSpots do
-		createDisc(
-			pizza,
-			"Pepperoni" .. index,
-			position + Vector3.new(spot.X, 0.12, spot.Z),
-			0.32,
-			0.06,
-			COLOR_PEPPERONI
-		)
-	end
-
-	-- Cachée au départ : TycoonServer la rend visible quand elle est prête.
-	for _, descendant in pizza:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			descendant.Transparency = 1
-		end
-	end
-
-	pizza.Parent = parent
-	return pizza
 end
 
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
@@ -861,9 +796,6 @@ local plotsFolder = workspace:WaitForChild("Plots")
 local UPGRADE_COOLDOWN = 0.2
 local SERVE_COOLDOWN = 0.15
 
--- Délai minimum entre deux pizzas servies par le même joueur (anti-spam).
-local SERVE_COOLDOWN = 0.15
-
 -- Intervalle de la sauvegarde automatique (en secondes).
 local AUTOSAVE_INTERVAL = 90
 
@@ -1024,30 +956,7 @@ local function givePlot(player: Player, slot: number)
 	}
 	plotsByPlayer[player] = data
 
-	-- 3. Le joueur sert une pizza en appuyant sur l'invitation de son propre four.
-	data.promptConnection = visuals.prompt.Triggered:Connect(function(whoTriggered: Player)
-		-- Seul le propriétaire de la parcelle peut servir ce four.
-		if plotsByPlayer[whoTriggered] ~= data then
-			return
-		end
-		if data.readyPizzas < 1 then
-			return
-		end
-
-		-- Anti-spam : une seule pizza servie toutes les 0,15 seconde.
-		local now = os.clock()
-		if now - data.lastServe < SERVE_COOLDOWN then
-			return
-		end
-		data.lastServe = now
-
-		-- Tout de suite, sans attente : on retire la pizza et on ajoute l'argent.
-		data.readyPizzas -= 1
-		addMoney(player, Config.getPizzaValue(levelByPlayer[player] or 1))
-		refreshPlayer(player)
-	end)
-
-	-- 4. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
+	-- 3. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
 	local function moveCharacter(character: Model)
 		character:PivotTo(CFrame.new(PlotBuilder.getSpawnPosition(center)))
 	end
@@ -1322,7 +1231,19 @@ end
         <Item class="UICorner" referent="13">
           <Properties>
             <string name="Name">UICorner</string>
-            <UDim name="CornerRadius">
+            <UDim name="BottomLeftRadius">
+              <S>0</S>
+              <O>14</O>
+            </UDim>
+            <UDim name="BottomRightRadius">
+              <S>0</S>
+              <O>14</O>
+            </UDim>
+            <UDim name="TopLeftRadius">
+              <S>0</S>
+              <O>14</O>
+            </UDim>
+            <UDim name="TopRightRadius">
               <S>0</S>
               <O>14</O>
             </UDim>
@@ -1500,7 +1421,19 @@ end
           <Item class="UICorner" referent="22">
             <Properties>
               <string name="Name">UICorner</string>
-              <UDim name="CornerRadius">
+              <UDim name="BottomLeftRadius">
+                <S>0</S>
+                <O>10</O>
+              </UDim>
+              <UDim name="BottomRightRadius">
+                <S>0</S>
+                <O>10</O>
+              </UDim>
+              <UDim name="TopLeftRadius">
+                <S>0</S>
+                <O>10</O>
+              </UDim>
+              <UDim name="TopRightRadius">
                 <S>0</S>
                 <O>10</O>
               </UDim>
@@ -1573,39 +1506,6 @@ local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
 -- Vrai si l'écran est petit (mode compact).
 local isCompact = false
 
--- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
-local function applyLayout()
-	local screenSize = hud.AbsoluteSize
-	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
-	isCompact = compact
-
-	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
-	--    En mode compact, la carte est un peu plus haute dans l'écran (Y = 6 px).
-	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
-	card.Size = UDim2.new(0, width, 0, 0)
-	card.Position = UDim2.new(0, CARD_MARGIN, 0, if compact then 6 else 12)
-
-	-- 2. Marges intérieures et espace entre les lignes.
-	local paddingPx = if compact then 8 else 12
-	padding.PaddingTop = UDim.new(0, paddingPx)
-	padding.PaddingBottom = UDim.new(0, paddingPx)
-	padding.PaddingLeft = UDim.new(0, paddingPx)
-	padding.PaddingRight = UDim.new(0, paddingPx)
-	layout.Padding = UDim.new(0, if compact then 4 else 6)
-
-	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
-	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
-	moneyCaption.Visible = not compact
-	divider.Visible = not compact
-	moneyLabel.TextSize = if compact then 26 else 30
-	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
-
-	-- La ligne des pizzas prêtes : une seule ligne courte en mode compact.
-	readyLabel.Size = UDim2.new(1, 0, 0, if compact then 18 else 32)
-	readyLabel.TextSize = if compact then 11 else 12
-	readyLabel.TextWrapped = not compact
-end
-
 -- Affiche l'argent du joueur.
 local function refreshMoney()
 	moneyLabel.Text = tostring(money.Value) .. " €"
@@ -1646,21 +1546,29 @@ local function refreshOven()
 	end
 
 	local rawReady = player:GetAttribute("ReadyPizzas")
-	local ready: number = if typeof(rawReady) == "number" then rawReady else 0
+	local ready = 0
+	if typeof(rawReady) == "number" then
+		ready = math.clamp(math.floor(rawReady), 0, Config.MAX_READY_PIZZAS)
+	end
 
 	local level: number = rawLevel
 	local value: number = Config.getPizzaValue(level)
 	local price: number = Config.getOvenPrice(level)
-	local intervalSeconds = math.floor(Config.PIZZA_INTERVAL_TENTHS / 10)
+	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
 	local canAfford = money.Value >= price
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		readyLabel.Text =
-			string.format("%d/%d · %d €/pizza · %d s", ready, Config.MAX_READY_PIZZAS, value, intervalSeconds)
+		readyLabel.Text = string.format(
+			"%d/%d · %d €/pizza · %g s",
+			ready,
+			Config.MAX_READY_PIZZAS,
+			value,
+			intervalSeconds
+		)
 	else
 		readyLabel.Text = string.format(
-			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %d s",
+			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %g s",
 			ready,
 			Config.MAX_READY_PIZZAS,
 			value,

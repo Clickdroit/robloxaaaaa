@@ -12,13 +12,6 @@ local Config = require(Shared:WaitForChild("Config"))
 
 local PlotBuilder = {}
 
--- Ce que le serveur doit garder pour mettre la parcelle à jour.
-export type PlotVisuals = {
-	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
-	prompt: ProximityPrompt, -- l'invitation "Servir" posée sur le four
-	pizzas: { Model }, -- les pizzas du présentoir (Pizza1, Pizza2, Pizza3)
-}
-
 ------------------------------------------------------------------------------
 -- Réglages visuels (thème pizzeria)
 ------------------------------------------------------------------------------
@@ -104,64 +97,6 @@ local function createPart(
 	part.BottomSurface = Enum.SurfaceType.Smooth
 	part.Parent = parent
 	return part
-end
-
--- Crée un disque plat (part de pizza ou pepperoni) posé à l'horizontale.
-local function createDisc(
-	parent: Instance,
-	name: string,
-	position: Vector3,
-	diameter: number,
-	thickness: number,
-	color: Color3
-): Part
-	local part = createPart(
-		parent,
-		name,
-		Vector3.new(thickness, diameter, diameter),
-		position,
-		color,
-		Enum.Material.SmoothPlastic,
-		Enum.PartType.Cylinder
-	)
-	-- Un cylindre Roblox est couché sur l'axe X : on le redresse pour qu'il soit plat.
-	part.CFrame = CFrame.new(position) * CFrame.Angles(0, 0, math.rad(90))
-	part.CanCollide = false
-	return part
-end
-
--- Crée une pizza (une part plate orange + 3 petits pepperonis rouges), cachée au départ.
-local function createPizza(parent: Instance, name: string, position: Vector3): Model
-	local pizza = Instance.new("Model")
-	pizza.Name = name
-
-	createDisc(pizza, "Base", position, 1.4, 0.18, COLOR_PIZZA)
-
-	local pepperoniSpots = {
-		Vector3.new(-0.32, 0, -0.2),
-		Vector3.new(0.28, 0, -0.28),
-		Vector3.new(0.02, 0, 0.3),
-	}
-	for index, spot in pepperoniSpots do
-		createDisc(
-			pizza,
-			"Pepperoni" .. index,
-			position + Vector3.new(spot.X, 0.12, spot.Z),
-			0.32,
-			0.06,
-			COLOR_PEPPERONI
-		)
-	end
-
-	-- Cachée au départ : TycoonServer la rend visible quand elle est prête.
-	for _, descendant in pizza:GetDescendants() do
-		if descendant:IsA("BasePart") then
-			descendant.Transparency = 1
-		end
-	end
-
-	pizza.Parent = parent
-	return pizza
 end
 
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).

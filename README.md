@@ -17,7 +17,7 @@ Pour tester à plusieurs : lance un test local avec 2 joueurs ou plus (option «
 
 ## Sauvegarde (DataStore)
 
-L'argent et le niveau du four sont **sauvegardés** dans le stockage de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé `"Player_" .. UserId` (jamais le pseudo). Le serveur sauvegarde au départ du joueur, à l'arrêt du serveur et toutes les 90 secondes. Au retour, le joueur retrouve son argent et son four. Les pizzas prêtes et la cuisson en cours ne sont pas sauvegardées : au retour, le four repart à 0 pizza.
+L'argent et le niveau du four sont **sauvegardés** dans le stockage de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé `"Player_" .. UserId` (jamais le pseudo). Le serveur sauvegarde au départ du joueur, à l'arrêt du serveur et toutes les 90 secondes. Au retour, le joueur retrouve son argent et son four.
 
 Si le chargement échoue (mauvais réseau par exemple), le joueur peut quand même jouer, mais sa partie n'est **pas sauvegardée** pour cette session : ainsi, on n'écrase jamais ses vraies données avec des 0.
 
