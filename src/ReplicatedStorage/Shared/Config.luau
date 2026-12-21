@@ -34,7 +34,7 @@ Config.STARTING_MONEY = 0
 Config.MAX_MONEY = 1_000_000_000_000_000
 
 -- Niveau maximal du four.
-Config.MAX_OVEN_LEVEL = 1_000_000
+Config.MAX_OVEN_LEVEL = 50
 
 -- Valeur d'une pizza au niveau 1.
 Config.BASE_PIZZA_VALUE = 5
@@ -58,9 +58,10 @@ function Config.getPizzaValue(ovenLevel: number): number
 end
 
 -- Prix pour passer au niveau suivant du four.
--- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 50 €, niveau 3 -> 4 = 75 €...
+-- Le prix est multiplié par 1,5 à chaque niveau, puis arrondi à l'euro inférieur.
+-- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 37 €, niveau 3 -> 4 = 56 €...
 function Config.getOvenPrice(ovenLevel: number): number
-	return Config.OVEN_BASE_PRICE * ovenLevel
+	return math.floor(Config.OVEN_BASE_PRICE * 1.5 ^ (ovenLevel - 1))
 end
 
 ------------------------------------------------------------------------------
