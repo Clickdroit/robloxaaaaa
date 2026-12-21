@@ -12,6 +12,18 @@ local Config = require(Shared:WaitForChild("Config"))
 
 local Common = {}
 
+export type Upgrades = {
+	oven: number,
+	counter: number,
+	display: number,
+}
+
+export type PlotVisuals = {
+	signLabel: TextLabel,
+	prompt: ProximityPrompt,
+	pizzas: { Model },
+}
+
 ------------------------------------------------------------------------------
 -- Palette visuelle (thème pizzeria toscane / napolitaine)
 ------------------------------------------------------------------------------

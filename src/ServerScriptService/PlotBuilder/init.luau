@@ -24,8 +24,8 @@ local SPAWN_Z = Common.SPAWN_Z
 
 local PlotBuilder = {}
 
-export type PlotVisuals = Oven.PlotVisuals
-export type Upgrades = Oven.Upgrades
+export type PlotVisuals = Common.PlotVisuals
+export type Upgrades = Common.Upgrades
 
 PlotBuilder.makeSignText = Oven.makeSignText
 PlotBuilder.setPizzaVisible = Oven.setPizzaVisible

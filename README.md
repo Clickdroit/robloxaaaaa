@@ -234,7 +234,14 @@ robloxaaaaa/
     │   ├── PlotBuilder/
     │   │   ├── init.luau
     │   │   ├── Common.luau
-    │   │   ├── Decor.luau
+    │   │   ├── Decor/
+    │   │   │   ├── init.luau
+    │   │   │   ├── Counter.luau
+    │   │   │   ├── Entrance.luau
+    │   │   │   ├── Facade.luau
+    │   │   │   ├── Ground.luau
+    │   │   │   ├── Pergolas.luau
+    │   │   │   └── Walls.luau
     │   │   ├── Oven.luau
     │   │   └── Terrace.luau
     │   └── PlayerStore.luau
@@ -252,8 +259,9 @@ robloxaaaaa/
 | **Config.luau** | Centralise les paramètres du gameplay, de l'économie, des parcelles et des sons. |
 | **TycoonServer.server.luau** | Gère les joueurs, les parcelles, la production, les ventes, les améliorations et les sauvegardes automatiques. |
 | **PlotBuilder/init.luau** | Point d'entrée du décor : assemble les modules et expose les fonctions publiques utilisées par le serveur (`buildPlot`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, `getSpawnPosition`). |
-| **PlotBuilder/Common.luau** | Palette de couleurs, mesures et fonctions de construction partagées (pièces, cylindres, lumières, textes, lanternes). |
-| **PlotBuilder/Decor.luau** | Sol de la parcelle, façade arrière, murs, pergolas, arche d'entrée et comptoir. |
+| **PlotBuilder/Common.luau** | Palette de couleurs, mesures, types partagés (`Upgrades`, `PlotVisuals`) et fonctions de construction partagées (pièces, cylindres, lumières, textes, lanternes). |
+| **PlotBuilder/Decor/init.luau** | Assemble les sous-modules du décor : sol, façade arrière, murs, pergolas, arche d'entrée et comptoir. |
+| **PlotBuilder/Decor/*.luau** | Un module par élément : `Ground` (sol), `Facade` (façade et toit), `Walls` (piliers et murs), `Pergolas`, `Entrance` (arche, auvent, jardinières), `Counter` (comptoir). |
 | **PlotBuilder/Terrace.luau** | Terrasse repas : tables bistrot et chaises. |
 | **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne et paliers visuels. |
 | **PlayerStore.luau** | Charge, valide et sauvegarde les données des joueurs avec DataStoreService. |
@@ -261,7 +269,7 @@ robloxaaaaa/
 | **Hud.client.luau** | Met à jour le HUD, les animations, les sons et transmet les demandes d'amélioration. |
 | **World.model.json** | Contient l'environnement et le point d'apparition du monde. |
 
-Le décor d'une parcelle est découpé en modules dans `src/ServerScriptService/PlotBuilder/`. Le serveur continue d'appeler les mêmes fonctions de `PlotBuilder` ; seul le rangement interne change, sans effet sur le rendu ni sur le gameplay.
+Le décor d'une parcelle est découpé en modules dans `src/ServerScriptService/PlotBuilder/`, et le décor architectural en sous-modules dans `PlotBuilder/Decor/`. Le serveur continue d'appeler les mêmes fonctions de `PlotBuilder` ; seul le rangement interne change, sans effet sur le rendu ni sur le gameplay.
 
 ## ⚙️ Configuration
 

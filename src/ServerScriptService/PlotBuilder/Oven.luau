@@ -14,18 +14,6 @@ local Common = require(script.Parent:WaitForChild("Common"))
 
 local Oven = {}
 
-export type Upgrades = {
-	oven: number,
-	counter: number,
-	display: number,
-}
-
-export type PlotVisuals = {
-	signLabel: TextLabel,
-	prompt: ProximityPrompt,
-	pizzas: { Model },
-}
-
 local COLOR_ACCENT_BRICK = Common.COLOR_ACCENT_BRICK
 local COLOR_STONE_TRIM = Common.COLOR_STONE_TRIM
 local COLOR_WOOD_MED = Common.COLOR_WOOD_MED
@@ -55,7 +43,7 @@ local PIZZA_RADIUS = Common.PIZZA_RADIUS
 local PIZZA_THICKNESS = Common.PIZZA_THICKNESS
 
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
-function Oven.makeSignText(ownerName: string, upgrades: Upgrades): string
+function Oven.makeSignText(ownerName: string, upgrades: Common.Upgrades): string
 	return string.format(
 		"Four de %s\nFour niv. %d · Pizza %d €\nComptoir niv. %d · 1 pizza / %s",
 		ownerName,
@@ -462,7 +450,12 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 end
 
 -- Construit le four à pizza complet et renvoie le TextLabel de son enseigne.
-function Oven.createOven(parent: Instance, center: Vector3, ownerName: string, upgrades: Upgrades): PlotVisuals
+function Oven.createOven(
+	parent: Instance,
+	center: Vector3,
+	ownerName: string,
+	upgrades: Common.Upgrades
+): Common.PlotVisuals
 	local oven = Instance.new("Model")
 	oven.Name = "Oven"
 

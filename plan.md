@@ -39,7 +39,7 @@ Exemple de demande à envoyer à une IA : « Implémente uniquement l'étape 3 d
 | `default.project.json` | Projet Rojo : construit le lieu. Contient `Workspace.World`, `Workspace.Plots` (dossier vide), `ReplicatedStorage.Shared.Config`, `ReplicatedStorage.Shared.Remotes.RequestUpgrade`, les modules serveur (`TycoonServer`, `PlotBuilder` et ses sous-modules, `PlayerStore`), `StarterGui.HudGui`, `StarterPlayerScripts.Hud`. |
 | `src/ReplicatedStorage/Shared/Config.luau` | Tous les réglages (gain, prix, délais, parcelles). Partagé serveur + client. |
 | `src/ServerScriptService/TycoonServer.server.luau` | Règles du jeu : parcelles, file d'attente, argent, achat d'amélioration, boucle de gain, sauvegarde auto, arrêt serveur. |
-| `src/ServerScriptService/PlotBuilder/` | Décor d'une parcelle, découpé en modules (section 3.7) : `init.luau` (assemblage et fonctions publiques), `Common.luau` (palette, mesures, construction), `Decor.luau` (sol, façade, murs, pergolas, entrée, comptoir), `Terrace.luau` (tables et chaises), `Oven.luau` (four, présentoir, enseigne, paliers). Ne décide de rien. |
+| `src/ServerScriptService/PlotBuilder/` | Décor d'une parcelle, découpé en modules (section 3.7) : `init.luau` (assemblage et fonctions publiques), `Common.luau` (palette, mesures, types, construction), `Decor/` (sous-modules sol, façade, murs, pergolas, entrée, comptoir), `Terrace.luau` (tables et chaises), `Oven.luau` (four, présentoir, enseigne, paliers). Ne décide de rien. |
 | `src/ServerScriptService/PlayerStore.luau` | Chargement / sauvegarde / verrou de session (DataStore). |
 | `src/StarterGui/HudGui.model.json` | Interface : `ScreenGui` `HudGui` (ResetOnSpawn=false, CoreUISafeInsets) contenant `MainCard`. |
 | `src/StarterPlayerScripts/Hud.client.luau` | Client : affiche l'argent, le four, adapte la carte aux petits écrans, envoie la demande d'achat. |
@@ -108,16 +108,17 @@ L'ancien fichier `PlotBuilder.luau` dépassait 1 200 lignes. Le décor est maint
 | Module | Rôle |
 | --- | --- |
 | `init.luau` | Assemble la parcelle (`buildPlot`) et expose les fonctions publiques : `buildPlot`, `getSpawnPosition`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, ainsi que les types `Upgrades` et `PlotVisuals`. |
-| `Common.luau` | Palette (`COLOR_*`), mesures (`PLOT_SIZE`, `PLOT_TOP`, `OVEN_Z`, `STAND_*`, `PIZZA_*`…) et fonctions de construction : `createPartCF`, `createPart`, `createUprightCylinder`, `addPointLight`, `addSurfaceText`, `createWallLantern`. |
-| `Decor.luau` | Sol (`buildGround`), façade arrière (`buildBackFacade`), murs (`buildSideAndFrontWalls`), pergolas (`buildPergolas`), entrée (`buildEntranceGate`) et comptoir (`buildCounter`). |
+| `Common.luau` | Types partagés `Upgrades` et `PlotVisuals`, palette (`COLOR_*`), mesures (`PLOT_SIZE`, `PLOT_TOP`, `OVEN_Z`, `STAND_*`, `PIZZA_*`…) et fonctions de construction : `createPartCF`, `createPart`, `createUprightCylinder`, `addPointLight`, `addSurfaceText`, `createWallLantern`. |
+| `Decor/init.luau` | Assemble les sous-modules du décor et expose `buildGround`, `buildBackFacade`, `buildSideAndFrontWalls`, `buildPergolas`, `buildEntranceGate`, `buildCounter`. |
+| `Decor/Ground.luau`, `Facade.luau`, `Walls.luau`, `Pergolas.luau`, `Entrance.luau`, `Counter.luau` | Un constructeur par module : sol, façade arrière et toit, piliers et murs, pergolas, arche d'entrée et auvent, comptoir. La façade est le plus gros sous-module (357 lignes) ; aucun fichier du dossier PlotBuilder/ ne dépasse 800 lignes. |
 | `Terrace.luau` | Terrasse repas (`buildDiningTerrace`) et chaises bistrot. |
-| `Oven.luau` | Four, présentoir, enseigne et paliers visuels : `createOven`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, types `Upgrades` et `PlotVisuals`. |
+| `Oven.luau` | Four, présentoir, enseigne et paliers visuels : `createOven`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`. |
 
 Règles :
 - Aucun changement de rendu ni de gameplay : les noms des instances, les propriétés, les positions et l'ordre de création sont identiques à l'ancien fichier unique. `TycoonServer` n'est pas modifié et appelle toujours `PlotBuilder.buildPlot`, `PlotBuilder.updateOvenLook`, `PlotBuilder.makeSignText`, `PlotBuilder.setPizzaVisible` et `PlotBuilder.getSpawnPosition`.
-- `init.luau` réexporte `makeSignText`, `setPizzaVisible` et `updateOvenLook` depuis `Oven.luau`, ainsi que les types `Upgrades` et `PlotVisuals`.
+- `init.luau` réexporte `makeSignText`, `setPizzaVisible` et `updateOvenLook` depuis `Oven.luau`, ainsi que les types `Upgrades` et `PlotVisuals` définis dans `Common.luau`.
 - Dans le reste du document, les listes de fichiers touchés qui citaient `PlotBuilder.luau` désignent désormais le dossier `PlotBuilder/`.
-- Pour une future décoration (étape 10, `PlotBuilder.addDecor`), ajouter le code dans `Decor.luau` (ou un nouveau module voisin) et le réexporter dans `init.luau` ; ne pas recréer de fichier `PlotBuilder.luau` à côté du dossier.
+- Pour une future décoration (étape 10, `PlotBuilder.addDecor`), ajouter un module dédié sous `PlotBuilder/Decor/` (par exemple `Decorations.luau`), l'exposer dans `Decor/init.luau` puis réexporter `addDecor` dans `PlotBuilder/init.luau` ; ne pas recréer de fichier `PlotBuilder.luau` à côté du dossier.
 - Vérification : `stylua --check src/`, `rojo build default.project.json -o PizzeriaTycoon.rbxlx`, `luau-lsp analyze` et comparaison de l'arbre d'instances construit avant/après (identique).
 
 ## 4. Contrats communs à toutes les étapes futures
@@ -694,7 +695,7 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
   - `table` : table ronde (cylindre, plateau à y ≈ 3) et deux tabourets, côté avant droit (x ≈ +9, z ≈ +5).
   - `parasol` : mât fin et chapeau conique ou cylindrique orange/rouge, côté avant gauche (x ≈ −9, z ≈ +5), sommet ≈ 8 studs.
   - `neon` : part de pizza lumineuse (quelques parties `Neon` orange/jaune formant un triangle) sur le mur du fond uniquement (z ≈ −14,5, y ≈ 8 à 9, x de −4 à 4), sous le panneau de l'enseigne et sans toucher le four, avec un `PointLight` orange.
-- Emplacement : ajouter `addDecor` dans `PlotBuilder/Decor.luau` (ou un module voisin de `PlotBuilder/`) et le réexporter dans `PlotBuilder/init.luau` (section 3.7).
+- Emplacement : ajouter un module sous `PlotBuilder/Decor/` (par exemple `Decorations.luau`), l'exposer dans `PlotBuilder/Decor/init.luau` puis réexporter `addDecor` dans `PlotBuilder/init.luau` (section 3.7).
 
 **HUD.**
 - `HudGui.model.json` :
