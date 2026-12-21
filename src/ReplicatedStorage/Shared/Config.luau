@@ -24,31 +24,43 @@ Config.PLOT_SPACING = 40
 Config.PLOT_SIZE = 32
 
 ------------------------------------------------------------------------------
--- Argent et four à pizza (le collecteur)
+-- Argent et four à pizza (les pizzas à servir)
 ------------------------------------------------------------------------------
 
 -- Argent donné à l'arrivée.
 Config.STARTING_MONEY = 0
 
--- Argent gagné à chaque fois, au niveau 1.
-Config.BASE_INCOME = 5
+-- Plafond de sécurité pour l'argent.
+Config.MAX_MONEY = 1_000_000_000_000_000
 
--- Nombre de secondes entre deux gains.
-Config.INCOME_INTERVAL = 2
+-- Plafond de sécurité pour le niveau du four.
+Config.MAX_OVEN_LEVEL = 1_000_000
 
--- Prix de l'amélioration, au niveau 1.
-Config.BASE_PRICE = 25
+-- Valeur d'une pizza servie, au niveau 1.
+Config.BASE_PIZZA_VALUE = 5
 
--- Gain d'argent pour un niveau donné.
+-- Prix de l'amélioration du four, au niveau 1.
+Config.OVEN_BASE_PRICE = 25
+
+-- Temps de cuisson d'une pizza, en dixièmes de seconde (20 = 2 s).
+Config.PIZZA_INTERVAL_TENTHS = 20
+
+-- Nombre maximum de pizzas prêtes sur le présentoir.
+Config.MAX_READY_PIZZAS = 3
+
+-- Durée d'un tic de cuisson (en secondes).
+Config.PRODUCTION_TICK = 0.1
+
+-- Valeur d'une pizza pour un niveau de four donné.
 -- Niveau 1 = 5 €, niveau 2 = 10 €, niveau 3 = 15 €...
-function Config.getIncome(level: number): number
-	return Config.BASE_INCOME * level
+function Config.getPizzaValue(ovenLevel: number): number
+	return Config.BASE_PIZZA_VALUE * ovenLevel
 end
 
--- Prix pour passer au niveau suivant.
+-- Prix pour passer le four au niveau suivant.
 -- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 50 €, niveau 3 -> 4 = 75 €...
-function Config.getUpgradePrice(level: number): number
-	return Config.BASE_PRICE * level
+function Config.getOvenPrice(ovenLevel: number): number
+	return Config.OVEN_BASE_PRICE * ovenLevel
 end
 
 return Config
