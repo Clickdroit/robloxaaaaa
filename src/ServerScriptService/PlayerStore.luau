@@ -12,13 +12,14 @@
 
 local DataStoreService = game:GetService("DataStoreService")
 local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
 local DATA_VERSION = 1 -- version de la fiche (utile pour la modifier plus tard)
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
-local MAX_MONEY = 1_000_000_000_000_000 -- plafond de sécurité pour l'argent
-local MAX_LEVEL = 1_000_000 -- plafond de sécurité pour le niveau
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
@@ -44,7 +45,8 @@ local function getKey(player: Player): string
 end
 
 -- Vérifie les données chargées et renvoie des valeurs sûres.
--- Argent : entier entre 0 et MAX_MONEY. Niveau : entier entre 1 et MAX_LEVEL.
+-- Argent : entier entre 0 et Config.MAX_MONEY.
+-- Niveau : entier entre 1 et Config.MAX_OVEN_LEVEL.
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local level = 1
@@ -52,10 +54,10 @@ local function sanitize(raw: any): PlayerData
 	if type(raw) == "table" then
 		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
 		if type(raw.money) == "number" and raw.money >= 0 and raw.money < math.huge then
-			money = math.min(math.floor(raw.money), MAX_MONEY)
+			money = math.min(math.floor(raw.money), Config.MAX_MONEY)
 		end
 		if type(raw.level) == "number" and raw.level >= 1 and raw.level < math.huge then
-			level = math.min(math.floor(raw.level), MAX_LEVEL)
+			level = math.min(math.floor(raw.level), Config.MAX_OVEN_LEVEL)
 		end
 	end
 
