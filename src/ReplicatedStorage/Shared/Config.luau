@@ -39,8 +39,10 @@ Config.MAX_OVEN_LEVEL = 50
 -- Valeur d'une pizza au niveau 1.
 Config.BASE_PIZZA_VALUE = 5
 
--- Prix de l'amélioration du four, au niveau 1.
-Config.OVEN_BASE_PRICE = 25
+-- Temps d'attente visé, en secondes, pour acheter l'amélioration suivante.
+-- 10 s au niveau 1, puis jusqu'à 600 s (10 min) au niveau maximal.
+Config.OVEN_WAIT_MIN_SECONDS = 10
+Config.OVEN_WAIT_MAX_SECONDS = 600
 
 -- Temps de cuisson d'une pizza, en dixièmes de seconde (20 = 2,0 s).
 Config.PIZZA_INTERVAL_TENTHS = 20
@@ -52,16 +54,28 @@ Config.MAX_READY_PIZZAS = 3
 Config.PRODUCTION_TICK = 0.1
 
 -- Valeur d'une pizza servie pour un niveau de four donné.
--- Niveau 1 = 5 €, niveau 2 = 10 €, niveau 3 = 15 €...
+-- Elle augmente plus vite qu'avant : 5 × niveau^1,5, arrondi à l'euro inférieur.
+-- Niveau 1 = 5 €, niveau 2 = 14 €, niveau 10 = 158 €, niveau 50 = 1 767 €.
 function Config.getPizzaValue(ovenLevel: number): number
-	return Config.BASE_PIZZA_VALUE * ovenLevel
+	return math.floor(Config.BASE_PIZZA_VALUE * ovenLevel ^ 1.5)
+end
+
+-- Temps d'attente visé (en secondes) pour passer au niveau suivant du four.
+-- Il augmente avec le niveau : 10 s au niveau 1, 600 s (10 min) au niveau 50.
+function Config.getOvenWaitSeconds(ovenLevel: number): number
+	local clampedLevel = math.clamp(ovenLevel, 1, Config.MAX_OVEN_LEVEL)
+	local ratio = (clampedLevel - 1) / (Config.MAX_OVEN_LEVEL - 1)
+	return Config.OVEN_WAIT_MIN_SECONDS + (Config.OVEN_WAIT_MAX_SECONDS - Config.OVEN_WAIT_MIN_SECONDS) * ratio
 end
 
 -- Prix pour passer au niveau suivant du four.
--- Le prix est multiplié par 1,5 à chaque niveau, puis arrondi à l'euro inférieur.
--- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 37 €, niveau 3 -> 4 = 56 €...
+-- On vise le temps d'attente ci-dessus, en supposant que le joueur sert chaque pizza
+-- dès qu'elle est prête : prix = revenu par seconde × temps d'attente.
+-- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 154 €, niveau 10 -> 11 = 9 351 €...
 function Config.getOvenPrice(ovenLevel: number): number
-	return math.floor(Config.OVEN_BASE_PRICE * 1.5 ^ (ovenLevel - 1))
+	local intervalSeconds = Config.PIZZA_INTERVAL_TENTHS / 10
+	local incomePerSecond = Config.getPizzaValue(ovenLevel) / intervalSeconds
+	return math.floor(incomePerSecond * Config.getOvenWaitSeconds(ovenLevel))
 end
 
 ------------------------------------------------------------------------------

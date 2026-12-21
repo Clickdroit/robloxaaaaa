@@ -3,7 +3,7 @@
 Ce document décrit tout le projet Tycoon Pizzeria : ce qui existe déjà (étapes 1 et 2) et toutes les étapes suivantes (3 à 10), dans l'ordre. Il sert de référence unique à toute personne ou IA (Claude, ChatGPT, Gemini…) qui reprend le projet. Chaque étape est assez précise pour être codée sans deviner, sans casser l'existant et sans créer de faille.
 
 - Dépôt : https://github.com/Clickdroit/robloxaaaaa (branche `main`).
-- Version du document : 1, écrite après l'étape 2 (sauvegarde DataStore).
+- Version du document : 2 (économie du four revue sur la branche `feat/economie` : voir section 3.2).
 
 ## 1. Mode d'emploi (pour l'IA qui reprend le projet)
 
@@ -47,10 +47,26 @@ Exemple de demande à envoyer à une IA : « Implémente uniquement l'étape 3 d
 | `PizzeriaTycoon.rbxlx` | Lieu généré par `rojo build` (à reconstruire après chaque modification de `src/` ou du projet). |
 | `README.md` | Notice du jeu : test, sauvegarde Studio, rangement des fichiers. |
 
-### 3.2 Config actuelle
+### 3.2 Config actuelle (économie du four revue)
 
-Constantes : `MAX_PLOTS = 6`, `PLOT_SPACING = 40`, `PLOT_SIZE = 32`, `STARTING_MONEY = 0`, `BASE_INCOME = 5`, `INCOME_INTERVAL = 2`, `BASE_PRICE = 25`.
-Fonctions : `getIncome(level) = BASE_INCOME * level`, `getUpgradePrice(level) = BASE_PRICE * level`.
+Constantes : `MAX_PLOTS = 6`, `PLOT_SPACING = 40`, `PLOT_SIZE = 32`, `STARTING_MONEY = 0`, `MAX_OVEN_LEVEL = 50`, `BASE_PIZZA_VALUE = 5`, `OVEN_WAIT_MIN_SECONDS = 10`, `OVEN_WAIT_MAX_SECONDS = 600`, `PIZZA_INTERVAL_TENTHS = 20`, `MAX_READY_PIZZAS = 3`, `PRODUCTION_TICK = 0.1`.
+Fonctions :
+- `getPizzaValue(level) = floor(BASE_PIZZA_VALUE * level^1.5)`.
+- `getOvenWaitSeconds(level)` : temps d'attente visé, de 10 s au niveau 1 à 600 s au niveau 50 (linéaire, borné à `MAX_OVEN_LEVEL`).
+- `getOvenPrice(level) = floor((getPizzaValue(level) / (PIZZA_INTERVAL_TENTHS / 10)) * getOvenWaitSeconds(level))`. Au niveau 50, le prix n'est jamais payé (niveau max).
+
+L'ancienne formule `floor(25 * 1,5^(niveau - 1))` avec un gain `5 × niveau` est abandonnée : elle demandait des heures au niveau 30 et des mois au niveau 50. En supposant que le joueur sert chaque pizza dès qu'elle est prête (une pizza toutes les 2 s), chaque niveau demande maintenant entre 10 secondes et 10 minutes :
+
+| Niveau | Gain par pizza | Prix du niveau suivant | Temps d'attente |
+| ---: | ---: | ---: | ---: |
+| 1 | 5 € | 25 € | 10 s |
+| 10 | 158 € | 9 351 € | 1 min 58 s (118 s) |
+| 20 | 447 € | 53 366 € | 3 min 59 s (239 s) |
+| 30 | 821 € | 147 444 € | 5 min 59 s (359 s) |
+| 40 | 1 264 € | 303 102 € | 8 min (480 s) |
+| 50 | 1 767 € | 530 100 € (niveau max, non achetable) | 10 min (600 s) |
+
+Le format de sauvegarde ne change pas (version 1 : `money`, `level`) : les fiches existantes restent valides et les joueurs gardent leur argent et leur niveau.
 
 ### 3.3 Serveur actuel (`TycoonServer`)
 
@@ -182,10 +198,11 @@ Chaque ligne indique l'étape qui l'introduit. Les fonctions sont pures (aucun e
 | --- | --- | --- |
 | `MAX_PLOTS`, `PLOT_SPACING`, `PLOT_SIZE`, `STARTING_MONEY` | 1 | 6, 40, 32, 0 (inchangés) |
 | `MAX_MONEY` | 3 | 1 000 000 000 000 000 (déplacé depuis `PlayerStore` à l'étape 5) |
-| `MAX_OVEN_LEVEL` | 3 | 1 000 000 |
-| `BASE_PIZZA_VALUE`, `OVEN_BASE_PRICE` | 3 | 5, 25 |
-| `getPizzaValue(ovenLevel, rebirths)` | 3 puis 6 | étape 3 : `BASE_PIZZA_VALUE * ovenLevel` ; étape 6 : `math.floor(BASE_PIZZA_VALUE * ovenLevel * (1 + PRESTIGE_BONUS * rebirths))` |
-| `getOvenPrice(ovenLevel)` | 3 | `OVEN_BASE_PRICE * ovenLevel` |
+| `MAX_OVEN_LEVEL` | 3 | 50 |
+| `BASE_PIZZA_VALUE`, `OVEN_WAIT_MIN_SECONDS`, `OVEN_WAIT_MAX_SECONDS` | 3 | 5, 10, 600 |
+| `getPizzaValue(ovenLevel, rebirths)` | 3 puis 6 | étape 3 : `math.floor(BASE_PIZZA_VALUE * ovenLevel^1.5)` ; étape 6 : `math.floor(BASE_PIZZA_VALUE * ovenLevel^1.5 * (1 + PRESTIGE_BONUS * rebirths))` |
+| `getOvenWaitSeconds(ovenLevel)` | 3 | `OVEN_WAIT_MIN_SECONDS + (OVEN_WAIT_MAX_SECONDS - OVEN_WAIT_MIN_SECONDS) * (math.clamp(ovenLevel, 1, MAX_OVEN_LEVEL) - 1) / (MAX_OVEN_LEVEL - 1)` |
+| `getOvenPrice(ovenLevel)` | 3 | `math.floor((getPizzaValue(ovenLevel) / (PIZZA_INTERVAL_TENTHS / 10)) * getOvenWaitSeconds(ovenLevel))` |
 | `PIZZA_INTERVAL_TENTHS`, `MAX_READY_PIZZAS` | 3 | 20 (2,0 s), 3 (remplacés à l'étape 5) |
 | `PRODUCTION_TICK` | 3 | 0,1 s |
 | `BASE_PIZZA_INTERVAL_TENTHS`, `COUNTER_STEP_TENTHS`, `MIN_PIZZA_INTERVAL_TENTHS` | 5 | 20, 2, 6 |
@@ -206,6 +223,8 @@ Chaque ligne indique l'étape qui l'introduit. Les fonctions sont pures (aucun e
 | `formatInterval(tenths)` | 5 | dixièmes → texte français (`20` → `"2 s"`, `18` → `"1,8 s"`, `6` → `"0,6 s"`) |
 
 Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les fonctions `getIncome`, `getUpgradePrice` disparaissent à l'étape 3 (remplacées par les formules pizzas).
+
+Révision économie (branche `feat/economie`) : le prix du four ne suit plus `floor(25 * 1,5^(niveau - 1))` et le gain ne suit plus `5 × niveau`. Les formules ci-dessus garantissent un temps d'attente de 10 s à 10 min par niveau (tableau en section 3.2). Le format de sauvegarde reste inchangé.
 
 ### 4.7 Argent : règles et helpers serveur
 
@@ -261,7 +280,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 - `onPlayerRemoving` : déconnecter `data.promptConnection` avant de détruire la parcelle.
 - Le serveur accepte une pizza servie seulement si le joueur est bien le propriétaire de la parcelle (section 4.5).
 
-**Config.** Supprimer `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE`, `getIncome`, `getUpgradePrice`. Ajouter `MAX_MONEY`, `MAX_OVEN_LEVEL = 1_000_000`, `BASE_PIZZA_VALUE = 5`, `OVEN_BASE_PRICE = 25`, `PIZZA_INTERVAL_TENTHS = 20`, `MAX_READY_PIZZAS = 3`, `PRODUCTION_TICK = 0.1`, `getPizzaValue(ovenLevel)`, `getOvenPrice(ovenLevel)`.
+**Config.** Supprimer `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE`, `getIncome`, `getUpgradePrice`. Ajouter `MAX_MONEY`, `MAX_OVEN_LEVEL = 50`, `BASE_PIZZA_VALUE = 5`, `OVEN_WAIT_MIN_SECONDS = 10`, `OVEN_WAIT_MAX_SECONDS = 600`, `PIZZA_INTERVAL_TENTHS = 20`, `MAX_READY_PIZZAS = 3`, `PRODUCTION_TICK = 0.1`, `getPizzaValue(ovenLevel)`, `getOvenWaitSeconds(ovenLevel)`, `getOvenPrice(ovenLevel)`.
 
 **Sauvegarde.** Inchangée (version 1 : argent + niveau). Les pizzas prêtes et la cuisson en cours ne sont pas sauvegardées ; au retour, le four repart à 0 pizza.
 
@@ -342,7 +361,7 @@ Les anciennes constantes `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE` et les f
 **Fichiers touchés.** `Config.luau`, `PlotBuilder.luau`, `TycoonServer.server.luau` (un appel en plus dans `refreshPlayer`), `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
 **Tests d'acceptation (Studio).**
-1. Four niveau 1 : aspect actuel. Pour voir les paliers rapidement, baisser temporairement `OVEN_BASE_PRICE` dans `Config` (ne pas enregistrer) : vérifier les paliers à 3, 6 et 10, sans dépasser la parcelle ni gêner le joueur.
+1. Four niveau 1 : aspect actuel. Pour voir les paliers rapidement, baisser temporairement `OVEN_WAIT_MIN_SECONDS` dans `Config` (ne pas enregistrer) : vérifier les paliers à 3, 6 et 10, sans dépasser la parcelle ni gêner le joueur.
 2. Servir une pizza : « +5 € » vert qui s'envole, son de pièce. Acheter : « −25 € » rouge, son d'amélioration, l'enseigne et le HUD se mettent à jour.
 3. Gagner assez pour dépasser 1 000 € (temporairement avec une grande valeur de base) : « 1 250 € » avec espace.
 4. Téléphone : popup lisible, carte toujours dans l'écran.

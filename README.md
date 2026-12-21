@@ -38,7 +38,7 @@ L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, un
 - Capacité maximale de **3 pizzas prêtes** par four.
 - Interaction « Servir » pour récupérer les gains.
 - Amélioration du four jusqu'au **niveau 50**.
-- Prix des améliorations progressifs.
+- Prix et gains équilibrés : chaque niveau demande entre **10 secondes et 10 minutes** d'attente.
 - Apparence du four évolutive selon la progression.
 - Argent affiché dans les statistiques Roblox (leaderstats).
 
@@ -69,26 +69,49 @@ La progression repose sur deux valeurs : le niveau du four et l'argent du joueur
 | Temps de cuisson | 2 secondes |
 | Capacité du présentoir | 3 pizzas |
 | Niveau maximal du four | 50 |
+| Temps d'attente par niveau | 10 secondes à 10 minutes |
 
 ### Revenus
 
-La valeur d'une pizza dépend du niveau actuel du four :
+La valeur d'une pizza dépend du niveau actuel du four et augmente plus vite qu'avant (arrondie à l'euro inférieur) :
 
-**Valeur d'une pizza = 5 × niveau du four**
+**Gain par pizza = floor(5 × niveau^1,5)**
 
 Exemples :
 - Niveau 1 : 5 € par pizza.
-- Niveau 2 : 10 € par pizza.
-- Niveau 3 : 15 € par pizza.
-- Niveau 10 : 50 € par pizza.
+- Niveau 2 : 14 € par pizza.
+- Niveau 3 : 25 € par pizza.
+- Niveau 10 : 158 € par pizza.
+- Niveau 50 : 1 767 € par pizza.
 
-### Prix des améliorations
+### Temps d'attente et prix des améliorations
 
-Le prix augmente de 50 % à chaque niveau, puis est arrondi à l'euro inférieur :
+Le temps d'attente visé passe progressivement de 10 secondes au niveau 1 à 10 minutes au niveau 50 :
 
-**Prix = floor(25 × 1,5^(niveau - 1))**
+**Attente = 10 + (600 − 10) × (niveau − 1) / (50 − 1)** (en secondes)
+
+Le prix est calculé à partir de ce temps d'attente. On suppose que le joueur sert chaque pizza dès qu'elle est prête, soit une pizza toutes les 2 secondes :
+
+**Prix = floor((gain par pizza / 2) × attente)**
+
+Exemples (temps d'attente réel après arrondi du prix) :
+
+| Niveau | Gain par pizza | Prix du niveau suivant | Temps d'attente |
+| ---: | ---: | ---: | ---: |
+| 1 | 5 € | 25 € | 10 s |
+| 10 | 158 € | 9 351 € | 1 min 58 s (118 s) |
+| 20 | 447 € | 53 366 € | 3 min 59 s (239 s) |
+| 30 | 821 € | 147 444 € | 5 min 59 s (359 s) |
+| 40 | 1 264 € | 303 102 € | 8 min (480 s) |
+| 50 | 1 767 € | 530 100 € (niveau max, non achetable) | 10 min (600 s) |
+
+Sur tous les niveaux 1 à 50, le temps d'attente réel reste compris entre 10 secondes et 10 minutes.
 
 Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix d'une amélioration.
+
+### Sauvegardes existantes
+
+Les formules ne changent pas le format des sauvegardes : une fiche contient toujours l'argent et le niveau du four. Les sauvegardes existantes restent donc valides. Un joueur retrouve son argent et son niveau ; seuls les prix et les gains des prochaines améliorations changent.
 
 ## 👥 Multijoueur
 
@@ -232,8 +255,9 @@ Quelques valeurs modifiables :
 | **PLOT_SIZE** | 32 | Dimensions de référence d'une parcelle. |
 | **STARTING_MONEY** | 0 | Argent attribué à un nouveau joueur. |
 | **MAX_OVEN_LEVEL** | 50 | Niveau maximal du four. |
-| **BASE_PIZZA_VALUE** | 5 | Revenu d'une pizza au niveau 1. |
-| **OVEN_BASE_PRICE** | 25 | Prix de la première amélioration. |
+| **BASE_PIZZA_VALUE** | 5 | Valeur de base d'une pizza (5 × niveau^1,5). |
+| **OVEN_WAIT_MIN_SECONDS** | 10 | Temps d'attente minimal par niveau, en secondes. |
+| **OVEN_WAIT_MAX_SECONDS** | 600 | Temps d'attente maximal par niveau, en secondes. |
 | **PIZZA_INTERVAL_TENTHS** | 20 | Durée de cuisson en dixièmes de seconde. |
 | **MAX_READY_PIZZAS** | 3 | Nombre maximal de pizzas prêtes. |
 | **SOUND_COIN** | chaîne vide | Identifiant audio du son de gain. |
