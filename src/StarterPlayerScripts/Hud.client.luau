@@ -3,7 +3,7 @@
 	Hud (script client)
 	Le client AFFICHE seulement :
 	- l'argent du joueur (déjà calculé par le serveur dans leaderstats)
-	- l'état du four : niveau, pizzas prêtes, prix de l'amélioration
+	- le niveau du four, les pizzas prêtes et le prix de l'amélioration
 	- le bouton d'achat envoie juste une demande au serveur
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
@@ -47,8 +47,41 @@ local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64)
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
 
--- Vrai quand l'écran est petit (téléphone) : la carte passe en mode compact.
+-- Vrai si l'écran est petit (mode compact).
 local isCompact = false
+
+-- Adapte la carte à la taille de l'écran (téléphone, tablette, ordinateur).
+local function applyLayout()
+	local screenSize = hud.AbsoluteSize
+	local compact = screenSize.X < SMALL_SCREEN or screenSize.Y < SMALL_SCREEN
+	isCompact = compact
+
+	-- 1. Largeur : 280 pixels au maximum, avec une marge de chaque côté.
+	--    En mode compact, la carte est un peu plus haute dans l'écran (Y = 6 px).
+	local width = math.min(CARD_MAX_WIDTH, screenSize.X - CARD_MARGIN * 2)
+	card.Size = UDim2.new(0, width, 0, 0)
+	card.Position = UDim2.new(0, CARD_MARGIN, 0, if compact then 6 else 12)
+
+	-- 2. Marges intérieures et espace entre les lignes.
+	local paddingPx = if compact then 8 else 12
+	padding.PaddingTop = UDim.new(0, paddingPx)
+	padding.PaddingBottom = UDim.new(0, paddingPx)
+	padding.PaddingLeft = UDim.new(0, paddingPx)
+	padding.PaddingRight = UDim.new(0, paddingPx)
+	layout.Padding = UDim.new(0, if compact then 4 else 6)
+
+	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
+	--    Le bouton, lui, garde sa hauteur de 48 pixels pour rester facile à toucher.
+	moneyCaption.Visible = not compact
+	divider.Visible = not compact
+	moneyLabel.TextSize = if compact then 26 else 30
+	moneyLabel.Size = UDim2.new(1, 0, 0, if compact then 34 else 38)
+
+	-- La ligne des pizzas prêtes : une seule ligne courte en mode compact.
+	readyLabel.Size = UDim2.new(1, 0, 0, if compact then 18 else 32)
+	readyLabel.TextSize = if compact then 11 else 12
+	readyLabel.TextWrapped = not compact
+end
 
 -- Affiche l'argent du joueur.
 local function refreshMoney()
@@ -62,7 +95,7 @@ local function setButtonEnabled(enabled: boolean)
 	upgradeButton.TextColor3 = if enabled then COLOR_TEXT_ON else COLOR_TEXT_OFF
 end
 
--- Affiche l'état du four (niveau, pizzas prêtes, prix) et met le bouton à jour.
+-- Affiche le four (niveau, pizzas prêtes) et met le bouton à jour.
 local function refreshOven()
 	local rawLevel = player:GetAttribute("OvenLevel")
 
@@ -89,27 +122,23 @@ local function refreshOven()
 		return
 	end
 
-	local readyPizzas = 0
 	local rawReady = player:GetAttribute("ReadyPizzas")
-	if typeof(rawReady) == "number" then
-		readyPizzas = math.clamp(math.floor(rawReady), 0, Config.MAX_READY_PIZZAS)
-	end
+	local ready: number = if typeof(rawReady) == "number" then rawReady else 0
 
 	local level: number = rawLevel
 	local value: number = Config.getPizzaValue(level)
 	local price: number = Config.getOvenPrice(level)
-	local intervalSeconds: number = Config.PIZZA_INTERVAL_TENTHS / 10
+	local intervalSeconds = math.floor(Config.PIZZA_INTERVAL_TENTHS / 10)
 	local canAfford = money.Value >= price
 
 	levelLabel.Text = string.format("Four à pizza — Niveau %d", level)
 	if isCompact then
-		-- Petit écran : une seule ligne courte.
 		readyLabel.Text =
-			string.format("%d/%d · %d €/pizza · %d s", readyPizzas, Config.MAX_READY_PIZZAS, value, intervalSeconds)
+			string.format("%d/%d · %d €/pizza · %d s", ready, Config.MAX_READY_PIZZAS, value, intervalSeconds)
 	else
 		readyLabel.Text = string.format(
 			"Pizzas prêtes : %d/%d · %d € la pizza\n1 pizza toutes les %d s",
-			readyPizzas,
+			ready,
 			Config.MAX_READY_PIZZAS,
 			value,
 			intervalSeconds
@@ -166,12 +195,15 @@ money:GetPropertyChangedSignal("Value"):Connect(function()
 	refreshOven()
 end)
 
--- À chaque changement d'état du four (décidé par le serveur), on rafraîchit l'affichage.
+-- À chaque changement de niveau ou de pizzas prêtes (décidé par le serveur), on rafraîchit.
 player:GetAttributeChangedSignal("OvenLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 
 -- Quand la taille de l'écran change (rotation, redimensionnement), on réadapte la carte.
-hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
+hud:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	applyLayout()
+	refreshOven()
+end)
 
 -- Premier affichage.
 applyLayout()

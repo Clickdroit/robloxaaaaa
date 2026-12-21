@@ -105,6 +105,7 @@
             "Text": "Pizzas prêtes : 0/3 · 5 € la pizza\n1 pizza toutes les 2 s",
             "TextColor3": [0.859, 0.816, 0.745],
             "TextSize": 12,
+            "TextWrapped": true,
             "Font": "BuilderSans",
             "TextWrapped": true,
             "TextXAlignment": "Left",

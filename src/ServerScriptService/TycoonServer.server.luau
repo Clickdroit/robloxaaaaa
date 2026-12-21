@@ -6,11 +6,11 @@
 	Règle d'or : c'est le serveur qui décide de tout.
 	- Il charge l'argent et le niveau du four de chaque joueur (module PlayerStore).
 	- Il donne une parcelle à chaque joueur (ou le met en attente).
-	- Son four cuit des pizzas ; le joueur les sert pour gagner de l'argent.
+	- Le four cuit des pizzas ; le joueur les sert et gagne l'argent.
 	- Il vérifie l'argent et applique les achats.
 	- Il sauvegarde l'argent et le niveau (départ, arrêt du serveur, toutes les 90 s).
 	Le client ne fait qu'afficher ce que le serveur décide.
-	Le décor (parcelle, four, enseigne, pizzas) est construit par le module PlotBuilder.
+	Le décor (parcelle, four, enseigne, présentoir) est construit par le module PlotBuilder.
 ]]
 
 local Players = game:GetService("Players")
@@ -28,8 +28,9 @@ local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
 
--- Délai minimum entre deux demandes d'amélioration d'un même joueur (anti-spam).
+-- Délais minimum entre deux actions d'un même joueur (anti-spam).
 local UPGRADE_COOLDOWN = 0.2
+local SERVE_COOLDOWN = 0.15
 
 -- Délai minimum entre deux pizzas servies par le même joueur (anti-spam).
 local SERVE_COOLDOWN = 0.15
@@ -56,15 +57,15 @@ end
 
 type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
-	center: Vector3, -- centre de la parcelle
+	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
 	model: Model, -- la parcelle elle-même
 	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
-	prompt: ProximityPrompt, -- l'invitation "Servir" posée sur le four
-	promptConnection: RBXScriptConnection?, -- la connexion sur l'invitation (à déconnecter au départ)
+	prompt: ProximityPrompt, -- l'invitation « Servir » posée sur le four
+	promptConnection: RBXScriptConnection, -- connexion de l'invitation (à couper au départ)
 	pizzas: { Model }, -- les pizzas du présentoir
 	readyPizzas: number, -- nombre de pizzas prêtes (0 à MAX_READY_PIZZAS)
 	progressTenths: number, -- avancement de la cuisson en cours (en dixièmes de seconde)
-	lastServe: number, -- heure de la dernière pizza servie (anti-spam)
+	lastServe: number, -- dernière fois qu'une pizza a été servie (anti-spam)
 }
 
 -- Pour chaque joueur qui a une parcelle : ses données.
@@ -109,8 +110,7 @@ local function findFreeSlot(): number?
 	return nil
 end
 
--- Ajoute de l'argent à un joueur, sans jamais dépasser le plafond.
--- "amount" est toujours un entier positif calculé par le serveur.
+-- Ajoute de l'argent (entier >= 0) sans jamais dépasser le plafond.
 local function addMoney(player: Player, amount: number)
 	local money = moneyByPlayer[player]
 	if not money then
@@ -119,8 +119,8 @@ local function addMoney(player: Player, amount: number)
 	money.Value = math.min(money.Value + amount, Config.MAX_MONEY)
 end
 
--- Met à jour tout ce que le client et le décor doivent voir pour ce joueur :
--- attributs (OvenLevel, ReadyPizzas), enseigne, invitation et pizzas visibles.
+-- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
+-- Ne fait rien si le joueur n'est pas (ou plus) chargé.
 local function refreshPlayer(player: Player)
 	if moneyByPlayer[player] == nil then
 		return
@@ -128,7 +128,7 @@ local function refreshPlayer(player: Player)
 
 	local data = plotsByPlayer[player]
 	if not data then
-		-- En attente d'une parcelle : aucun four prêt.
+		-- En attente de parcelle : aucun four prêt.
 		player:SetAttribute("OvenLevel", 0)
 		player:SetAttribute("ReadyPizzas", 0)
 		return
@@ -139,15 +139,8 @@ local function refreshPlayer(player: Player)
 	player:SetAttribute("ReadyPizzas", data.readyPizzas)
 	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, level)
 	data.prompt.Enabled = data.readyPizzas > 0
-
-	-- Le présentoir montre uniquement les pizzas prêtes.
 	for index, pizza in data.pizzas do
-		local visible = index <= data.readyPizzas
-		for _, descendant in pizza:GetDescendants() do
-			if descendant:IsA("BasePart") then
-				descendant.Transparency = if visible then 0 else 1
-			end
-		end
+		PlotBuilder.setPizzaVisible(pizza, index <= data.readyPizzas)
 	end
 end
 
@@ -166,12 +159,35 @@ local function givePlot(player: Player, slot: number)
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
-	local data: PlotData = {
+	--    (On déclare "data" avant pour que l'invitation puisse le comparer.)
+	local data: PlotData
+	data = {
 		slot = slot,
 		center = center,
 		model = plot,
 		signLabel = visuals.signLabel,
 		prompt = visuals.prompt,
+		promptConnection = visuals.prompt.Triggered:Connect(function(who: Player)
+			-- Seul le propriétaire de cette parcelle peut servir son four.
+			if plotsByPlayer[who] ~= data then
+				return
+			end
+			if data.readyPizzas < 1 then
+				return
+			end
+
+			-- Anti-spam : une seule pizza servie toutes les 0,15 seconde.
+			local now = os.clock()
+			if now - data.lastServe < SERVE_COOLDOWN then
+				return
+			end
+			data.lastServe = now
+
+			-- Vérification et modification dans le même fil, sans attente.
+			data.readyPizzas -= 1
+			addMoney(who, Config.getPizzaValue(levelByPlayer[who] or 1))
+			refreshPlayer(who)
+		end),
 		pizzas = visuals.pizzas,
 		readyPizzas = 0,
 		progressTenths = 0,
@@ -211,7 +227,7 @@ local function givePlot(player: Player, slot: number)
 	end
 	player.CharacterAdded:Connect(moveCharacter)
 
-	-- 5. On met à jour les attributs, l'enseigne, l'invitation et les pizzas.
+	-- 4. On met à jour les attributs et le décor : le four est prêt.
 	refreshPlayer(player)
 end
 
@@ -296,10 +312,8 @@ local function onPlayerRemoving(player: Player)
 	if data then
 		plotsByPlayer[player] = nil
 
-		-- On déconnecte l'invitation du four avant de détruire la parcelle.
-		if data.promptConnection then
-			data.promptConnection:Disconnect()
-		end
+		-- On déconnecte l'invitation avant de détruire la parcelle.
+		data.promptConnection:Disconnect()
 
 		-- On libère l'emplacement et on enlève la parcelle de la partie.
 		usedSlots[data.slot] = nil
@@ -336,7 +350,7 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 	end
 	lastUpgradeRequest[player] = now
 
-	-- 3. Le serveur vérifie le niveau et calcule le prix lui-même.
+	-- 3. Le serveur calcule le prix lui-même (il ne fait pas confiance au client).
 	local level = levelByPlayer[player] or 1
 	if level >= Config.MAX_OVEN_LEVEL then
 		return
@@ -359,17 +373,17 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player)
 end)
 
 ------------------------------------------------------------------------------
--- Cuisson des pizzas : chaque four prépare une pizza à intervalles réguliers
+-- Cuisson : chaque four prépare des pizzas à intervalles réguliers
 ------------------------------------------------------------------------------
 
 task.spawn(function()
 	while true do
 		task.wait(Config.PRODUCTION_TICK)
 
-		-- Chaque four cuit une pizza ; il s'arrête quand le présentoir est plein.
 		-- On compte en dixièmes de seconde entiers : pas d'erreur d'arrondi.
 		for player, data in plotsByPlayer do
 			if data.readyPizzas >= Config.MAX_READY_PIZZAS then
+				-- Four plein : il s'arrête de cuire.
 				data.progressTenths = 0
 			else
 				data.progressTenths += 1
