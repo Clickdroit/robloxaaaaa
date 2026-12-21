@@ -1,0 +1,3 @@
+{
+  "install": "mkdir -p \"$HOME/.local/bin\" && if ! command -v rojo >/dev/null 2>&1 && [ ! -x \"$HOME/.local/bin/rojo\" ]; then gh release download v7.8.1 -R rojo-rbx/rojo -p '*linux-x86_64*' -D /tmp/rojo_dl --clobber && unzip -o /tmp/rojo_dl/*.zip -d \"$HOME/.local/bin\" && chmod +x \"$HOME/.local/bin/rojo\" && rm -rf /tmp/rojo_dl; fi && sed -i '/case \\$- in/,/esac/d' \"$HOME/.bashrc\" 2>/dev/null || true && (grep -qxF 'export PATH=\"$HOME/.local/bin:$PATH\"' \"$HOME/.bashrc\" || echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> \"$HOME/.bashrc\") && export PATH=\"$HOME/.local/bin:$PATH\" && rojo build default.project.json -o PizzeriaTycoon.rbxlx"
+}
