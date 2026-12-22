@@ -3,6 +3,8 @@
 	PlotBuilder.Terrace (module serveur)
 	Construit la terrasse repas à gauche de la parcelle : tables bistrot
 	(plateau, nappe, bougie, bouteille, assiette) et chaises.
+	Seuls le pied et le plateau des tables ainsi que l'assise des chaises bloquent le joueur ;
+	les accessoires et les décors de table sont sans collision, sans requête et sans ombre.
 	Les deux premières tables existent dès le départ ; les suivantes s'ajoutent
 	avec l'amélioration « Terrasse » (PlotBuilder.addDiningTable).
 	Ne décide de rien : aucun gameplay ici.
@@ -26,6 +28,9 @@ local COLOR_FLOWER_RED = Common.COLOR_FLOWER_RED
 local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
 local PLOT_TOP = Common.PLOT_TOP
 
+local COLOR_GLASS = Color3.fromRGB(196, 226, 236)
+local COLOR_WINE = Color3.fromRGB(58, 118, 52)
+
 -- Positions (x, z) des tables par rapport au centre de la parcelle.
 -- Tables 1 et 2 : terrasse bois d'origine. Table 3 : prolongement de la terrasse (côté gauche).
 -- Table 4 : nouvelle terrasse de l'autre côté de l'allée centrale (côté droit, devant le comptoir).
@@ -41,62 +46,28 @@ local function createBistroChair(parent: Instance, name: string, seatPos: Vector
 	local chair = Instance.new("Model")
 	chair.Name = name
 
+	local function part(partName: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createPart(chair, partName, size, seatPos + offset, color, material)
+	end
+	local function solid(partName: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(chair, partName, size, seatPos + offset, color, material)
+	end
+
+	-- Pieds et dossier décoratifs (sans collision) ; seule l'assise bloque le joueur.
 	for _, lx in { -0.5, 0.5 } do
 		for _, lz in { -0.5, 0.5 } do
-			Common.createPart(
-				chair,
-				"Leg",
-				Vector3.new(0.16, 1.2, 0.16),
-				seatPos + Vector3.new(lx, 0.6, lz),
-				COLOR_WOOD_DARK,
-				Enum.Material.Wood
-			)
+			part("Leg", Vector3.new(0.16, 1.2, 0.16), Vector3.new(lx, 0.6, lz), COLOR_WOOD_DARK, Enum.Material.Wood)
 		end
 	end
-	Common.createPart(
-		chair,
-		"SeatFrame",
-		Vector3.new(1.25, 0.18, 1.25),
-		seatPos + Vector3.new(0, 1.26, 0),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createPart(
-		chair,
-		"Cushion",
-		Vector3.new(1.12, 0.14, 1.12),
-		seatPos + Vector3.new(0, 1.4, 0),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric
-	)
+	solid("SeatFrame", Vector3.new(1.25, 0.18, 1.25), Vector3.new(0, 1.26, 0), COLOR_WOOD_MED, Enum.Material.Wood)
+	part("Cushion", Vector3.new(1.12, 0.14, 1.12), Vector3.new(0, 1.4, 0), COLOR_ITALY_RED, Enum.Material.Fabric)
 
 	local backZ = facingSignZ * 0.54
 	for _, bx in { -0.5, 0.5 } do
-		Common.createPart(
-			chair,
-			"BackPost",
-			Vector3.new(0.15, 1.45, 0.15),
-			seatPos + Vector3.new(bx, 2.02, backZ),
-			COLOR_WOOD_DARK,
-			Enum.Material.Wood
-		)
+		part("BackPost", Vector3.new(0.15, 1.45, 0.15), Vector3.new(bx, 2.02, backZ), COLOR_WOOD_DARK, Enum.Material.Wood)
 	end
-	Common.createPart(
-		chair,
-		"BackSlat1",
-		Vector3.new(1.05, 0.22, 0.1),
-		seatPos + Vector3.new(0, 2.15, backZ),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createPart(
-		chair,
-		"BackSlat2",
-		Vector3.new(1.05, 0.24, 0.1),
-		seatPos + Vector3.new(0, 2.58, backZ),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
+	part("BackSlat1", Vector3.new(1.05, 0.22, 0.1), Vector3.new(0, 2.15, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
+	part("BackSlat2", Vector3.new(1.05, 0.24, 0.1), Vector3.new(0, 2.58, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
 
 	chair.Parent = parent
 end
@@ -116,240 +87,99 @@ function Terrace.buildDiningTable(plot: Model, center: Vector3, index: number): 
 	tableModel.Name = "DiningTable" .. index
 	local base = center + Vector3.new(offset.X, PLOT_TOP, offset.Z)
 
-	-- Pied en fonte en croix + fût central.
-	Common.createPart(
-		tableModel,
-		"FootCrossX",
-		Vector3.new(1.9, 0.14, 0.34),
-		base + Vector3.new(0, 0.07, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
-	Common.createPart(
-		tableModel,
-		"FootCrossZ",
-		Vector3.new(0.34, 0.14, 1.9),
-		base + Vector3.new(0, 0.07, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"Pedestal",
-		0.38,
-		2.15,
-		base + Vector3.new(0, 1.14, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
+	-- Raccourcis locaux : offset relatif au pied de la table.
+	local function part(
+		partName: string,
+		size: Vector3,
+		rel: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(tableModel, partName, size, base + rel, color, material, shape)
+	end
+	local function partCF(partName: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
+		return Common.createPartCF(tableModel, partName, size, cf, color, material)
+	end
+	local function cyl(
+		partName: string,
+		diameter: number,
+		height: number,
+		rel: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		isSolid: boolean?
+	): Part
+		return Common.createUprightCylinder(tableModel, partName, diameter, height, base + rel, color, material, isSolid == true)
+	end
 
-	-- Plateau rond bois + nappe blanche + chemin de table rouge italien.
-	Common.createUprightCylinder(
-		tableModel,
-		"WoodTop",
-		3.3,
-		0.22,
-		base + Vector3.new(0, 2.26, 0),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"ClothBase",
-		3.36,
-		0.1,
-		base + Vector3.new(0, 2.4, 0),
-		COLOR_ITALY_WHITE,
-		Enum.Material.Fabric
-	)
-	Common.createPart(
-		tableModel,
-		"ClothRunner",
-		Vector3.new(1.1, 0.12, 3.15),
-		base + Vector3.new(0, 2.42, 0),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
+	-- Pied en fonte en croix (décor au sol) + fût central et plateau (solides).
+	part("FootCrossX", Vector3.new(1.9, 0.14, 0.34), Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
+	part("FootCrossZ", Vector3.new(0.34, 0.14, 1.9), Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
+	cyl("Pedestal", 0.38, 2.15, Vector3.new(0, 1.14, 0), COLOR_IRON, Enum.Material.Metal, true)
+	cyl("WoodTop", 3.3, 0.22, Vector3.new(0, 2.26, 0), COLOR_WOOD_MED, Enum.Material.Wood, true)
 
-	-- Bougie en pot + bouteille verte + assiette.
-	local jar = Common.createUprightCylinder(
-		tableModel,
-		"CandleJar",
-		0.32,
-		0.42,
-		base + Vector3.new(0, 2.68, 0),
-		COLOR_WARM_LAMP,
-		Enum.Material.Neon,
-		false
-	)
-	Common.addPointLight(jar, "CandleLight", Color3.fromRGB(255, 208, 120), 0.35, 6)
-	Common.createUprightCylinder(
-		tableModel,
-		"WineBottle",
-		0.28,
-		0.92,
-		base + Vector3.new(0.68, 2.93, -0.42),
-		Color3.fromRGB(58, 118, 52),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"WineNeck",
-		0.12,
-		0.32,
-		base + Vector3.new(0.68, 3.52, -0.42),
-		Color3.fromRGB(58, 118, 52),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"Plate",
-		0.85,
-		0.08,
-		base + Vector3.new(-0.55, 2.52, 0.65),
-		COLOR_ITALY_WHITE,
-		Enum.Material.SmoothPlastic,
-		false
-	)
+	-- Nappe blanche + chemin de table rouge italien.
+	cyl("ClothBase", 3.36, 0.1, Vector3.new(0, 2.4, 0), COLOR_ITALY_WHITE, Enum.Material.Fabric)
+	part("ClothRunner", Vector3.new(1.1, 0.12, 3.15), Vector3.new(0, 2.42, 0), COLOR_ITALY_RED, Enum.Material.Fabric)
+
+	-- Bougie en pot (lumière réduite) + bouteille verte + assiette.
+	local jar = cyl("CandleJar", 0.32, 0.42, Vector3.new(0, 2.68, 0), COLOR_WARM_LAMP, Enum.Material.Neon)
+	Common.addPointLight(jar, "CandleLight", Color3.fromRGB(255, 208, 120), 0.3, 4.5)
+	cyl("WineBottle", 0.28, 0.92, Vector3.new(0.68, 2.93, -0.42), COLOR_WINE, Enum.Material.Glass)
+	cyl("WineNeck", 0.12, 0.32, Vector3.new(0.68, 3.52, -0.42), COLOR_WINE, Enum.Material.Glass)
+	cyl("Plate", 0.85, 0.08, Vector3.new(-0.55, 2.52, 0.65), COLOR_ITALY_WHITE, Enum.Material.SmoothPlastic)
 
 	-- Accessoires de table (petits décors non collisionnables, sans ombre).
-	local card = Common.createPartCF(
-		tableModel,
+	local card = partCF(
 		"MenuCard",
 		Vector3.new(0.44, 0.34, 0.08),
 		CFrame.new(base + Vector3.new(-0.98, 2.62, -0.38)) * CFrame.Angles(math.rad(-26), math.rad(28), 0),
 		COLOR_CREAM,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
+		Enum.Material.SmoothPlastic
 	)
 	Common.addSurfaceText(card, Enum.NormalId.Back, "MENU", COLOR_CREAM, Color3.fromRGB(60, 44, 34), Enum.Font.GothamBold, 1)
-	-- Salière et poivrière.
-	Common.createUprightCylinder(
-		tableModel,
-		"SaltShaker",
-		0.15,
-		0.3,
-		base + Vector3.new(0.78, 2.62, 0.55),
-		COLOR_CREAM,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"PepperShaker",
-		0.15,
-		0.3,
-		base + Vector3.new(0.98, 2.62, 0.34),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		false
-	)
-	-- Deux verres à eau.
-	Common.createUprightCylinder(
-		tableModel,
-		"GlassNorth",
-		0.2,
-		0.32,
-		base + Vector3.new(0.35, 2.63, 0.88),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"GlassSouth",
-		0.2,
-		0.32,
-		base + Vector3.new(-0.78, 2.63, -0.62),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
+	-- Salière, poivrière et deux verres à eau.
+	cyl("SaltShaker", 0.15, 0.3, Vector3.new(0.78, 2.62, 0.55), COLOR_CREAM, Enum.Material.SmoothPlastic)
+	cyl("PepperShaker", 0.15, 0.3, Vector3.new(0.98, 2.62, 0.34), COLOR_IRON, Enum.Material.Metal)
+	cyl("GlassNorth", 0.2, 0.32, Vector3.new(0.35, 2.63, 0.88), COLOR_GLASS, Enum.Material.Glass)
+	cyl("GlassSouth", 0.2, 0.32, Vector3.new(-0.78, 2.63, -0.62), COLOR_GLASS, Enum.Material.Glass)
 	-- Porte-serviettes, corbeille de pain et vase de fleurs.
-	Common.createPart(
-		tableModel,
-		"NapkinHolder",
-		Vector3.new(0.28, 0.18, 0.16),
-		base + Vector3.new(-0.18, 2.56, -0.92),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
-	)
-	Common.createPart(
-		tableModel,
-		"Napkins",
-		Vector3.new(0.24, 0.22, 0.08),
-		base + Vector3.new(-0.18, 2.63, -0.92),
-		COLOR_CREAM,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"BreadBasket",
-		0.44,
-		0.18,
-		base + Vector3.new(0.92, 2.55, 0.88),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		false
-	)
-	Common.createPart(
-		tableModel,
+	part("NapkinHolder", Vector3.new(0.28, 0.18, 0.16), Vector3.new(-0.18, 2.56, -0.92), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part("Napkins", Vector3.new(0.24, 0.22, 0.08), Vector3.new(-0.18, 2.63, -0.92), COLOR_CREAM, Enum.Material.Fabric)
+	cyl("BreadBasket", 0.44, 0.18, Vector3.new(0.92, 2.55, 0.88), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
 		"BreadLoaf",
 		Vector3.new(0.28, 0.2, 0.24),
-		base + Vector3.new(0.92, 2.72, 0.88),
+		Vector3.new(0.92, 2.72, 0.88),
 		Color3.fromRGB(214, 150, 80),
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createUprightCylinder(
-		tableModel,
-		"FlowerVase",
-		0.16,
-		0.32,
-		base + Vector3.new(-0.22, 2.63, 0.95),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createPart(
-		tableModel,
+	cyl("FlowerVase", 0.16, 0.32, Vector3.new(-0.22, 2.63, 0.95), COLOR_GLASS, Enum.Material.Glass)
+	part(
 		"VaseFlowerA",
 		Vector3.new(0.2, 0.2, 0.2),
-		base + Vector3.new(-0.22, 2.88, 0.95),
+		Vector3.new(-0.22, 2.88, 0.95),
 		COLOR_FLOWER_RED,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createPart(
-		tableModel,
+	part(
 		"VaseFlowerB",
 		Vector3.new(0.16, 0.16, 0.16),
-		base + Vector3.new(-0.1, 2.96, 0.88),
+		Vector3.new(-0.1, 2.96, 0.88),
 		COLOR_LEMON,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createPart(
-		tableModel,
+	part(
 		"VaseLeaf",
 		Vector3.new(0.22, 0.18, 0.22),
-		base + Vector3.new(-0.32, 2.84, 1.02),
+		Vector3.new(-0.32, 2.84, 1.02),
 		COLOR_FOLIAGE_B,
 		Enum.Material.Grass,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
 
 	-- Deux chaises bistrot face à face.
@@ -368,17 +198,15 @@ local function buildTerraceSignAndPots(plot: Model, center: Vector3)
 	local signModel = Instance.new("Model")
 	signModel.Name = "TerraceSign"
 	local postPos = center + Vector3.new(-5.05, PLOT_TOP, 9.5)
-	Common.createUprightCylinder(signModel, "Post", 0.18, 2.0, postPos + Vector3.new(0, 1.0, 0), COLOR_WOOD_DARK, Enum.Material.Wood, false)
-	Common.createUprightCylinder(signModel, "PostFoot", 0.5, 0.14, postPos + Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal, false)
+	Common.createUprightCylinder(signModel, "Post", 0.18, 2.0, postPos + Vector3.new(0, 1.0, 0), COLOR_WOOD_DARK, Enum.Material.Wood)
+	Common.createUprightCylinder(signModel, "PostFoot", 0.5, 0.14, postPos + Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
 	local board = Common.createPart(
 		signModel,
 		"Board",
 		Vector3.new(2.1, 0.58, 0.12),
 		postPos + Vector3.new(0, 2.05, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
+		Enum.Material.WoodPlanks
 	)
 	Common.addSurfaceText(board, Enum.NormalId.Front, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)
 	Common.addSurfaceText(board, Enum.NormalId.Back, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)

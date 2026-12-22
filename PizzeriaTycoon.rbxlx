@@ -7531,6 +7531,12 @@ return PlotBuilder
 	Palette visuelle, mesures et petites fonctions de construction partagées
 	par les modules du décor (four, décor, terrasse, assemblage).
 	Ne décide de rien : aucun gameplay ici.
+
+	Règle de performance : une pièce créée par createPart / createPartCF /
+	createUprightCylinder est décorative par défaut (ancrée, sans collision, sans
+	contact, ignorée des requêtes physiques et sans ombre). Seules les pièces
+	nécessaires au gameplay (sol, murs, four, comptoir, mobilier) passent par
+	createSolid / createSolidCF ou demandent canCollide = true.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -7643,8 +7649,10 @@ local PIZZA_THICKNESS = 0.4
 ------------------------------------------------------------------------------
 
 -- Crée un bloc ancré via un CFrame complet.
--- Un petit décor non collisionnable est aussi sans contact, sans requête de clic, sans masse
--- et sans ombre par défaut : cela garde de bonnes performances.
+-- Par défaut, la pièce est purement décorative : CanCollide = false, CanTouch = false,
+-- CanQuery = false et CastShadow = false (pas de coût de collision, de requête ni d'ombre).
+-- Mettre canCollide = true pour une pièce qui bloque le joueur ; castShadow permet de
+-- garder une ombre sur un décor visible (arche, poteau) sans activer la collision.
 local function createPartCF(
 	parent: Instance,
 	name: string,
@@ -7657,10 +7665,14 @@ local function createPartCF(
 	castShadow: boolean?
 ): Part
 	local part = Instance.new("Part")
-	local collide = if canCollide == nil then true else canCollide
+	local collide = canCollide == true
 	part.Name = name
 	part.Anchored = true
 	part.CanCollide = collide
+	part.CanTouch = false
+	part.CanQuery = collide
+	part.CastShadow = if castShadow == nil then collide else castShadow
+	part.Massless = not collide
 	part.Size = size
 	part.CFrame = cf
 	part.Color = color
@@ -7668,17 +7680,11 @@ local function createPartCF(
 	part.Shape = shape or Enum.PartType.Block
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.CastShadow = if castShadow == nil then collide else castShadow
-	if not collide then
-		part.CanTouch = false
-		part.CanQuery = false
-		part.Massless = true
-	end
 	part.Parent = parent
 	return part
 end
 
--- Crée une pièce simple positionnée par son centre.
+-- Crée une pièce simple positionnée par son centre (décorative par défaut).
 local function createPart(
 	parent: Instance,
 	name: string,
@@ -7687,12 +7693,43 @@ local function createPart(
 	color: Color3,
 	material: Enum.Material,
 	shape: Enum.PartType?,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
-	return createPartCF(parent, name, size, CFrame.new(position), color, material, shape, canCollide)
+	return createPartCF(parent, name, size, CFrame.new(position), color, material, shape, canCollide, castShadow)
+end
+
+-- Crée un bloc solide qui bloque le joueur (CanCollide et CanQuery actifs, sans contact).
+-- À réserver aux éléments nécessaires au gameplay : sol, murs, four, comptoir, mobilier.
+local function createSolidCF(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	castShadow: boolean?
+): Part
+	return createPartCF(parent, name, size, cf, color, material, shape, true, castShadow)
+end
+
+-- Crée un bloc solide positionné par son centre.
+local function createSolid(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	position: Vector3,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	castShadow: boolean?
+): Part
+	return createSolidCF(parent, name, size, CFrame.new(position), color, material, shape, castShadow)
 end
 
 -- Crée un cylindre vertical (hauteur sur l'axe Y, diamètre sur X et Z).
+-- Décoratif par défaut ; passer canCollide = true pour un pied de table par exemple.
 local function createUprightCylinder(
 	parent: Instance,
 	name: string,
@@ -7701,7 +7738,8 @@ local function createUprightCylinder(
 	position: Vector3,
 	color: Color3,
 	material: Enum.Material,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
 	return createPartCF(
 		parent,
@@ -7711,8 +7749,39 @@ local function createUprightCylinder(
 		color,
 		material,
 		Enum.PartType.Cylinder,
-		canCollide
+		canCollide,
+		castShadow
 	)
+end
+
+-- Crée un MeshPart décoratif (préparation World.model.json et futurs décors) :
+-- sans collision, sans contact, sans requête, sans ombre, fidélité de collision « Box ».
+local function createDecorMeshPart(
+	parent: Instance,
+	name: string,
+	meshId: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	castShadow: boolean?
+): MeshPart
+	local mesh = Instance.new("MeshPart")
+	mesh.Name = name
+	mesh.MeshId = meshId
+	mesh.Anchored = true
+	mesh.CanCollide = false
+	mesh.CanTouch = false
+	mesh.CanQuery = false
+	mesh.Massless = true
+	mesh.CastShadow = castShadow == true
+	mesh.CollisionFidelity = Enum.CollisionFidelity.Box
+	mesh.Size = size
+	mesh.CFrame = cf
+	mesh.Color = color
+	mesh.Material = material or Enum.Material.SmoothPlastic
+	mesh.Parent = parent
+	return mesh
 end
 
 -- Crée une source lumineuse chaude discrète (sans ombres dynamiques pour la performance).
@@ -7783,9 +7852,7 @@ local function createStringLights(
 			Vector3.new(0.05, 0.05, length),
 			CFrame.lookAt(mid, p2),
 			COLOR_IRON,
-			Enum.Material.SmoothPlastic,
-			nil,
-			false
+			Enum.Material.SmoothPlastic
 		)
 	end
 	for i = 1, count do
@@ -7797,12 +7864,10 @@ local function createStringLights(
 			pointAt(t) - Vector3.new(0, 0.16, 0),
 			bulbColor,
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
-		bulb.CastShadow = false
 		if withLight == true and i == math.ceil(count / 2) then
-			addPointLight(bulb, "StringLight", bulbColor, 0.8, 12)
+			addPointLight(bulb, "StringLight", bulbColor, 0.7, 8)
 		end
 	end
 	model.Parent = parent
@@ -7827,8 +7892,7 @@ local function createPottedPlant(
 		0.85 * s,
 		basePos + Vector3.new(0, 0.425 * s, 0),
 		COLOR_TERRACOTTA,
-		Enum.Material.Brick,
-		false
+		Enum.Material.Brick
 	)
 	createUprightCylinder(
 		model,
@@ -7837,8 +7901,7 @@ local function createPottedPlant(
 		0.16 * s,
 		basePos + Vector3.new(0, 0.87 * s, 0),
 		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick,
-		false
+		Enum.Material.Brick
 	)
 	createUprightCylinder(
 		model,
@@ -7847,8 +7910,7 @@ local function createPottedPlant(
 		0.08 * s,
 		basePos + Vector3.new(0, 0.93 * s, 0),
 		COLOR_SOIL,
-		Enum.Material.Ground,
-		false
+		Enum.Material.Ground
 	)
 	createUprightCylinder(
 		model,
@@ -7857,10 +7919,9 @@ local function createPottedPlant(
 		1.1 * s,
 		basePos + Vector3.new(0, 1.45 * s, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		false
+		Enum.Material.Wood
 	)
-	local foliage = {
+	local foliage: { { offset: Vector3, size: number } } = {
 		{ offset = Vector3.new(0, 2.05, 0), size = 1.25 },
 		{ offset = Vector3.new(0.38, 1.75, 0.18), size = 0.9 },
 		{ offset = Vector3.new(-0.34, 1.78, -0.2), size = 0.86 },
@@ -7874,8 +7935,7 @@ local function createPottedPlant(
 			basePos + leaf.offset * s,
 			if i % 2 == 0 then COLOR_FOLIAGE_A else COLOR_OLIVE,
 			Enum.Material.Grass,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 	if withFruit == true then
@@ -7892,8 +7952,7 @@ local function createPottedPlant(
 				basePos + fruitPos * s,
 				COLOR_LEMON,
 				Enum.Material.SmoothPlastic,
-				Enum.PartType.Ball,
-				false
+				Enum.PartType.Ball
 			)
 		end
 	end
@@ -7950,16 +8009,14 @@ local function createWallLantern(
 )
 	local model = Instance.new("Model")
 	model.Name = name
-	createPart(model, "BracketPlate", Vector3.new(0.35, 0.7, 0.35), pos, COLOR_IRON, Enum.Material.Metal, nil, false)
+	createPart(model, "BracketPlate", Vector3.new(0.35, 0.7, 0.35), pos, COLOR_IRON, Enum.Material.Metal)
 	createPart(
 		model,
 		"BracketArm",
 		Vector3.new(math.abs(outDir.X) * 0.55 + 0.14, 0.14, math.abs(outDir.Z) * 0.55 + 0.14),
 		pos + outDir * 0.32 + Vector3.new(0, 0.18, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	local glassPos = pos + outDir * 0.52 + Vector3.new(0, -0.22, 0)
 	local glass = createPart(
@@ -7968,9 +8025,7 @@ local function createWallLantern(
 		Vector3.new(0.55, 0.7, 0.55),
 		glassPos,
 		COLOR_WARM_LAMP,
-		Enum.Material.Neon,
-		nil,
-		false
+		Enum.Material.Neon
 	)
 	createPart(
 		model,
@@ -7978,9 +8033,7 @@ local function createWallLantern(
 		Vector3.new(0.75, 0.16, 0.75),
 		glassPos + Vector3.new(0, 0.42, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	createPart(
 		model,
@@ -7988,9 +8041,7 @@ local function createWallLantern(
 		Vector3.new(0.5, 0.12, 0.5),
 		glassPos + Vector3.new(0, -0.4, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	addPointLight(glass, "LampLight", Color3.fromRGB(255, 212, 132), brightness, range)
 	model.Parent = parent
@@ -8058,7 +8109,10 @@ Common.PIZZA_RADIUS = PIZZA_RADIUS
 Common.PIZZA_THICKNESS = PIZZA_THICKNESS
 Common.createPartCF = createPartCF
 Common.createPart = createPart
+Common.createSolidCF = createSolidCF
+Common.createSolid = createSolid
 Common.createUprightCylinder = createUprightCylinder
+Common.createDecorMeshPart = createDecorMeshPart
 Common.addPointLight = addPointLight
 Common.addSpotLight = addSpotLight
 Common.addSurfaceText = addSurfaceText
@@ -8090,7 +8144,7 @@ local CustomerSpots = {}
 
 local PLOT_TOP = Common.PLOT_TOP
 
--- Crée un repère invisible, ancré, sans collision et ignoré des raycasts.
+-- Crée un repère invisible, ancré, sans collision, sans contact, ignoré des raycasts et sans ombre.
 local function createMarker(parent: Instance, name: string, position: Vector3): Part
 	local marker = Instance.new("Part")
 	marker.Name = name
@@ -8098,6 +8152,8 @@ local function createMarker(parent: Instance, name: string, position: Vector3): 
 	marker.CanCollide = false
 	marker.CanTouch = false
 	marker.CanQuery = false
+	marker.CastShadow = false
+	marker.Massless = true
 	marker.Transparency = 1
 	marker.Size = Vector3.new(0.6, 0.6, 0.6)
 	marker.CFrame = CFrame.new(position)
@@ -8223,6 +8279,7 @@ return Decor
 --[[
 	PlotBuilder.Decor.Counter (module serveur)
 	Construit le comptoir de préparation en marbre et ses accessoires (planche à pâte, sauces, boîtes à pizza, caisse).
+	Seuls le socle et le plateau du comptoir bloquent le joueur ; les accessoires sont décoratifs.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -8257,348 +8314,179 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	local cz = -6.0
 	local topY = PLOT_TOP + 3.1
 
-	Common.createPart(
-		counter,
-		"ToeKick",
-		Vector3.new(2.2, 0.26, 8.8),
-		center + Vector3.new(cx + 0.1, PLOT_TOP + 0.13, cz),
-		COLOR_PLINTH,
-		Enum.Material.Slate
-	)
-	Common.createPart(
-		counter,
-		"Base",
-		Vector3.new(2.4, 2.55, 9.0),
-		center + Vector3.new(cx, PLOT_TOP + 1.535, cz),
-		COLOR_WALL_BRICK,
-		Enum.Material.Brick
-	)
-	Common.createPart(
-		counter,
-		"Top",
-		Vector3.new(2.8, 0.3, 9.4),
-		center + Vector3.new(cx - 0.1, PLOT_TOP + 2.95, cz),
-		COLOR_STONE_TRIM,
-		Enum.Material.Marble
-	)
+	-- Raccourcis locaux : positions centrées sur le comptoir (pos) ou sur son plateau (topPos).
+	local function pos(dx: number, y: number, dz: number): Vector3
+		return Vector3.new(cx + dx, y, dz)
+	end
+	local function topPos(dx: number, dy: number, dz: number): Vector3
+		return Vector3.new(cx + dx, topY + dy, dz)
+	end
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(counter, name, size, center + offset, color, material, shape)
+	end
+	local function partCF(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPartCF(counter, name, size, cf, color, material, shape)
+	end
+	local function solid(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(counter, name, size, center + offset, color, material)
+	end
+	local function cyl(
+		name: string,
+		diameter: number,
+		height: number,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material
+	): Part
+		return Common.createUprightCylinder(counter, name, diameter, height, center + offset, color, material)
+	end
+
+	-- Structure du comptoir : ce sont les seules pièces qui bloquent le joueur.
+	solid("ToeKick", Vector3.new(2.2, 0.26, 8.8), pos(0.1, PLOT_TOP + 0.13, cz), COLOR_PLINTH, Enum.Material.Slate)
+	solid("Base", Vector3.new(2.4, 2.55, 9.0), pos(0, PLOT_TOP + 1.535, cz), COLOR_WALL_BRICK, Enum.Material.Brick)
+	solid("Top", Vector3.new(2.8, 0.3, 9.4), pos(-0.1, PLOT_TOP + 2.95, cz), COLOR_STONE_TRIM, Enum.Material.Marble)
 
 	-- Planche à pâte, boule de pâte et rouleau à pâtisserie.
-	Common.createPart(
-		counter,
-		"DoughBoard",
-		Vector3.new(1.5, 0.12, 1.9),
-		center + Vector3.new(cx - 0.15, topY + 0.06, -6.2),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
-	)
-	Common.createPart(
-		counter,
+	part("DoughBoard", Vector3.new(1.5, 0.12, 1.9), topPos(-0.15, 0.06, -6.2), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
 		"DoughBall",
 		Vector3.new(0.56, 0.56, 0.56),
-		center + Vector3.new(cx - 0.2, topY + 0.24, -6.2),
+		topPos(-0.2, 0.24, -6.2),
 		Color3.fromRGB(248, 232, 194),
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createPartCF(
-		counter,
+	partCF(
 		"RollingPin",
 		Vector3.new(1.15, 0.2, 0.2),
-		CFrame.new(center + Vector3.new(cx + 0.25, topY + 0.22, -5.65)) * CFrame.Angles(0, math.rad(28), 0),
+		CFrame.new(center + topPos(0.25, 0.22, -5.65)) * CFrame.Angles(0, math.rad(28), 0),
 		COLOR_WOOD_MED,
 		Enum.Material.Wood,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 
 	-- Sauce tomate, bol de farine et pot de basilic.
-	Common.createUprightCylinder(
-		counter,
-		"SauceJar",
-		0.56,
-		0.72,
-		center + Vector3.new(cx + 0.3, topY + 0.36, -7.6),
-		COLOR_ITALY_RED,
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		counter,
-		"FlourBowl",
-		0.78,
-		0.38,
-		center + Vector3.new(cx - 0.4, topY + 0.19, -7.8),
-		COLOR_ITALY_WHITE,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	Common.createUprightCylinder(
-		counter,
-		"BasilPot",
-		0.52,
-		0.46,
-		center + Vector3.new(cx + 0.35, topY + 0.23, -4.3),
-		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick,
-		false
-	)
-	Common.createPart(
-		counter,
+	cyl("SauceJar", 0.56, 0.72, topPos(0.3, 0.36, -7.6), COLOR_ITALY_RED, Enum.Material.Glass)
+	cyl("FlourBowl", 0.78, 0.38, topPos(-0.4, 0.19, -7.8), COLOR_ITALY_WHITE, Enum.Material.SmoothPlastic)
+	cyl("BasilPot", 0.52, 0.46, topPos(0.35, 0.23, -4.3), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+	part(
 		"BasilLeaves",
 		Vector3.new(0.62, 0.62, 0.62),
-		center + Vector3.new(cx + 0.35, topY + 0.58, -4.3),
+		topPos(0.35, 0.58, -4.3),
 		COLOR_FOLIAGE_B,
 		Enum.Material.Grass,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
 
 	-- Pile de 3 boîtes à pizza (matériau SmoothPlastic compatible partout).
 	for i = 0, 2 do
 		local by = topY + 0.125 + i * 0.25
 		local yaw = math.rad((i - 1) * 5)
-		Common.createPartCF(
-			counter,
+		partCF(
 			"PizzaBox" .. (i + 1),
 			Vector3.new(1.65, 0.24, 1.65),
-			CFrame.new(center + Vector3.new(cx - 0.05, by, -9.4)) * CFrame.Angles(0, yaw, 0),
+			CFrame.new(center + pos(-0.05, by, -9.4)) * CFrame.Angles(0, yaw, 0),
 			Color3.fromRGB(234, 214, 184),
-			Enum.Material.SmoothPlastic,
-			nil,
-			false
+			Enum.Material.SmoothPlastic
 		)
-		Common.createPartCF(
-			counter,
+		partCF(
 			"BoxStripe" .. (i + 1),
 			Vector3.new(1.1, 0.02, 0.32),
-			CFrame.new(center + Vector3.new(cx - 0.05, by + 0.125, -9.4)) * CFrame.Angles(0, yaw, 0),
+			CFrame.new(center + pos(-0.05, by + 0.125, -9.4)) * CFrame.Angles(0, yaw, 0),
 			COLOR_ITALY_RED,
-			Enum.Material.SmoothPlastic,
-			nil,
-			false
+			Enum.Material.SmoothPlastic
 		)
 	end
 
 	-- Caisse enregistreuse tournée vers les clients.
-	Common.createPart(
-		counter,
-		"RegisterBase",
-		Vector3.new(1.2, 0.58, 1.3),
-		center + Vector3.new(cx - 0.15, topY + 0.29, -2.8),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createPart(
-		counter,
-		"RegisterScreen",
-		Vector3.new(0.14, 0.65, 0.96),
-		center + Vector3.new(cx - 0.68, topY + 0.85, -2.8),
-		Color3.fromRGB(110, 212, 238),
-		Enum.Material.Neon,
-		nil,
-		false
-	)
-	Common.createPart(
-		counter,
-		"RegisterStand",
-		Vector3.new(0.22, 0.35, 0.3),
-		center + Vector3.new(cx - 0.52, topY + 0.62, -2.8),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
+	part("RegisterBase", Vector3.new(1.2, 0.58, 1.3), topPos(-0.15, 0.29, -2.8), COLOR_IRON, Enum.Material.Metal)
+	part("RegisterScreen", Vector3.new(0.14, 0.65, 0.96), topPos(-0.68, 0.85, -2.8), Color3.fromRGB(110, 212, 238), Enum.Material.Neon)
+	part("RegisterStand", Vector3.new(0.22, 0.35, 0.3), topPos(-0.52, 0.62, -2.8), COLOR_IRON, Enum.Material.Metal)
 
 	-- Panneaux de bois sculptés sur la façade sud du comptoir et main courante en bronze.
 	for i = 0, 2 do
-		local px = cx - 0.75 + i * 0.75
-		Common.createPart(
-			counter,
+		part(
 			"CounterRelief" .. (i + 1),
 			Vector3.new(0.62, 1.5, 0.1),
-			center + Vector3.new(px, PLOT_TOP + 1.55, -1.46),
+			pos(-0.75 + i * 0.75, PLOT_TOP + 1.55, -1.46),
 			COLOR_WOOD_MED,
-			Enum.Material.WoodPlanks,
-			nil,
-			false
+			Enum.Material.WoodPlanks
 		)
 	end
-	Common.createPartCF(
-		counter,
+	partCF(
 		"FootRail",
 		Vector3.new(2.4, 0.13, 0.13),
-		CFrame.new(center + Vector3.new(cx, PLOT_TOP + 0.34, -1.08)),
+		CFrame.new(center + pos(0, PLOT_TOP + 0.34, -1.08)),
 		COLOR_BRONZE,
 		Enum.Material.Metal,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 	for _, bx in { -0.85, 0.85 } do
-		Common.createPart(
-			counter,
-			"FootRailBracket",
-			Vector3.new(0.12, 0.34, 0.3),
-			center + Vector3.new(cx + bx, PLOT_TOP + 0.2, -1.26),
-			COLOR_IRON,
-			Enum.Material.Metal,
-			nil,
-			false
-		)
+		part("FootRailBracket", Vector3.new(0.12, 0.34, 0.3), pos(bx, PLOT_TOP + 0.2, -1.26), COLOR_IRON, Enum.Material.Metal)
 	end
 
-	-- Accessoires de service sur le comptoir (petits décors non collisionnables).
+	-- Accessoires de service sur le comptoir (petits décors non collisionnables, sans ombre).
 	-- Pot à pourboires avec pièces.
-	Common.createUprightCylinder(
-		counter,
-		"TipJar",
-		0.42,
-		0.52,
-		center + Vector3.new(cx - 0.55, topY + 0.26, -3.65),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createPart(
-		counter,
+	cyl("TipJar", 0.42, 0.52, topPos(-0.55, 0.26, -3.65), Color3.fromRGB(196, 226, 236), Enum.Material.Glass)
+	part(
 		"TipCoins",
 		Vector3.new(0.28, 0.14, 0.28),
-		center + Vector3.new(cx - 0.55, topY + 0.08, -3.65),
+		topPos(-0.55, 0.08, -3.65),
 		COLOR_LEMON,
 		Enum.Material.Metal,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
 	-- Distributeur de serviettes.
-	Common.createPart(
-		counter,
-		"NapkinBox",
-		Vector3.new(0.46, 0.5, 0.46),
-		center + Vector3.new(cx + 0.72, topY + 0.25, -3.85),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createPart(
-		counter,
-		"Napkins",
-		Vector3.new(0.34, 0.28, 0.34),
-		center + Vector3.new(cx + 0.72, topY + 0.56, -3.85),
-		COLOR_CREAM,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
+	part("NapkinBox", Vector3.new(0.46, 0.5, 0.46), topPos(0.72, 0.25, -3.85), COLOR_IRON, Enum.Material.Metal)
+	part("Napkins", Vector3.new(0.34, 0.28, 0.34), topPos(0.72, 0.56, -3.85), COLOR_CREAM, Enum.Material.Fabric)
 	-- Pot à couverts et pile d'assiettes.
-	Common.createUprightCylinder(
-		counter,
-		"CutleryCrock",
-		0.4,
-		0.55,
-		center + Vector3.new(cx + 0.72, topY + 0.275, -8.9),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood,
-		false
-	)
+	cyl("CutleryCrock", 0.4, 0.55, topPos(0.72, 0.275, -8.9), COLOR_WOOD_MED, Enum.Material.Wood)
 	for ci = 0, 3 do
 		local a = ci * (math.pi / 2) + 0.4
-		Common.createPart(
-			counter,
+		part(
 			"Cutlery" .. (ci + 1),
 			Vector3.new(0.07, 0.72, 0.07),
-			center + Vector3.new(cx + 0.72 + math.cos(a) * 0.09, topY + 0.62, -8.9 + math.sin(a) * 0.09),
+			pos(0.72 + math.cos(a) * 0.09, topY + 0.62, -8.9 + math.sin(a) * 0.09),
 			COLOR_STONE_TRIM,
-			Enum.Material.Metal,
-			nil,
-			false
+			Enum.Material.Metal
 		)
 	end
-	Common.createUprightCylinder(
-		counter,
-		"PlateStackBase",
-		0.78,
-		0.36,
-		center + Vector3.new(cx - 0.82, topY + 0.18, -8.75),
-		COLOR_ITALY_WHITE,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	Common.createUprightCylinder(
-		counter,
-		"PlateStackTop",
-		0.84,
-		0.06,
-		center + Vector3.new(cx - 0.82, topY + 0.39, -8.75),
-		COLOR_STONE_TRIM,
-		Enum.Material.SmoothPlastic,
-		false
-	)
+	cyl("PlateStackBase", 0.78, 0.36, topPos(-0.82, 0.18, -8.75), COLOR_ITALY_WHITE, Enum.Material.SmoothPlastic)
+	cyl("PlateStackTop", 0.84, 0.06, topPos(-0.82, 0.39, -8.75), COLOR_STONE_TRIM, Enum.Material.SmoothPlastic)
 	-- Meule de parmesan et deux bouteilles d'huile.
-	Common.createUprightCylinder(
-		counter,
-		"ParmesanWheel",
-		0.8,
-		0.44,
-		center + Vector3.new(cx - 0.68, topY + 0.22, -1.72),
-		Color3.fromRGB(246, 226, 158),
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	Common.createUprightCylinder(
-		counter,
-		"OilBottle1",
-		0.22,
-		0.72,
-		center + Vector3.new(cx + 0.78, topY + 0.36, -4.55),
-		Color3.fromRGB(104, 142, 58),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		counter,
-		"OilBottle2",
-		0.2,
-		0.56,
-		center + Vector3.new(cx + 0.75, topY + 0.28, -5.02),
-		Color3.fromRGB(176, 118, 44),
-		Enum.Material.Glass,
-		false
-	)
+	cyl("ParmesanWheel", 0.8, 0.44, topPos(-0.68, 0.22, -1.72), Color3.fromRGB(246, 226, 158), Enum.Material.SmoothPlastic)
+	cyl("OilBottle1", 0.22, 0.72, topPos(0.78, 0.36, -4.55), Color3.fromRGB(104, 142, 58), Enum.Material.Glass)
+	cyl("OilBottle2", 0.2, 0.56, topPos(0.75, 0.28, -5.02), Color3.fromRGB(176, 118, 44), Enum.Material.Glass)
 	-- Corbeille de pain et chevalet de menu.
-	Common.createUprightCylinder(
-		counter,
-		"BreadBasket",
-		0.56,
-		0.26,
-		center + Vector3.new(cx - 0.78, topY + 0.13, -4.72),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		false
-	)
-	Common.createPart(
-		counter,
+	cyl("BreadBasket", 0.56, 0.26, topPos(-0.78, 0.13, -4.72), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
 		"BreadLoaf",
 		Vector3.new(0.42, 0.26, 0.34),
-		center + Vector3.new(cx - 0.78, topY + 0.33, -4.72),
+		topPos(-0.78, 0.33, -4.72),
 		Color3.fromRGB(214, 150, 80),
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	local menuCard = Common.createPartCF(
-		counter,
+	local menuCard = partCF(
 		"MenuStand",
 		Vector3.new(0.1, 0.62, 0.46),
-		CFrame.new(center + Vector3.new(cx - 0.95, topY + 0.36, -2.9)) * CFrame.Angles(0, 0, math.rad(-14)),
+		CFrame.new(center + topPos(-0.95, 0.36, -2.9)) * CFrame.Angles(0, 0, math.rad(-14)),
 		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		nil,
-		false
+		Enum.Material.Wood
 	)
 	Common.addSurfaceText(
 		menuCard,
@@ -8613,16 +8501,7 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	-- Enseigne néon « CAISSE » suspendue au-dessus de la caisse (sous la pergola droite).
 	local signY = PLOT_TOP + 5.95
 	local signZ = -3.4
-	local cashBoard = Common.createPart(
-		counter,
-		"CashNeonBoard",
-		Vector3.new(2.5, 0.86, 0.14),
-		center + Vector3.new(cx - 0.2, signY, signZ),
-		COLOR_SIGN,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
-	)
+	local cashBoard = part("CashNeonBoard", Vector3.new(2.5, 0.86, 0.14), pos(-0.2, signY, signZ), COLOR_SIGN, Enum.Material.SmoothPlastic)
 	Common.addSurfaceText(
 		cashBoard,
 		Enum.NormalId.Front,
@@ -8641,18 +8520,9 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 		Enum.Font.GothamBold,
 		0.05
 	)
-	Common.addPointLight(cashBoard, "CashNeonLight", Color3.fromRGB(150, 255, 190), 0.65, 9)
+	Common.addPointLight(cashBoard, "CashNeonLight", Color3.fromRGB(150, 255, 190), 0.6, 7)
 	for _, rx in { -0.95, 0.95 } do
-		Common.createPart(
-			counter,
-			"CashSignRod",
-			Vector3.new(0.06, 0.6, 0.06),
-			center + Vector3.new(cx - 0.2 + rx, signY + 0.72, signZ),
-			COLOR_IRON,
-			Enum.Material.Metal,
-			nil,
-			false
-		)
+		part("CashSignRod", Vector3.new(0.06, 0.6, 0.06), pos(-0.2 + rx, signY + 0.72, signZ), COLOR_IRON, Enum.Material.Metal)
 	end
 
 	counter.Parent = plot
@@ -8669,6 +8539,8 @@ return Counter
 --[[
 	PlotBuilder.Decor.Entrance (module serveur)
 	Construit l'arche d'entrée italienne : piliers, lanternes, jardinières, citronniers, enseigne, auvent rayé et chevalet.
+	Seuls les piliers et les jardinières bloquent le joueur ; enseignes, auvent, fleurs et
+	accessoires sont décoratifs (sans collision, sans requête, sans ombre).
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -8700,73 +8572,61 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 	local gate = Instance.new("Model")
 	gate.Name = "EntranceGate"
 
+	-- Raccourcis locaux : position relative au centre de la parcelle.
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(gate, name, size, center + offset, color, material, shape)
+	end
+	local function solid(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(gate, name, size, center + offset, color, material)
+	end
+	local function cfPart(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
+		return Common.createPartCF(gate, name, size, cf, color, material)
+	end
+	local function cyl(
+		name: string,
+		diameter: number,
+		height: number,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material
+	): Part
+		return Common.createUprightCylinder(gate, name, diameter, height, center + offset, color, material)
+	end
+
 	local pierZ = 15.3
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "W" else "E"
 		local px = side * 5.0
 		-- Pilier d'entrée en briques avec socle et chapiteau pierre.
-		Common.createPart(
-			gate,
-			"GatePlinth" .. tag,
-			Vector3.new(1.65, 0.55, 1.65),
-			center + Vector3.new(px, PLOT_TOP + 0.275, pierZ),
-			COLOR_PLINTH,
-			Enum.Material.Slate
-		)
-		Common.createPart(
-			gate,
-			"GatePier" .. tag,
-			Vector3.new(1.3, 6.7, 1.3),
-			center + Vector3.new(px, PLOT_TOP + 3.9, pierZ),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			gate,
-			"GateBand" .. tag,
-			Vector3.new(1.5, 0.28, 1.5),
-			center + Vector3.new(px, PLOT_TOP + 5.6, pierZ),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			gate,
-			"GateCap" .. tag,
-			Vector3.new(1.72, 0.36, 1.72),
-			center + Vector3.new(px, PLOT_TOP + 7.42, pierZ),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
+		solid("GatePlinth" .. tag, Vector3.new(1.65, 0.55, 1.65), Vector3.new(px, PLOT_TOP + 0.275, pierZ), COLOR_PLINTH, Enum.Material.Slate)
+		solid("GatePier" .. tag, Vector3.new(1.3, 6.7, 1.3), Vector3.new(px, PLOT_TOP + 3.9, pierZ), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("GateBand" .. tag, Vector3.new(1.5, 0.28, 1.5), Vector3.new(px, PLOT_TOP + 5.6, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part("GateCap" .. tag, Vector3.new(1.72, 0.36, 1.72), Vector3.new(px, PLOT_TOP + 7.42, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
 		-- Collier de pierre à la base du pilier et boule de couronnement.
-		Common.createPart(
-			gate,
-			"GateCollar" .. tag,
-			Vector3.new(1.44, 0.24, 1.44),
-			center + Vector3.new(px, PLOT_TOP + 1.05, pierZ),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			gate,
+		part("GateCollar" .. tag, Vector3.new(1.44, 0.24, 1.44), Vector3.new(px, PLOT_TOP + 1.05, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part(
 			"GateFinial" .. tag,
 			Vector3.new(0.5, 0.5, 0.5),
-			center + Vector3.new(px, PLOT_TOP + 7.85, pierZ),
+			Vector3.new(px, PLOT_TOP + 7.85, pierZ),
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 
 		-- Enseigne néon « OUVERT » sur la face avant du pilier (lisible depuis la rue).
-		local openBoard = Common.createPart(
-			gate,
+		local openBoard = part(
 			"OpenNeonBoard" .. tag,
 			Vector3.new(1.12, 0.62, 0.1),
-			center + Vector3.new(px, PLOT_TOP + 3.65, pierZ + 0.68),
+			Vector3.new(px, PLOT_TOP + 3.65, pierZ + 0.68),
 			COLOR_SIGN,
-			Enum.Material.SmoothPlastic,
-			nil,
-			false
+			Enum.Material.SmoothPlastic
 		)
 		Common.addSurfaceText(
 			openBoard,
@@ -8787,113 +8647,69 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 			0.05
 		)
 		if side > 0 then
-			Common.addPointLight(openBoard, "OpenNeonLight", COLOR_NEON_RED, 0.6, 8)
+			Common.addPointLight(openBoard, "OpenNeonLight", COLOR_NEON_RED, 0.5, 6)
 		end
 
-		-- Applique lanterne côté rue (ne dépasse pas la bordure).
+		-- Applique lanterne côté rue (portée réduite, ne dépasse pas la bordure).
 		Common.createWallLantern(
 			gate,
 			"GateLantern" .. tag,
 			center + Vector3.new(px, PLOT_TOP + 4.8, pierZ + 0.65),
 			Vector3.new(0, 0, 1),
-			15,
-			1.05
+			10,
+			0.85
 		)
 
 		-- Jardinière en briques strictement à l'INTÉRIEUR de la parcelle (z = 14,3).
 		local planterX = side * 9.8
-		Common.createPart(
-			gate,
-			"PlanterBox" .. tag,
-			Vector3.new(3.6, 1.0, 1.35),
-			center + Vector3.new(planterX, PLOT_TOP + 0.5, 14.35),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			gate,
+		solid("PlanterBox" .. tag, Vector3.new(3.6, 1.0, 1.35), Vector3.new(planterX, PLOT_TOP + 0.5, 14.35), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part(
 			"PlanterSoil" .. tag,
 			Vector3.new(3.2, 0.2, 1.0),
-			center + Vector3.new(planterX, PLOT_TOP + 0.96, 14.35),
+			Vector3.new(planterX, PLOT_TOP + 0.96, 14.35),
 			Color3.fromRGB(78, 56, 38),
 			Enum.Material.Slate
 		)
-		Common.createPart(
-			gate,
-			"PlanterHedge" .. tag,
-			Vector3.new(3.1, 0.95, 1.05),
-			center + Vector3.new(planterX, PLOT_TOP + 1.48, 14.35),
-			COLOR_FOLIAGE_A,
-			Enum.Material.Grass
-		)
+		part("PlanterHedge" .. tag, Vector3.new(3.1, 0.95, 1.05), Vector3.new(planterX, PLOT_TOP + 1.48, 14.35), COLOR_FOLIAGE_A, Enum.Material.Grass)
 		for f = -2, 2 do
 			local flowerColor = if f == 0
 				then COLOR_LEMON
 				elseif f % 2 == 0 then COLOR_FLOWER_WHITE
 				else COLOR_FLOWER_RED
-			Common.createPart(
-				gate,
+			part(
 				"Flower" .. tag .. (f + 3),
 				Vector3.new(0.27, 0.27, 0.27),
-				center + Vector3.new(planterX + f * 0.58, PLOT_TOP + 1.98, 14.4),
+				Vector3.new(planterX + f * 0.58, PLOT_TOP + 1.98, 14.4),
 				flowerColor,
 				Enum.Material.SmoothPlastic,
-				Enum.PartType.Ball,
-				false
+				Enum.PartType.Ball
 			)
 		end
 
-		-- Petit citronnier en pot terre cuite dans chaque coin avant intérieur.
+		-- Petit citronnier en pot terre cuite dans chaque coin avant intérieur (décor).
 		local potX = side * 13.4
 		local potZ = 13.4
-		Common.createUprightCylinder(
-			gate,
-			"LemonPot" .. tag,
-			1.6,
-			1.3,
-			center + Vector3.new(potX, PLOT_TOP + 0.65, potZ),
-			COLOR_ACCENT_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createUprightCylinder(
-			gate,
-			"LemonPotRim" .. tag,
-			1.85,
-			0.25,
-			center + Vector3.new(potX, PLOT_TOP + 1.32, potZ),
-			COLOR_ACCENT_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createUprightCylinder(
-			gate,
-			"LemonTrunk" .. tag,
-			0.34,
-			2.2,
-			center + Vector3.new(potX, PLOT_TOP + 2.3, potZ),
-			COLOR_WOOD_DARK,
-			Enum.Material.Wood,
-			false
-		)
-		Common.createPart(
-			gate,
+		cyl("LemonPot" .. tag, 1.6, 1.3, Vector3.new(potX, PLOT_TOP + 0.65, potZ), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+		cyl("LemonPotRim" .. tag, 1.85, 0.25, Vector3.new(potX, PLOT_TOP + 1.32, potZ), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+		cyl("LemonTrunk" .. tag, 0.34, 2.2, Vector3.new(potX, PLOT_TOP + 2.3, potZ), COLOR_WOOD_DARK, Enum.Material.Wood)
+		part(
 			"LemonCrown" .. tag,
 			Vector3.new(2.1, 2.1, 2.1),
-			center + Vector3.new(potX, PLOT_TOP + 3.65, potZ),
+			Vector3.new(potX, PLOT_TOP + 3.65, potZ),
 			COLOR_FOLIAGE_B,
 			Enum.Material.Grass,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
+		local crownCenter = center + Vector3.new(potX, PLOT_TOP + 3.65, potZ)
 		for li, off in { Vector3.new(0.85, 0.2, 0.45), Vector3.new(-0.75, 0.45, 0.55), Vector3.new(0.2, -0.35, -0.9) } do
 			Common.createPart(
 				gate,
 				"Lemon" .. tag .. li,
 				Vector3.new(0.28, 0.28, 0.28),
-				center + Vector3.new(potX, PLOT_TOP + 3.65, potZ) + off,
+				crownCenter + off,
 				COLOR_LEMON,
 				Enum.Material.SmoothPlastic,
-				Enum.PartType.Ball,
-				false
+				Enum.PartType.Ball
 			)
 		end
 
@@ -8908,34 +8724,15 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 	end
 
 	-- Linteau et enseigne bois « PIZZERIA » double-face au-dessus de l'entrée (hauteur libre > 6 studs).
-	local signBeam = Common.createPart(
-		gate,
+	local signBeam = part(
 		"EntranceSignBoard",
 		Vector3.new(8.7, 1.35, 0.44),
-		center + Vector3.new(0, PLOT_TOP + 7.25, pierZ),
+		Vector3.new(0, PLOT_TOP + 7.25, pierZ),
 		COLOR_SIGN,
 		Enum.Material.WoodPlanks
 	)
-	Common.createPart(
-		gate,
-		"EntranceSignTop",
-		Vector3.new(9.1, 0.22, 0.62),
-		center + Vector3.new(0, PLOT_TOP + 8.0, pierZ),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		gate,
-		"EntranceSignBottom",
-		Vector3.new(9.1, 0.2, 0.58),
-		center + Vector3.new(0, PLOT_TOP + 6.5, pierZ),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
+	part("EntranceSignTop", Vector3.new(9.1, 0.22, 0.62), Vector3.new(0, PLOT_TOP + 8.0, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	part("EntranceSignBottom", Vector3.new(9.1, 0.2, 0.58), Vector3.new(0, PLOT_TOP + 6.5, pierZ), COLOR_IRON, Enum.Material.Metal)
 	Common.addSurfaceText(
 		signBeam,
 		Enum.NormalId.Front,
@@ -8972,50 +8769,38 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 	local tilt = math.rad(18)
 	for i, col in stripeColors do
 		local sx = -awningWidth / 2 + stripeW * (i - 0.5)
-		Common.createPartCF(
-			gate,
+		cfPart(
 			"AwningStripe" .. i,
 			Vector3.new(stripeW, 0.18, 1.8),
 			CFrame.new(center + Vector3.new(sx, PLOT_TOP + 6.22, pierZ + 0.85)) * CFrame.Angles(tilt, 0, 0),
 			col,
-			Enum.Material.Fabric,
-			nil,
-			false
+			Enum.Material.Fabric
 		)
-		Common.createPart(
-			gate,
+		part(
 			"AwningValance" .. i,
 			Vector3.new(stripeW, 0.36, 0.14),
-			center + Vector3.new(sx, PLOT_TOP + 5.76, pierZ + 1.70),
+			Vector3.new(sx, PLOT_TOP + 5.76, pierZ + 1.70),
 			col,
-			Enum.Material.Fabric,
-			nil,
-			false
+			Enum.Material.Fabric
 		)
 	end
 
 	-- Chevalet ardoise d'accueil à gauche de l'allée (à l'intérieur).
 	local standPos = center + Vector3.new(-5.8, PLOT_TOP + 1.15, 12.2)
 	local standCF = CFrame.new(standPos) * CFrame.Angles(0, math.rad(22), 0)
-	local panelF = Common.createPartCF(
-		gate,
+	local panelF = cfPart(
 		"AFrameFront",
 		Vector3.new(1.5, 2.2, 0.12),
 		standCF * CFrame.new(0, 0, 0.25) * CFrame.Angles(math.rad(-12), 0, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		nil,
-		false
+		Enum.Material.Wood
 	)
-	Common.createPartCF(
-		gate,
+	cfPart(
 		"AFrameBack",
 		Vector3.new(1.5, 2.2, 0.12),
 		standCF * CFrame.new(0, 0, -0.25) * CFrame.Angles(math.rad(12), 0, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		nil,
-		false
+		Enum.Material.Wood
 	)
 	Common.addSurfaceText(
 		panelF,
@@ -9041,6 +8826,8 @@ return Entrance
 --[[
 	PlotBuilder.Decor.Facade (module serveur)
 	Construit la façade arrière toscane, le toit en tuiles, les appliques, le tableau menu, l'étagère à épices et le range-bûches.
+	Seuls les deux corps de mur du fond bloquent le joueur ; moulures, toit, enseigne et
+	accessoires sont décoratifs (sans collision, sans requête, sans ombre).
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -9068,212 +8855,130 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	local facade = Instance.new("Model")
 	facade.Name = "BackFacade"
 
+	-- Raccourcis locaux : position relative au centre de la parcelle.
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(facade, name, size, center + offset, color, material, shape)
+	end
+	local function solid(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(facade, name, size, center + offset, color, material)
+	end
+	local function cfPart(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?,
+		castShadow: boolean?
+	): Part
+		return Common.createPartCF(facade, name, size, cf, color, material, shape, nil, castShadow)
+	end
+	local function cyl(name: string, diameter: number, height: number, position: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createUprightCylinder(facade, name, diameter, height, position, color, material)
+	end
+
 	-- Soubassement briques + bandeau pierre + mur enduit chaud + corniche.
-	Common.createPart(
-		facade,
-		"WallNorthLower",
-		Vector3.new(31.6, 3.2, 0.8),
-		center + Vector3.new(0, PLOT_TOP + 1.6, -15.6),
-		COLOR_WALL_BRICK,
-		Enum.Material.Brick
-	)
-	Common.createPart(
-		facade,
-		"WallNorthDado",
-		Vector3.new(31.8, 0.35, 1.05),
-		center + Vector3.new(0, PLOT_TOP + 3.375, -15.55),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete
-	)
-	Common.createPart(
-		facade,
-		"WallNorthUpper",
-		Vector3.new(31.6, 6.8, 0.8),
-		center + Vector3.new(0, PLOT_TOP + 6.95, -15.6),
-		COLOR_STUCCO,
-		Enum.Material.Concrete
-	)
-	Common.createPart(
-		facade,
-		"WallNorthCornice",
-		Vector3.new(32.0, 0.45, 1.2),
-		center + Vector3.new(0, PLOT_TOP + 10.575, -15.4),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete
-	)
+	solid("WallNorthLower", Vector3.new(31.6, 3.2, 0.8), Vector3.new(0, PLOT_TOP + 1.6, -15.6), COLOR_WALL_BRICK, Enum.Material.Brick)
+	part("WallNorthDado", Vector3.new(31.8, 0.35, 1.05), Vector3.new(0, PLOT_TOP + 3.375, -15.55), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	solid("WallNorthUpper", Vector3.new(31.6, 6.8, 0.8), Vector3.new(0, PLOT_TOP + 6.95, -15.6), COLOR_STUCCO, Enum.Material.Concrete)
+	part("WallNorthCornice", Vector3.new(32.0, 0.45, 1.2), Vector3.new(0, PLOT_TOP + 10.575, -15.4), COLOR_STONE_TRIM, Enum.Material.Concrete)
 
 	-- Moulures dentelées sous la corniche (relief architectural toscan).
 	for i = 0, 16 do
 		local dx = -14.4 + i * 1.8
-		Common.createPart(
-			facade,
+		part(
 			"CorniceDentil" .. (i + 1),
 			Vector3.new(0.55, 0.26, 0.24),
-			center + Vector3.new(dx, PLOT_TOP + 10.2, -14.95),
+			Vector3.new(dx, PLOT_TOP + 10.2, -14.95),
 			COLOR_STONE_TRIM,
-			Enum.Material.Concrete,
-			nil,
-			false
+			Enum.Material.Concrete
 		)
 	end
 
 	-- Encadrement central (met en valeur le four et la future enseigne néon étape 10).
-	Common.createPart(
-		facade,
-		"CenterPanel",
-		Vector3.new(10.1, 6.4, 0.08),
-		center + Vector3.new(0, PLOT_TOP + 6.95, -15.16),
-		COLOR_STUCCO_PANEL,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"CenterPilasterL",
-		Vector3.new(0.7, 7.0, 0.35),
-		center + Vector3.new(-5.4, PLOT_TOP + 7.05, -15.05),
-		COLOR_WALL_BRICK,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"CenterPilasterR",
-		Vector3.new(0.7, 7.0, 0.35),
-		center + Vector3.new(5.4, PLOT_TOP + 7.05, -15.05),
-		COLOR_WALL_BRICK,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
+	part("CenterPanel", Vector3.new(10.1, 6.4, 0.08), Vector3.new(0, PLOT_TOP + 6.95, -15.16), COLOR_STUCCO_PANEL, Enum.Material.Concrete)
+	part("CenterPilasterL", Vector3.new(0.7, 7.0, 0.35), Vector3.new(-5.4, PLOT_TOP + 7.05, -15.05), COLOR_WALL_BRICK, Enum.Material.Brick)
+	part("CenterPilasterR", Vector3.new(0.7, 7.0, 0.35), Vector3.new(5.4, PLOT_TOP + 7.05, -15.05), COLOR_WALL_BRICK, Enum.Material.Brick)
 	-- Chapiteaux et bases de pilastres en pierre claire.
 	for _, pilasterX in { -5.4, 5.4 } do
 		local pTag = if pilasterX < 0 then "L" else "R"
-		Common.createPart(
-			facade,
+		part(
 			"PilasterCapital" .. pTag,
 			Vector3.new(0.96, 0.34, 0.52),
-			center + Vector3.new(pilasterX, PLOT_TOP + 10.4, -15.0),
+			Vector3.new(pilasterX, PLOT_TOP + 10.4, -15.0),
 			COLOR_STONE_TRIM,
-			Enum.Material.Concrete,
-			nil,
-			false
+			Enum.Material.Concrete
 		)
-		Common.createPart(
-			facade,
+		part(
 			"PilasterBase" .. pTag,
 			Vector3.new(0.96, 0.4, 0.52),
-			center + Vector3.new(pilasterX, PLOT_TOP + 3.78, -15.0),
+			Vector3.new(pilasterX, PLOT_TOP + 3.78, -15.0),
 			COLOR_STONE_TRIM,
-			Enum.Material.Concrete,
-			nil,
-			false
+			Enum.Material.Concrete
 		)
 	end
-	Common.createPart(
-		facade,
-		"CenterHeader",
-		Vector3.new(11.6, 0.48, 0.48),
-		center + Vector3.new(0, PLOT_TOP + 10.05, -15.0),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
+	part("CenterHeader", Vector3.new(11.6, 0.48, 0.48), Vector3.new(0, PLOT_TOP + 10.05, -15.0), COLOR_STONE_TRIM, Enum.Material.Concrete)
 
 	-- Toit en pente en tuiles terre cuite (s'arrête à z = -11,5 : 0,6 stud libre devant le four palier 4).
 	local roofAngle = math.rad(20)
 	local roofCF = CFrame.new(center + Vector3.new(0, PLOT_TOP + 11.4, -13.95)) * CFrame.Angles(roofAngle, 0, 0)
-	Common.createPartCF(
-		facade,
-		"RearRoofDeck",
-		Vector3.new(32.0, 0.42, 5.2),
-		roofCF,
-		COLOR_ROOF_B,
-		Enum.Material.Slate,
-		nil,
-		false,
-		true
-	)
+	cfPart("RearRoofDeck", Vector3.new(32.0, 0.42, 5.2), roofCF, COLOR_ROOF_B, Enum.Material.Slate, nil, false)
 	for i = 0, 14 do
 		local rx = -14.7 + i * 2.1
 		local ribColor = if i % 2 == 0 then COLOR_ROOF_A else COLOR_ROOF_B
-		Common.createPartCF(
-			facade,
+		cfPart(
 			"RoofTileRib" .. (i + 1),
 			Vector3.new(0.42, 0.28, 5.35),
 			roofCF * CFrame.new(rx, 0.28, 0),
 			ribColor,
-			Enum.Material.Brick,
-			nil,
-			false
+			Enum.Material.Brick
 		)
 	end
 	-- Planche de rive avant et chevrons apparents sous le toit.
-	Common.createPart(
-		facade,
-		"RearFascia",
-		Vector3.new(32.0, 0.38, 0.28),
-		center + Vector3.new(0, PLOT_TOP + 10.35, -11.55),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
+	part("RearFascia", Vector3.new(32.0, 0.38, 0.28), Vector3.new(0, PLOT_TOP + 10.35, -11.55), COLOR_STONE_TRIM, Enum.Material.Concrete)
 	for i = -4, 4 do
-		Common.createPart(
-			facade,
+		part(
 			"RoofTail" .. (i + 5),
 			Vector3.new(0.32, 0.36, 3.0),
-			center + Vector3.new(i * 3.6, PLOT_TOP + 10.22, -13.5),
+			Vector3.new(i * 3.6, PLOT_TOP + 10.22, -13.5),
 			COLOR_WOOD_DARK,
-			Enum.Material.Wood,
-			nil,
-			false
+			Enum.Material.Wood
 		)
 	end
 
-	-- Deux appliques murales encadrant la zone centrale.
+	-- Deux appliques murales encadrant la zone centrale (portée réduite).
 	Common.createWallLantern(
 		facade,
 		"BackLanternL",
 		center + Vector3.new(-7.0, PLOT_TOP + 7.2, -15.1),
 		Vector3.new(0, 0, 1),
-		12,
-		0.85
+		9,
+		0.75
 	)
 	Common.createWallLantern(
 		facade,
 		"BackLanternR",
 		center + Vector3.new(7.0, PLOT_TOP + 7.2, -15.1),
 		Vector3.new(0, 0, 1),
-		12,
-		0.85
+		9,
+		0.75
 	)
 
 	-- Tableau menu ardoise à gauche sur le mur du fond.
-	local boardPos = center + Vector3.new(-10.8, PLOT_TOP + 6.4, -15.05)
-	Common.createPart(
-		facade,
-		"MenuFrame",
-		Vector3.new(4.8, 3.6, 0.22),
-		boardPos,
-		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		nil,
-		false
-	)
-	local board = Common.createPart(
-		facade,
+	part("MenuFrame", Vector3.new(4.8, 3.6, 0.22), Vector3.new(-10.8, PLOT_TOP + 6.4, -15.05), COLOR_WOOD_DARK, Enum.Material.Wood)
+	local board = part(
 		"MenuBoard",
 		Vector3.new(4.2, 3.0, 0.26),
-		boardPos + Vector3.new(0, 0, 0.04),
+		Vector3.new(-10.8, PLOT_TOP + 6.4, -15.01),
 		Color3.fromRGB(36, 42, 38),
-		Enum.Material.Slate,
-		nil,
-		false
+		Enum.Material.Slate
 	)
 	Common.addSurfaceText(
 		board,
@@ -9286,15 +8991,12 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	)
 
 	-- Enseigne néon « FORNO A LEGNA » au-dessus de l'étagère à épices (mur droit).
-	local fornoBoard = Common.createPart(
-		facade,
+	local fornoBoard = part(
 		"FornoNeonBoard",
 		Vector3.new(7.0, 1.1, 0.14),
-		center + Vector3.new(10.4, PLOT_TOP + 8.35, -15.02),
+		Vector3.new(10.4, PLOT_TOP + 8.35, -15.02),
 		COLOR_SIGN,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
+		Enum.Material.SmoothPlastic
 	)
 	Common.addSurfaceText(
 		fornoBoard,
@@ -9314,166 +9016,67 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 		Enum.Font.GothamBold,
 		0.05
 	)
-	Common.createPart(
-		facade,
+	part(
 		"FornoNeonTube",
 		Vector3.new(7.05, 0.09, 0.09),
-		center + Vector3.new(10.4, PLOT_TOP + 8.97, -14.98),
+		Vector3.new(10.4, PLOT_TOP + 8.97, -14.98),
 		COLOR_NEON_CYAN,
-		Enum.Material.Neon,
-		nil,
-		false
+		Enum.Material.Neon
 	)
-	Common.addPointLight(fornoBoard, "FornoNeonLight", Color3.fromRGB(255, 186, 110), 0.8, 11)
+	Common.addPointLight(fornoBoard, "FornoNeonLight", Color3.fromRGB(255, 186, 110), 0.7, 8)
 
 	-- Plantes en pot aux deux coins du mur du fond (non collisionnables).
-	Common.createPottedPlant(facade, "FacadePotL", center + Vector3.new(-13.3, PLOT_TOP, -13.9), 1.15, true)
-	Common.createPottedPlant(facade, "FacadePotR", center + Vector3.new(13.3, PLOT_TOP, -13.9), 1.15, false)
+	local facadePotL = center + Vector3.new(-13.3, PLOT_TOP, -13.9)
+	local facadePotR = center + Vector3.new(13.3, PLOT_TOP, -13.9)
+	Common.createPottedPlant(facade, "FacadePotL", facadePotL, 1.15, true)
+	Common.createPottedPlant(facade, "FacadePotR", facadePotR, 1.15, false)
 
 	-- Étagère à épices, farine et sauces à droite sur le mur du fond.
 	local shelfPos = center + Vector3.new(10.8, PLOT_TOP + 5.6, -14.7)
-	Common.createPart(
-		facade,
-		"SpiceShelf",
-		Vector3.new(4.8, 0.24, 1.0),
-		shelfPos,
-		COLOR_WOOD_MED,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"ShelfBracketL",
-		Vector3.new(0.22, 0.7, 0.85),
-		shelfPos + Vector3.new(-1.8, -0.45, -0.05),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"ShelfBracketR",
-		Vector3.new(0.22, 0.7, 0.85),
-		shelfPos + Vector3.new(1.8, -0.45, -0.05),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createUprightCylinder(
-		facade,
-		"SauceCan1",
-		0.55,
-		0.75,
-		shelfPos + Vector3.new(-1.4, 0.49, 0.05),
-		Color3.fromRGB(198, 48, 38),
-		Enum.Material.Metal,
-		false
-	)
-	Common.createUprightCylinder(
-		facade,
-		"SauceCan2",
-		0.55,
-		0.75,
-		shelfPos + Vector3.new(-0.7, 0.49, -0.08),
-		Color3.fromRGB(198, 48, 38),
-		Enum.Material.Metal,
-		false
-	)
-	Common.createUprightCylinder(
-		facade,
-		"OliveOil",
-		0.42,
-		1.05,
-		shelfPos + Vector3.new(0.25, 0.64, 0),
-		Color3.fromRGB(96, 138, 56),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		facade,
-		"FlourJar",
-		0.68,
-		0.9,
-		shelfPos + Vector3.new(1.3, 0.57, 0),
-		Color3.fromRGB(244, 236, 218),
-		Enum.Material.SmoothPlastic,
-		false
-	)
+	part("SpiceShelf", Vector3.new(4.8, 0.24, 1.0), Vector3.new(10.8, PLOT_TOP + 5.6, -14.7), COLOR_WOOD_MED, Enum.Material.WoodPlanks)
+	part("ShelfBracketL", Vector3.new(0.22, 0.7, 0.85), Vector3.new(9.0, PLOT_TOP + 5.15, -14.75), COLOR_IRON, Enum.Material.Metal)
+	part("ShelfBracketR", Vector3.new(0.22, 0.7, 0.85), Vector3.new(12.6, PLOT_TOP + 5.15, -14.75), COLOR_IRON, Enum.Material.Metal)
+	cyl("SauceCan1", 0.55, 0.75, shelfPos + Vector3.new(-1.4, 0.49, 0.05), Color3.fromRGB(198, 48, 38), Enum.Material.Metal)
+	cyl("SauceCan2", 0.55, 0.75, shelfPos + Vector3.new(-0.7, 0.49, -0.08), Color3.fromRGB(198, 48, 38), Enum.Material.Metal)
+	cyl("OliveOil", 0.42, 1.05, shelfPos + Vector3.new(0.25, 0.64, 0), Color3.fromRGB(96, 138, 56), Enum.Material.Glass)
+	cyl("FlourJar", 0.68, 0.9, shelfPos + Vector3.new(1.3, 0.57, 0), Color3.fromRGB(244, 236, 218), Enum.Material.SmoothPlastic)
 
 	-- Deux pelles à pizza rangées contre le mur à gauche du four.
 	for i, px in { -7.6, -6.5 } do
-		Common.createPartCF(
-			facade,
+		cfPart(
 			"WallPeelHandle" .. i,
 			Vector3.new(0.14, 3.6, 0.14),
 			CFrame.new(center + Vector3.new(px, PLOT_TOP + 2.5, -14.85)) * CFrame.Angles(math.rad(-6), 0, 0),
 			COLOR_WOOD_MED,
-			Enum.Material.Wood,
-			nil,
-			false
+			Enum.Material.Wood
 		)
-		Common.createPartCF(
-			facade,
+		cfPart(
 			"WallPeelBlade" .. i,
 			Vector3.new(1.05, 1.25, 0.1),
 			CFrame.new(center + Vector3.new(px, PLOT_TOP + 0.75, -14.66)) * CFrame.Angles(math.rad(-6), 0, 0),
 			COLOR_WOOD_LIGHT,
-			Enum.Material.WoodPlanks,
-			nil,
-			false
+			Enum.Material.WoodPlanks
 		)
 	end
 
 	-- Range-bûches en fer forgé sous le menu.
 	local rackX = -11.4
 	local rackZ = -13.9
-	Common.createPart(
-		facade,
-		"WoodRackFrameL",
-		Vector3.new(0.16, 1.8, 1.6),
-		center + Vector3.new(rackX - 1.5, PLOT_TOP + 0.9, rackZ),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"WoodRackFrameR",
-		Vector3.new(0.16, 1.8, 1.6),
-		center + Vector3.new(rackX + 1.5, PLOT_TOP + 0.9, rackZ),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	Common.createPart(
-		facade,
-		"WoodRackBase",
-		Vector3.new(3.16, 0.16, 1.6),
-		center + Vector3.new(rackX, PLOT_TOP + 0.08, rackZ),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
+	part("WoodRackFrameL", Vector3.new(0.16, 1.8, 1.6), Vector3.new(rackX - 1.5, PLOT_TOP + 0.9, rackZ), COLOR_IRON, Enum.Material.Metal)
+	part("WoodRackFrameR", Vector3.new(0.16, 1.8, 1.6), Vector3.new(rackX + 1.5, PLOT_TOP + 0.9, rackZ), COLOR_IRON, Enum.Material.Metal)
+	part("WoodRackBase", Vector3.new(3.16, 0.16, 1.6), Vector3.new(rackX, PLOT_TOP + 0.08, rackZ), COLOR_IRON, Enum.Material.Metal)
 	for row = 0, 2 do
 		local count = 4 - (row % 2)
 		for col = 0, count - 1 do
 			local lx = rackX - 0.95 + col * 0.62 + (row % 2) * 0.31
 			local ly = PLOT_TOP + 0.42 + row * 0.46
-			Common.createPartCF(
-				facade,
+			cfPart(
 				"FireLog",
 				Vector3.new(1.65, 0.48, 0.48),
 				CFrame.new(center + Vector3.new(lx, ly, rackZ)) * CFrame.Angles(0, math.pi / 2, 0),
 				if (row + col) % 2 == 0 then COLOR_WOOD_DARK else COLOR_WOOD_MED,
 				Enum.Material.Wood,
-				Enum.PartType.Cylinder,
-				false
+				Enum.PartType.Cylinder
 			)
 		end
 	end
@@ -9492,6 +9095,8 @@ return Facade
 --[[
 	PlotBuilder.Decor.Ground (module serveur)
 	Construit le sol de la parcelle : revêtements, allée centrale, bordures et marche d'accès.
+	Seul le socle (Floor) et la marche d'accès bloquent le joueur ; les revêtements,
+	bordures, tapis et décors sont sans collision, sans requête et sans ombre.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -9509,8 +9114,6 @@ local COLOR_TERRACOTTA = Common.COLOR_TERRACOTTA
 local COLOR_CREAM = Common.COLOR_CREAM
 local COLOR_ITALY_GREEN = Common.COLOR_ITALY_GREEN
 local COLOR_ITALY_RED = Common.COLOR_ITALY_RED
-local COLOR_SIGN = Common.COLOR_SIGN
-local COLOR_SIGN_TEXT = Common.COLOR_SIGN_TEXT
 local COLOR_NEON_WARM = Common.COLOR_NEON_WARM
 local PLOT_SIZE = Common.PLOT_SIZE
 local FLOOR_HEIGHT = Common.FLOOR_HEIGHT
@@ -9518,217 +9121,110 @@ local PLOT_TOP = Common.PLOT_TOP
 
 -- Construit le sol de la parcelle : sol principal, pavage cuisine, terrasse bois, allée centrale et marche d'accès.
 function Ground.buildGround(plot: Model, center: Vector3)
-	-- 1. Sol principal, pavage cuisine, terrasse bois et allée centrale (sans Z-fighting).
-	Common.createPart(
+	-- Raccourcis locaux : position relative au centre de la parcelle.
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(plot, name, size, center + offset, color, material, shape)
+	end
+	local function partCF(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPartCF(plot, name, size, cf, color, material, shape)
+	end
+
+	-- Tapis décoratif avec texte sur la face supérieure.
+	local function mat(name: string, size: Vector3, offset: Vector3, color: Color3, text: string): Part
+		local matPart = part(name, size, offset, color, Enum.Material.Fabric)
+		Common.addSurfaceText(matPart, Enum.NormalId.Top, text, color, COLOR_CREAM, Enum.Font.GothamBold, 1)
+		return matPart
+	end
+
+	-- 1. Sol principal (seule pièce du sol qui porte le joueur) et marche d'accès.
+	Common.createSolid(
 		plot,
 		"Floor",
 		Vector3.new(PLOT_SIZE, FLOOR_HEIGHT, PLOT_SIZE),
 		center + Vector3.new(0, FLOOR_HEIGHT / 2, 0),
 		COLOR_FLOOR,
-		Enum.Material.Concrete
+		Enum.Material.Concrete,
+		nil,
+		false
 	)
-	Common.createPart(
-		plot,
-		"KitchenFloor",
-		Vector3.new(21.6, 0.04, 13.8),
-		center + Vector3.new(4.6, PLOT_TOP + 0.02, -8.5),
-		COLOR_KITCHEN_FLOOR,
-		Enum.Material.Cobblestone
-	)
-	-- Terrasse bois : prolongée vers l'avant pour accueillir la 3e table de l'amélioration « Terrasse ».
-	Common.createPart(
-		plot,
-		"DiningDeck",
-		Vector3.new(9.2, 0.04, 23.8),
-		center + Vector3.new(-10.8, PLOT_TOP + 0.02, -3.5),
-		COLOR_PATIO_WOOD,
-		Enum.Material.WoodPlanks
-	)
-	Common.createPart(
-		plot,
-		"Walkway",
-		Vector3.new(6.4, 0.06, 12.2),
-		center + Vector3.new(0, PLOT_TOP + 0.03, 9.7),
-		COLOR_WALKWAY,
-		Enum.Material.Cobblestone
-	)
-	Common.createPart(
-		plot,
-		"WalkwayBorderW",
-		Vector3.new(0.32, 0.07, 12.2),
-		center + Vector3.new(-3.36, PLOT_TOP + 0.035, 9.7),
-		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick
-	)
-	Common.createPart(
-		plot,
-		"WalkwayBorderE",
-		Vector3.new(0.32, 0.07, 12.2),
-		center + Vector3.new(3.36, PLOT_TOP + 0.035, 9.7),
-		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick
-	)
-	-- Marche d'accès douce entre MainPath (y = 0,2) et le sol de la parcelle (y = 0,4).
-	Common.createPart(
+	Common.createSolid(
 		plot,
 		"EntryStep",
 		Vector3.new(8.8, 0.3, 1.0),
 		center + Vector3.new(0, 0.15, 16.0),
 		COLOR_WALKWAY,
-		Enum.Material.Cobblestone
+		Enum.Material.Cobblestone,
+		nil,
+		false
 	)
 
+	-- Revêtements posés sur le socle (sans Z-fighting, purement décoratifs).
+	part("KitchenFloor", Vector3.new(21.6, 0.04, 13.8), Vector3.new(4.6, PLOT_TOP + 0.02, -8.5), COLOR_KITCHEN_FLOOR, Enum.Material.Cobblestone)
+	-- Terrasse bois : prolongée vers l'avant pour accueillir la 3e table de l'amélioration « Terrasse ».
+	part("DiningDeck", Vector3.new(9.2, 0.04, 23.8), Vector3.new(-10.8, PLOT_TOP + 0.02, -3.5), COLOR_PATIO_WOOD, Enum.Material.WoodPlanks)
+	part("Walkway", Vector3.new(6.4, 0.06, 12.2), Vector3.new(0, PLOT_TOP + 0.03, 9.7), COLOR_WALKWAY, Enum.Material.Cobblestone)
+	part("WalkwayBorderW", Vector3.new(0.32, 0.07, 12.2), Vector3.new(-3.36, PLOT_TOP + 0.035, 9.7), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+	part("WalkwayBorderE", Vector3.new(0.32, 0.07, 12.2), Vector3.new(3.36, PLOT_TOP + 0.035, 9.7), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+
 	-- 2. Bordures en terre cuite et frise de la cuisine (repèrent les zones au premier coup d'œil).
-	Common.createPart(
-		plot,
-		"KitchenBorder",
-		Vector3.new(21.6, 0.05, 0.34),
-		center + Vector3.new(4.6, PLOT_TOP + 0.045, -1.45),
-		COLOR_TERRACOTTA,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
-	Common.createPart(
-		plot,
-		"KitchenBorderWest",
-		Vector3.new(0.34, 0.05, 13.8),
-		center + Vector3.new(-6.35, PLOT_TOP + 0.045, -8.5),
-		COLOR_TERRACOTTA,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
+	part("KitchenBorder", Vector3.new(21.6, 0.05, 0.34), Vector3.new(4.6, PLOT_TOP + 0.045, -1.45), COLOR_TERRACOTTA, Enum.Material.Brick)
+	part("KitchenBorderWest", Vector3.new(0.34, 0.05, 13.8), Vector3.new(-6.35, PLOT_TOP + 0.045, -8.5), COLOR_TERRACOTTA, Enum.Material.Brick)
 
 	-- 3. Allée centrale : losanges décoratifs en pierre claire et terre cuite.
 	for i = 0, 3 do
 		local iz = 3.4 + i * 2.7
-		Common.createPartCF(
-			plot,
+		partCF(
 			"WalkwayDiamond" .. (i + 1),
 			Vector3.new(1.5, 0.05, 1.5),
 			CFrame.new(center + Vector3.new(0, PLOT_TOP + 0.05, iz)) * CFrame.Angles(0, math.rad(45), 0),
 			if i % 2 == 0 then COLOR_STONE_TRIM else COLOR_TERRACOTTA,
-			Enum.Material.Slate,
-			nil,
-			false
+			Enum.Material.Slate
 		)
 	end
 
 	-- 4. Tapis d'accueil « BIENVENUE » devant l'arche d'entrée.
-	local welcomeMat = Common.createPart(
-		plot,
-		"WelcomeMat",
-		Vector3.new(4.8, 0.05, 1.35),
-		center + Vector3.new(0, PLOT_TOP + 0.055, 14.15),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
-	Common.addSurfaceText(
-		welcomeMat,
-		Enum.NormalId.Top,
-		"BIENVENUE",
-		COLOR_ITALY_RED,
-		COLOR_CREAM,
-		Enum.Font.GothamBold,
-		1
-	)
+	mat("WelcomeMat", Vector3.new(4.8, 0.05, 1.35), Vector3.new(0, PLOT_TOP + 0.055, 14.15), COLOR_ITALY_RED, "BIENVENUE")
 
 	-- 5. Tapis « RETRAIT DES PIZZAS » devant le présentoir (repère de pickup).
-	local pickupMat = Common.createPart(
-		plot,
-		"PickupMat",
-		Vector3.new(6.4, 0.05, 1.5),
-		center + Vector3.new(8.4, PLOT_TOP + 0.04, -1.35),
-		COLOR_ITALY_GREEN,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
-	Common.addSurfaceText(
-		pickupMat,
-		Enum.NormalId.Top,
-		"RETRAIT DES PIZZAS",
-		COLOR_ITALY_GREEN,
-		COLOR_CREAM,
-		Enum.Font.GothamBold,
-		1
-	)
+	mat("PickupMat", Vector3.new(6.4, 0.05, 1.5), Vector3.new(8.4, PLOT_TOP + 0.04, -1.35), COLOR_ITALY_GREEN, "RETRAIT DES PIZZAS")
 
 	-- 6. Tapis « CAISSE » devant la caisse (le client sait où payer et retirer).
-	local counterMat = Common.createPart(
-		plot,
-		"CounterMat",
-		Vector3.new(4.0, 0.05, 2.3),
-		center + Vector3.new(13.4, PLOT_TOP + 0.04, 0.85),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
-	Common.addSurfaceText(
-		counterMat,
-		Enum.NormalId.Top,
-		"CAISSE",
-		COLOR_ITALY_RED,
-		COLOR_CREAM,
-		Enum.Font.GothamBold,
-		1
-	)
+	mat("CounterMat", Vector3.new(4.0, 0.05, 2.3), Vector3.new(13.4, PLOT_TOP + 0.04, 0.85), COLOR_ITALY_RED, "CAISSE")
 
 	-- 7. Plantes en pot le long de l'allée (repères vivants, sans collision).
-	Common.createPottedPlant(plot, "WalkwayPotL1", center + Vector3.new(-4.25, PLOT_TOP, 11.6), 0.85, false)
-	Common.createPottedPlant(plot, "WalkwayPotL2", center + Vector3.new(-4.25, PLOT_TOP, 5.2), 0.8, true)
-	Common.createPottedPlant(plot, "WalkwayPotR1", center + Vector3.new(4.25, PLOT_TOP, 9.4), 0.85, true)
-	Common.createPottedPlant(plot, "WalkwayPotR2", center + Vector3.new(4.25, PLOT_TOP, 3.2), 0.8, false)
+	local walkwayPots = {
+		{ name = "WalkwayPotL1", pos = Vector3.new(-4.25, PLOT_TOP, 11.6), scale = 0.85, fruit = false },
+		{ name = "WalkwayPotL2", pos = Vector3.new(-4.25, PLOT_TOP, 5.2), scale = 0.8, fruit = true },
+		{ name = "WalkwayPotR1", pos = Vector3.new(4.25, PLOT_TOP, 9.4), scale = 0.85, fruit = true },
+		{ name = "WalkwayPotR2", pos = Vector3.new(4.25, PLOT_TOP, 3.2), scale = 0.8, fruit = false },
+	}
+	for _, spec in walkwayPots do
+		Common.createPottedPlant(plot, spec.name, center + spec.pos, spec.scale, spec.fruit)
+	end
 
-	-- 8. Lanterne basse discrète au pied de l'allée droite (ambiance chaude).
-	local pathLamp = Common.createPart(
-		plot,
-		"PathLampPost",
-		Vector3.new(0.22, 1.4, 0.22),
-		center + Vector3.new(4.4, PLOT_TOP + 0.7, 12.6),
-		Common.COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
-	)
-	local pathLampGlass = Common.createPart(
-		plot,
-		"PathLampGlass",
-		Vector3.new(0.42, 0.42, 0.42),
-		center + Vector3.new(4.4, PLOT_TOP + 1.55, 12.6),
-		COLOR_NEON_WARM,
-		Enum.Material.Neon,
-		nil,
-		false
-	)
-	Common.addPointLight(pathLampGlass, "PathLampLight", Color3.fromRGB(255, 212, 140), 0.6, 9)
-	pathLamp.CastShadow = true
+	-- 8. Lanterne basse discrète au pied de l'allée droite (ambiance chaude, lumière réduite).
+	part("PathLampPost", Vector3.new(0.22, 1.4, 0.22), Vector3.new(4.4, PLOT_TOP + 0.7, 12.6), Common.COLOR_IRON, Enum.Material.Metal)
+	local pathLampGlass =
+		part("PathLampGlass", Vector3.new(0.42, 0.42, 0.42), Vector3.new(4.4, PLOT_TOP + 1.55, 12.6), COLOR_NEON_WARM, Enum.Material.Neon)
+	Common.addPointLight(pathLampGlass, "PathLampLight", Color3.fromRGB(255, 212, 140), 0.5, 7)
 
 	-- 9. Volets de terre cuite le long des bordures de l'allée (rappel toscan discret).
-	Common.createPart(
-		plot,
-		"WalkwayEdgeStone",
-		Vector3.new(0.22, 0.08, 0.6),
-		center + Vector3.new(3.36, PLOT_TOP + 0.075, 7.2),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		plot,
-		"WalkwayEdgeStoneL",
-		Vector3.new(0.22, 0.08, 0.6),
-		center + Vector3.new(-3.36, PLOT_TOP + 0.075, 7.2),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
+	part("WalkwayEdgeStone", Vector3.new(0.22, 0.08, 0.6), Vector3.new(3.36, PLOT_TOP + 0.075, 7.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	part("WalkwayEdgeStoneL", Vector3.new(0.22, 0.08, 0.6), Vector3.new(-3.36, PLOT_TOP + 0.075, 7.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
 end
 
 return Ground
@@ -9742,6 +9238,8 @@ return Ground
 --[[
 	PlotBuilder.Decor.Pergolas (module serveur)
 	Construit les deux pergolas latérales en bois avec poutres, chevrons, vignes et guirlandes lumineuses.
+	Tout est décoratif (sans collision ni ombre) ; un seul projecteur par pergola éclaire la zone,
+	les guirlandes ne portent pas de lumière ponctuelle redondante.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -9752,7 +9250,6 @@ local Pergolas = {}
 local COLOR_WOOD_DARK = Common.COLOR_WOOD_DARK
 local COLOR_WOOD_MED = Common.COLOR_WOOD_MED
 local COLOR_IRON = Common.COLOR_IRON
-local COLOR_WARM_LAMP = Common.COLOR_WARM_LAMP
 local COLOR_FOLIAGE_A = Common.COLOR_FOLIAGE_A
 local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
 local COLOR_NEON_WARM = Common.COLOR_NEON_WARM
@@ -9764,6 +9261,24 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 	local pergolas = Instance.new("Model")
 	pergolas.Name = "Pergolas"
 
+	-- Raccourcis locaux : position relative au centre de la parcelle.
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(pergolas, name, size, center + offset, color, material, shape)
+	end
+	local function partCF(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
+		return Common.createPartCF(pergolas, name, size, cf, color, material)
+	end
+	local function cyl(name: string, diameter: number, height: number, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createUprightCylinder(pergolas, name, diameter, height, center + offset, color, material)
+	end
+
 	for _, side in { -1, 1 } do
 		local tag = if side < 0 then "W" else "E"
 		local outerX = side * 15.0
@@ -9772,74 +9287,40 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 		local spanW = math.abs(outerX - innerX)
 
 		-- Poutre longitudinale côté mur.
-		Common.createPart(
-			pergolas,
-			"LedgerBeam" .. tag,
-			Vector3.new(0.45, 0.52, 11.4),
-			center + Vector3.new(outerX, PLOT_TOP + 6.95, -8.3),
-			COLOR_WOOD_DARK,
-			Enum.Material.Wood,
-			nil,
-			false
-		)
+		part("LedgerBeam" .. tag, Vector3.new(0.45, 0.52, 11.4), Vector3.new(outerX, PLOT_TOP + 6.95, -8.3), COLOR_WOOD_DARK, Enum.Material.Wood)
 		-- Chevrons en porte-à-faux au-dessus de la terrasse et du comptoir.
 		for i = 0, 4 do
 			local rz = -12.8 + i * 2.35
-			Common.createPart(
-				pergolas,
+			part(
 				"Rafter" .. tag .. (i + 1),
 				Vector3.new(spanW, 0.42, 0.36),
-				center + Vector3.new(midX, PLOT_TOP + 7.15, rz),
+				Vector3.new(midX, PLOT_TOP + 7.15, rz),
 				COLOR_WOOD_DARK,
-				Enum.Material.Wood,
-				nil,
-				false
+				Enum.Material.Wood
 			)
 		end
 		-- Lisses supérieures longitudinales.
 		for _, frac in { 0.25, 0.65, 0.96 } do
 			local lx = outerX + (innerX - outerX) * frac
-			Common.createPart(
-				pergolas,
-				"Purlin" .. tag,
-				Vector3.new(0.28, 0.24, 11.2),
-				center + Vector3.new(lx, PLOT_TOP + 7.45, -8.1),
-				COLOR_WOOD_MED,
-				Enum.Material.Wood,
-				nil,
-				false
-			)
+			part("Purlin" .. tag, Vector3.new(0.28, 0.24, 11.2), Vector3.new(lx, PLOT_TOP + 7.45, -8.1), COLOR_WOOD_MED, Enum.Material.Wood)
 		end
 		-- Contrefiches inclinées depuis le mur latéral (aucun poteau gênant au sol à droite).
 		for _, bz in { -12.2, -3.2 } do
-			Common.createPartCF(
-				pergolas,
+			partCF(
 				"Brace" .. tag,
 				Vector3.new(0.32, 3.6, 0.32),
-				CFrame.new(center + Vector3.new(side * 13.7, PLOT_TOP + 5.75, bz))
-					* CFrame.Angles(0, 0, side * math.rad(42)),
+				CFrame.new(center + Vector3.new(side * 13.7, PLOT_TOP + 5.75, bz)) * CFrame.Angles(0, 0, side * math.rad(42)),
 				COLOR_WOOD_DARK,
-				Enum.Material.Wood,
-				nil,
-				false
+				Enum.Material.Wood
 			)
 		end
 		-- Touffes de vigne grimpante sur la pergola.
 		for i, vz in { -11.6, -7.8, -4.2 } do
 			local vx = side * (9.2 + (i % 2) * 2.6)
 			local col = if i % 2 == 0 then COLOR_FOLIAGE_A else COLOR_FOLIAGE_B
-			Common.createPart(
-				pergolas,
-				"Vine" .. tag .. i,
-				Vector3.new(2.2, 0.42, 1.5),
-				center + Vector3.new(vx, PLOT_TOP + 7.58, vz),
-				col,
-				Enum.Material.Grass,
-				nil,
-				false
-			)
+			part("Vine" .. tag .. i, Vector3.new(2.2, 0.42, 1.5), Vector3.new(vx, PLOT_TOP + 7.58, vz), col, Enum.Material.Grass)
 		end
-		-- Guirlandes lumineuses : deux rangées de petites ampoules chaudes le long de la pergola.
+		-- Guirlandes lumineuses : ampoules néon seules (le projecteur de la pergola éclaire déjà la zone).
 		local garlandX = side * 10.4
 		local garlandY = PLOT_TOP + 6.9
 		Common.createStringLights(
@@ -9850,7 +9331,7 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 			5,
 			0.45,
 			COLOR_NEON_WARM,
-			true
+			false
 		)
 		Common.createStringLights(
 			pergolas,
@@ -9863,66 +9344,28 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 			false
 		)
 
-		-- Projecteur doux orienté vers le bas sous le chevron central.
-		local lampBar = Common.createPart(
-			pergolas,
-			"LampBar" .. tag,
-			Vector3.new(2.0, 0.14, 0.34),
-			center + Vector3.new(midX, PLOT_TOP + 6.86, -8.1),
-			COLOR_WOOD_DARK,
-			Enum.Material.Wood,
-			nil,
-			false
-		)
-		Common.addSpotLight(lampBar, "PergolaSpot", Color3.fromRGB(255, 214, 146), 1.0, 16, 84)
+		-- Projecteur doux orienté vers le bas sous le chevron central (portée et angle réduits).
+		local lampBar = part("LampBar" .. tag, Vector3.new(2.0, 0.14, 0.34), Vector3.new(midX, PLOT_TOP + 6.86, -8.1), COLOR_WOOD_DARK, Enum.Material.Wood)
+		Common.addSpotLight(lampBar, "PergolaSpot", Color3.fromRGB(255, 214, 146), 0.9, 13, 70)
 
 		-- Jardinières suspendues (pot + feuillage) près des poutres.
 		for i, hz in { -10.8, -5.6 } do
 			local hx = side * 12.6
-			Common.createPart(
-				pergolas,
-				"HangingChain" .. tag .. i,
-				Vector3.new(0.06, 0.42, 0.06),
-				center + Vector3.new(hx, PLOT_TOP + 6.98, hz),
-				COLOR_IRON,
-				Enum.Material.Metal,
-				nil,
-				false
-			)
-			Common.createUprightCylinder(
-				pergolas,
-				"HangingPot" .. tag .. i,
-				0.72,
-				0.44,
-				center + Vector3.new(hx, PLOT_TOP + 6.56, hz),
-				COLOR_TERRACOTTA,
-				Enum.Material.Brick,
-				false
-			)
-			Common.createPart(
-				pergolas,
+			part("HangingChain" .. tag .. i, Vector3.new(0.06, 0.42, 0.06), Vector3.new(hx, PLOT_TOP + 6.98, hz), COLOR_IRON, Enum.Material.Metal)
+			cyl("HangingPot" .. tag .. i, 0.72, 0.44, Vector3.new(hx, PLOT_TOP + 6.56, hz), COLOR_TERRACOTTA, Enum.Material.Brick)
+			part(
 				"HangingFoliage" .. tag .. i,
 				Vector3.new(0.92, 0.72, 0.92),
-				center + Vector3.new(hx, PLOT_TOP + 6.22, hz),
+				Vector3.new(hx, PLOT_TOP + 6.22, hz),
 				COLOR_FOLIAGE_A,
 				Enum.Material.Grass,
-				Enum.PartType.Ball,
-				false
+				Enum.PartType.Ball
 			)
 		end
 
 		-- Contrefiches décoratives sous la poutre longitudinale.
 		for i, cz in { -12.0, -8.3, -4.6 } do
-			Common.createPart(
-				pergolas,
-				"BeamCorbel" .. tag .. i,
-				Vector3.new(0.62, 0.36, 0.5),
-				center + Vector3.new(outerX, PLOT_TOP + 6.56, cz),
-				COLOR_WOOD_DARK,
-				Enum.Material.Wood,
-				nil,
-				false
-			)
+			part("BeamCorbel" .. tag .. i, Vector3.new(0.62, 0.36, 0.5), Vector3.new(outerX, PLOT_TOP + 6.56, cz), COLOR_WOOD_DARK, Enum.Material.Wood)
 		end
 	end
 
@@ -9940,6 +9383,8 @@ return Pergolas
 --[[
 	PlotBuilder.Decor.Walls (module serveur)
 	Construit les piliers d'angle, les murs latéraux (fenêtres à volets côté cuisine, murets bas côté cour) et les murets avant.
+	Seuls les corps de murs et les piliers bloquent le joueur ; chapiteaux, chapeaux, vitres,
+	volets, fleurs et lierre sont décoratifs (sans collision, sans requête, sans ombre).
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -9968,151 +9413,72 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 	local walls = Instance.new("Model")
 	walls.Name = "PerimeterWalls"
 
+	-- Raccourcis locaux : position relative au centre de la parcelle.
+	local function part(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(walls, name, size, center + offset, color, material, shape)
+	end
+	local function solid(name: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(walls, name, size, center + offset, color, material)
+	end
+
 	local half = PLOT_SIZE / 2
 	local edgeX = half - 0.4 -- centre des murs est/ouest (faces extérieures à ±16,0)
 
 	-- Piliers d'angle arrière hauts et avant bas.
 	for _, sx in { -1, 1 } do
+		local tag = if sx < 0 then "W" else "E"
 		local px = sx * (half - 0.6)
-		Common.createPart(
-			walls,
-			"BackCornerPillar" .. (if sx < 0 then "W" else "E"),
-			Vector3.new(1.2, 10.6, 1.2),
-			center + Vector3.new(px, PLOT_TOP + 5.3, -15.4),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			walls,
-			"BackCornerCap" .. (if sx < 0 then "W" else "E"),
-			Vector3.new(1.4, 0.32, 1.4),
-			center + Vector3.new(px, PLOT_TOP + 10.76, -15.4),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"BackCornerBand" .. (if sx < 0 then "W" else "E"),
-			Vector3.new(1.32, 0.26, 1.32),
-			center + Vector3.new(px, PLOT_TOP + 7.9, -15.4),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
+		solid("BackCornerPillar" .. tag, Vector3.new(1.2, 10.6, 1.2), Vector3.new(px, PLOT_TOP + 5.3, -15.4), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("BackCornerCap" .. tag, Vector3.new(1.4, 0.32, 1.4), Vector3.new(px, PLOT_TOP + 10.76, -15.4), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part("BackCornerBand" .. tag, Vector3.new(1.32, 0.26, 1.32), Vector3.new(px, PLOT_TOP + 7.9, -15.4), COLOR_STONE_TRIM, Enum.Material.Concrete)
 
-		Common.createPart(
-			walls,
-			"FrontCornerPillar" .. (if sx < 0 then "W" else "E"),
-			Vector3.new(1.2, 2.8, 1.2),
-			center + Vector3.new(px, PLOT_TOP + 1.4, 15.4),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			walls,
-			"FrontCornerCap" .. (if sx < 0 then "W" else "E"),
-			Vector3.new(1.5, 0.28, 1.5),
-			center + Vector3.new(px, PLOT_TOP + 2.94, 15.4),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"FrontCornerFinial" .. (if sx < 0 then "W" else "E"),
+		solid("FrontCornerPillar" .. tag, Vector3.new(1.2, 2.8, 1.2), Vector3.new(px, PLOT_TOP + 1.4, 15.4), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("FrontCornerCap" .. tag, Vector3.new(1.5, 0.28, 1.5), Vector3.new(px, PLOT_TOP + 2.94, 15.4), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part(
+			"FrontCornerFinial" .. tag,
 			Vector3.new(0.46, 0.46, 0.46),
-			center + Vector3.new(px, PLOT_TOP + 3.3, 15.4),
+			Vector3.new(px, PLOT_TOP + 3.3, 15.4),
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 
 		-- Murs latéraux hauts côté cuisine avec grande fenêtre vitrée à volets vert olive.
-		local sideTag = if sx < 0 then "W" else "E"
 		local wx = sx * edgeX
-		Common.createPart(
-			walls,
-			"SideKitchenBase" .. sideTag,
-			Vector3.new(0.8, 2.8, 13.6),
-			center + Vector3.new(wx, PLOT_TOP + 1.4, -8.4),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			walls,
-			"SideKitchenSill" .. sideTag,
-			Vector3.new(1.05, 0.26, 10.4),
-			center + Vector3.new(wx, PLOT_TOP + 2.93, -8.0),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"SideKitchenRearPier" .. sideTag,
-			Vector3.new(0.8, 4.2, 2.8),
-			center + Vector3.new(wx, PLOT_TOP + 4.9, -13.8),
-			COLOR_STUCCO,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"SideKitchenFrontPier" .. sideTag,
-			Vector3.new(0.8, 4.2, 2.0),
-			center + Vector3.new(wx, PLOT_TOP + 4.9, -2.6),
-			COLOR_STUCCO,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"SideKitchenLintel" .. sideTag,
-			Vector3.new(0.8, 0.9, 13.6),
-			center + Vector3.new(wx, PLOT_TOP + 6.75, -8.4),
-			COLOR_STUCCO,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"SideKitchenCap" .. sideTag,
-			Vector3.new(1.15, 0.3, 13.8),
-			center + Vector3.new(wx, PLOT_TOP + 7.35, -8.4),
-			COLOR_ROOF_A,
-			Enum.Material.Brick
-		)
+		solid("SideKitchenBase" .. tag, Vector3.new(0.8, 2.8, 13.6), Vector3.new(wx, PLOT_TOP + 1.4, -8.4), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("SideKitchenSill" .. tag, Vector3.new(1.05, 0.26, 10.4), Vector3.new(wx, PLOT_TOP + 2.93, -8.0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		solid("SideKitchenRearPier" .. tag, Vector3.new(0.8, 4.2, 2.8), Vector3.new(wx, PLOT_TOP + 4.9, -13.8), COLOR_STUCCO, Enum.Material.Concrete)
+		solid("SideKitchenFrontPier" .. tag, Vector3.new(0.8, 4.2, 2.0), Vector3.new(wx, PLOT_TOP + 4.9, -2.6), COLOR_STUCCO, Enum.Material.Concrete)
+		part("SideKitchenLintel" .. tag, Vector3.new(0.8, 0.9, 13.6), Vector3.new(wx, PLOT_TOP + 6.75, -8.4), COLOR_STUCCO, Enum.Material.Concrete)
+		part("SideKitchenCap" .. tag, Vector3.new(1.15, 0.3, 13.8), Vector3.new(wx, PLOT_TOP + 7.35, -8.4), COLOR_ROOF_A, Enum.Material.Brick)
 
 		-- Vitre ouverte et croisillons.
-		local glass = Common.createPart(
-			walls,
-			"WindowGlass" .. sideTag,
+		local glass = part(
+			"WindowGlass" .. tag,
 			Vector3.new(0.14, 3.24, 8.8),
-			center + Vector3.new(wx, PLOT_TOP + 4.68, -8.0),
+			Vector3.new(wx, PLOT_TOP + 4.68, -8.0),
 			Color3.fromRGB(205, 232, 245),
-			Enum.Material.Glass,
-			nil,
-			false
+			Enum.Material.Glass
 		)
 		glass.Transparency = 0.7
 		for _, mz in { -10.2, -8.0, -5.8 } do
-			Common.createPart(
-				walls,
-				"WindowMullion" .. sideTag,
-				Vector3.new(0.24, 3.24, 0.2),
-				center + Vector3.new(wx, PLOT_TOP + 4.68, mz),
-				COLOR_WOOD_DARK,
-				Enum.Material.Wood,
-				nil,
-				false
-			)
+			part("WindowMullion" .. tag, Vector3.new(0.24, 3.24, 0.2), Vector3.new(wx, PLOT_TOP + 4.68, mz), COLOR_WOOD_DARK, Enum.Material.Wood)
 		end
 		-- Volets italiens ouverts (côté extérieur du mur, sans dépasser ±16,0).
 		for _, sz in { -12.0, -4.0 } do
-			Common.createPart(
-				walls,
-				"Shutter" .. sideTag,
+			part(
+				"Shutter" .. tag,
 				Vector3.new(0.22, 3.2, 1.05),
-				center + Vector3.new(wx - sx * 0.44, PLOT_TOP + 4.68, sz),
+				Vector3.new(wx - sx * 0.44, PLOT_TOP + 4.68, sz),
 				COLOR_SHUTTER,
-				Enum.Material.WoodPlanks,
-				nil,
-				false
+				Enum.Material.WoodPlanks
 			)
 		end
 
@@ -10120,126 +9486,61 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 		-- longe le mur est).
 		if sx < 0 then
 			local boxX = wx + 0.68
-			Common.createPart(
-				walls,
-				"WindowFlowerBox" .. sideTag,
-				Vector3.new(0.55, 0.38, 4.6),
-				center + Vector3.new(boxX, PLOT_TOP + 3.22, -8.0),
-				COLOR_TERRACOTTA,
-				Enum.Material.Brick,
-				nil,
-				false
-			)
-			Common.createPart(
-				walls,
-				"WindowFlowerFoliage" .. sideTag,
-				Vector3.new(0.46, 0.28, 4.3),
-				center + Vector3.new(boxX, PLOT_TOP + 3.5, -8.0),
-				COLOR_FOLIAGE_A,
-				Enum.Material.Grass,
-				nil,
-				false
-			)
+			part("WindowFlowerBox" .. tag, Vector3.new(0.55, 0.38, 4.6), Vector3.new(boxX, PLOT_TOP + 3.22, -8.0), COLOR_TERRACOTTA, Enum.Material.Brick)
+			part("WindowFlowerFoliage" .. tag, Vector3.new(0.46, 0.28, 4.3), Vector3.new(boxX, PLOT_TOP + 3.5, -8.0), COLOR_FOLIAGE_A, Enum.Material.Grass)
 			for fi = 0, 4 do
 				local fz = -9.7 + fi * 0.85
-				Common.createPart(
-					walls,
-					"WindowFlower" .. sideTag .. fi,
+				part(
+					"WindowFlower" .. tag .. fi,
 					Vector3.new(0.24, 0.24, 0.24),
-					center + Vector3.new(boxX + 0.14, PLOT_TOP + 3.72, fz),
+					Vector3.new(boxX + 0.14, PLOT_TOP + 3.72, fz),
 					if fi % 2 == 0 then COLOR_FLOWER_RED else COLOR_FLOWER_WHITE,
 					Enum.Material.SmoothPlastic,
-					Enum.PartType.Ball,
-					false
+					Enum.PartType.Ball
 				)
 			end
 		end
 
 		-- Muret latéral bas (z de -1,6 à +14,8) + pilier intermédiaire + chapeau pierre.
-		Common.createPart(
-			walls,
-			"SideLowWall" .. sideTag,
-			Vector3.new(0.6, LOW_WALL_HEIGHT, 16.4),
-			center + Vector3.new(wx, PLOT_TOP + LOW_WALL_HEIGHT / 2, 6.6),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			walls,
-			"SideLowCap" .. sideTag,
-			Vector3.new(0.84, 0.22, 16.4),
-			center + Vector3.new(wx, PLOT_TOP + LOW_WALL_HEIGHT + 0.11, 6.6),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"MidPillar" .. sideTag,
-			Vector3.new(1.0, 2.2, 1.0),
-			center + Vector3.new(px, PLOT_TOP + 1.1, 6.6),
-			COLOR_WALL_BRICK,
-			Enum.Material.Brick
-		)
-		Common.createPart(
-			walls,
-			"MidPillarCap" .. sideTag,
-			Vector3.new(1.25, 0.24, 1.25),
-			center + Vector3.new(px, PLOT_TOP + 2.32, 6.6),
-			COLOR_STONE_TRIM,
-			Enum.Material.Concrete
-		)
-		Common.createPart(
-			walls,
-			"SideLowPlinth" .. sideTag,
-			Vector3.new(0.72, 0.3, 16.4),
-			center + Vector3.new(wx, PLOT_TOP + 0.15, 6.6),
-			COLOR_PLINTH,
-			Enum.Material.Slate,
-			nil,
-			false
-		)
+		solid("SideLowWall" .. tag, Vector3.new(0.6, LOW_WALL_HEIGHT, 16.4), Vector3.new(wx, PLOT_TOP + LOW_WALL_HEIGHT / 2, 6.6), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("SideLowCap" .. tag, Vector3.new(0.84, 0.22, 16.4), Vector3.new(wx, PLOT_TOP + LOW_WALL_HEIGHT + 0.11, 6.6), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		solid("MidPillar" .. tag, Vector3.new(1.0, 2.2, 1.0), Vector3.new(px, PLOT_TOP + 1.1, 6.6), COLOR_WALL_BRICK, Enum.Material.Brick)
+		part("MidPillarCap" .. tag, Vector3.new(1.25, 0.24, 1.25), Vector3.new(px, PLOT_TOP + 2.32, 6.6), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part("SideLowPlinth" .. tag, Vector3.new(0.72, 0.3, 16.4), Vector3.new(wx, PLOT_TOP + 0.15, 6.6), COLOR_PLINTH, Enum.Material.Slate)
 
 		-- Muret avant (laisse une grande ouverture centrale de 8,8 studs).
 		local frontSegLen = 9.6
 		local frontSegCenter = 5.6 + frontSegLen / 2
-		Common.createPart(
-			walls,
-			"FrontLowWall" .. sideTag,
+		solid(
+			"FrontLowWall" .. tag,
 			Vector3.new(frontSegLen, LOW_WALL_HEIGHT, 0.6),
-			center + Vector3.new(sx * frontSegCenter, PLOT_TOP + LOW_WALL_HEIGHT / 2, 15.5),
+			Vector3.new(sx * frontSegCenter, PLOT_TOP + LOW_WALL_HEIGHT / 2, 15.5),
 			COLOR_WALL_BRICK,
 			Enum.Material.Brick
 		)
-		Common.createPart(
-			walls,
-			"FrontLowCap" .. sideTag,
+		part(
+			"FrontLowCap" .. tag,
 			Vector3.new(frontSegLen, 0.22, 0.84),
-			center + Vector3.new(sx * frontSegCenter, PLOT_TOP + LOW_WALL_HEIGHT + 0.11, 15.5),
+			Vector3.new(sx * frontSegCenter, PLOT_TOP + LOW_WALL_HEIGHT + 0.11, 15.5),
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
 		)
-		Common.createPart(
-			walls,
-			"FrontLowPlinth" .. sideTag,
+		part(
+			"FrontLowPlinth" .. tag,
 			Vector3.new(frontSegLen, 0.3, 0.72),
-			center + Vector3.new(sx * frontSegCenter, PLOT_TOP + 0.15, 15.5),
+			Vector3.new(sx * frontSegCenter, PLOT_TOP + 0.15, 15.5),
 			COLOR_PLINTH,
-			Enum.Material.Slate,
-			nil,
-			false
+			Enum.Material.Slate
 		)
 		-- Touffes de lierre posées sur le chapeau du muret avant.
 		for iv = 0, 2 do
 			local ix = sx * (7.2 + iv * 2.4)
-			Common.createPart(
-				walls,
-				"FrontIvy" .. sideTag .. iv,
+			part(
+				"FrontIvy" .. tag .. iv,
 				Vector3.new(1.5, 0.42, 0.5),
-				center + Vector3.new(ix, PLOT_TOP + LOW_WALL_HEIGHT + 0.34, 15.5),
+				Vector3.new(ix, PLOT_TOP + LOW_WALL_HEIGHT + 0.34, 15.5),
 				if iv % 2 == 0 then COLOR_FOLIAGE_A else COLOR_FOLIAGE_B,
-				Enum.Material.Grass,
-				nil,
-				false
+				Enum.Material.Grass
 			)
 		end
 	end
@@ -10260,6 +9561,9 @@ return Walls
 	PlotBuilder.Oven (module serveur)
 	Construit le four à pizza napolitain, son présentoir et son enseigne,
 	et applique les paliers visuels du four selon son niveau.
+	Seule la base du four bloque le joueur ; le reste (dôme, cheminée, linteaux, arche de
+	retrait, présentoir, pizzas) est décoratif, sans contact ni requête physique.
+	Les lumières secondaires ont une portée réduite et aucune ombre dynamique.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -10355,6 +9659,43 @@ function Oven.setPizzaOrder(pizza: Model, orderId: string)
 	end
 end
 
+-- Retrouve une pièce du four par son nom (nil si elle n'existe pas).
+local function findPart(oven: Instance, name: string): Part?
+	local child = oven:FindFirstChild(name)
+	if child and child:IsA("Part") then
+		return child
+	end
+	return nil
+end
+
+-- Déplace une pièce du four si elle existe.
+local function movePart(oven: Instance, name: string, position: Vector3): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.Position = position
+	end
+	return part
+end
+
+-- Redimensionne et déplace une pièce du four si elle existe.
+local function resizePart(oven: Instance, name: string, size: Vector3, position: Vector3): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.Size = size
+		part.Position = position
+	end
+	return part
+end
+
+-- Replace une pièce du four avec une orientation complète.
+local function placePart(oven: Instance, name: string, cf: CFrame): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.CFrame = cf
+	end
+	return part
+end
+
 local function createPizza(parent: Instance, name: string, position: Vector3): Model
 	local pizza = Instance.new("Model")
 	pizza.Name = name
@@ -10365,18 +9706,16 @@ local function createPizza(parent: Instance, name: string, position: Vector3): M
 		position,
 		COLOR_PIZZA,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 	base.CFrame = CFrame.new(position) * CFrame.fromEulerAnglesXYZ(0, 0, math.rad(90))
 
-	for index, offset in
-		{
-			Vector3.new(0.5, 0.2, -0.4),
-			Vector3.new(-0.4, 0.2, 0.5),
-			Vector3.new(-0.2, 0.2, -0.5),
-		}
-	do
+	local pepperoniOffsets = {
+		Vector3.new(0.5, 0.2, -0.4),
+		Vector3.new(-0.4, 0.2, 0.5),
+		Vector3.new(-0.2, 0.2, -0.5),
+	}
+	for index, offset in pepperoniOffsets do
 		Common.createPart(
 			pizza,
 			"Pepperoni" .. index,
@@ -10384,8 +9723,7 @@ local function createPizza(parent: Instance, name: string, position: Vector3): M
 			position + offset,
 			COLOR_PEPPERONI,
 			Enum.Material.SmoothPlastic,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 
@@ -10402,15 +9740,14 @@ local function createDisplay(oven: Model, center: Vector3): ({ Model }, Part)
 		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
 		plankPosition,
 		COLOR_STAND,
-		Enum.Material.Wood,
-		nil,
-		false
+		Enum.Material.Wood
 	)
 
 	local legHeight = STAND_TOP - STAND_THICKNESS
 	local legNumber = 0
-	for _, sx in { -1, 1 } do
-		for _, sz in { -1, 1 } do
+	local legOffsets = { -1, 1 }
+	for _, sx in legOffsets do
+		for _, sz in legOffsets do
 			legNumber += 1
 			Common.createPart(
 				oven,
@@ -10422,9 +9759,7 @@ local function createDisplay(oven: Model, center: Vector3): ({ Model }, Part)
 					plankPosition.Z + sz * (STAND_DEPTH / 2 - 0.5)
 				),
 				COLOR_STAND,
-				Enum.Material.Wood,
-				nil,
-				false
+				Enum.Material.Wood
 			)
 		end
 	end
@@ -10557,9 +9892,9 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 
 	-- Skin d'enseigne débloqué par le Prestige (doré / néon), sinon style par défaut.
 	local skin = tostring(oven:GetAttribute("SignSkin") or "")
-	local signDome = oven:FindFirstChild("Dome")
-	if signDome then
-		local signBillboard = signDome:FindFirstChild("Sign")
+	local dome = findPart(oven, "Dome")
+	if dome then
+		local signBillboard = dome:FindFirstChild("Sign")
 		if signBillboard then
 			local signLabel = signBillboard:FindFirstChild("Text")
 			if signLabel and signLabel:IsA("TextLabel") then
@@ -10583,33 +9918,12 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Bandeau de base et corniche du four (suivent la taille du palier).
-	local baseBand = oven:FindFirstChild("BaseBand") :: Part?
-	if baseBand then
-		baseBand.Size = Vector3.new(bx + 0.12, 0.3, bz + 0.12)
-		baseBand.Position = origin + Vector3.new(0, 0.62, 0)
-	end
-	local baseCornice = oven:FindFirstChild("BaseCornice") :: Part?
-	if baseCornice then
-		baseCornice.Size = Vector3.new(bx + 0.34, 0.34, bz + 0.34)
-		baseCornice.Position = origin + Vector3.new(0, by - 0.12, 0)
-	end
+	resizePart(oven, "BaseBand", Vector3.new(bx + 0.12, 0.3, bz + 0.12), origin + Vector3.new(0, 0.62, 0))
+	resizePart(oven, "BaseCornice", Vector3.new(bx + 0.34, 0.34, bz + 0.34), origin + Vector3.new(0, by - 0.12, 0))
 
-	-- Corps principal du four.
-	local base = oven:FindFirstChild("Base") :: Part?
-	if base then
-		base.Size = tier.baseSize
-		base.Position = origin + Vector3.new(0, by / 2, 0)
-	end
-
-	-- Socle en pierre sombre.
-	local plinth = oven:FindFirstChild("Plinth") :: Part?
-	if plinth then
-		plinth.Size = Vector3.new(bx + 0.5, 0.45, bz + 0.5)
-		plinth.Position = origin + Vector3.new(0, 0.225, 0)
-	end
-
-	-- Dôme en briques.
-	local dome = oven:FindFirstChild("Dome") :: Part?
+	-- Corps principal du four, socle en pierre sombre et dôme en briques.
+	resizePart(oven, "Base", tier.baseSize, origin + Vector3.new(0, by / 2, 0))
+	resizePart(oven, "Plinth", Vector3.new(bx + 0.5, 0.45, bz + 0.5), origin + Vector3.new(0, 0.225, 0))
 	if dome then
 		dome.Size = tier.domeSize
 		dome.Position = origin + Vector3.new(0, domeCenterY, 0)
@@ -10620,7 +9934,7 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Bandeau décoratif à la base du dôme (palier 3+).
-	local domeBand = oven:FindFirstChild("DomeBand") :: Part?
+	local domeBand = findPart(oven, "DomeBand")
 	if domeBand then
 		domeBand.Size = Vector3.new(0.32, tier.domeSize.X * 0.96, tier.domeSize.Z * 0.96)
 		domeBand.CFrame = CFrame.new(origin + Vector3.new(0, by + 0.16, 0)) * CFrame.Angles(0, 0, math.pi / 2)
@@ -10631,22 +9945,14 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	local chimneyX = bx * 0.2
 	local chimneyZ = -bz * 0.17
 	local chimneyCenterY = domeCenterY + tier.domeSize.Y * 0.55
-	local chimney = oven:FindFirstChild("Chimney") :: Part?
-	if chimney then
-		chimney.Position = origin + Vector3.new(chimneyX, chimneyCenterY, chimneyZ)
-	end
-
-	local flue = oven:FindFirstChild("ChimneyFlue") :: Part?
-	if flue then
-		flue.Position = origin + Vector3.new(chimneyX, chimneyCenterY - 1.05, chimneyZ)
-	end
+	movePart(oven, "Chimney", origin + Vector3.new(chimneyX, chimneyCenterY, chimneyZ))
+	movePart(oven, "ChimneyFlue", origin + Vector3.new(chimneyX, chimneyCenterY - 1.05, chimneyZ))
 
 	local capY = chimneyCenterY + 1.5 + 0.45
-	local chimneyCap = oven:FindFirstChild("ChimneyCap") :: Part?
+	local chimneyCap = movePart(oven, "ChimneyCap", origin + Vector3.new(chimneyX, capY, chimneyZ))
 	if chimneyCap then
-		chimneyCap.Position = origin + Vector3.new(chimneyX, capY, chimneyZ)
-		local smoke = chimneyCap:FindFirstChild("ChimneySmoke") :: ParticleEmitter?
-		if smoke then
+		local smoke = chimneyCap:FindFirstChild("ChimneySmoke")
+		if smoke and smoke:IsA("ParticleEmitter") then
 			smoke.Rate = tier.smokeRate
 		end
 	end
@@ -10658,51 +9964,36 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 		Vector3.new(0.52, -0.22, 0.52),
 	}
 	for i, sOff in strutOffsets do
-		local strut = oven:FindFirstChild("ChimneyStrut" .. i) :: Part?
-		if strut then
-			strut.Position = origin + Vector3.new(chimneyX + sOff.X, capY + sOff.Y, chimneyZ + sOff.Z)
-		end
+		movePart(oven, "ChimneyStrut" .. i, origin + Vector3.new(chimneyX + sOff.X, capY + sOff.Y, chimneyZ + sOff.Z))
 	end
 
 	-- Ouverture du four et braises.
-	local opening = oven:FindFirstChild("Opening") :: Part?
+	local opening = movePart(oven, "Opening", origin + Vector3.new(0, 1.9, frontZ))
 	if opening then
-		opening.Position = origin + Vector3.new(0, 1.9, frontZ)
-		local embers = opening:FindFirstChild("Embers") :: ParticleEmitter?
-		if embers then
+		local embers = opening:FindFirstChild("Embers")
+		if embers and embers:IsA("ParticleEmitter") then
 			embers.Rate = tier.embersRate
 			embers.Enabled = tier.embersRate > 0
 		end
 	end
 
 	-- Tablette de cuisson en pierre sous la gueule du four.
-	local ledge = oven:FindFirstChild("HearthLedge") :: Part?
-	if ledge then
-		ledge.Size = Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1)
-		ledge.Position = origin + Vector3.new(0, 0.62, bz / 2 + 0.45)
-	end
+	resizePart(oven, "HearthLedge", Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1), origin + Vector3.new(0, 0.62, bz / 2 + 0.45))
 
 	-- Encadrement en pierre de la bouche du four.
-	local archLeft = oven:FindFirstChild("ArchLeft") :: Part?
-	local archRight = oven:FindFirstChild("ArchRight") :: Part?
-	local archTop = oven:FindFirstChild("ArchTop") :: Part?
-	local keystone = oven:FindFirstChild("Keystone") :: Part?
 	local archZ = bz / 2 + 0.16
-	if archLeft then
-		archLeft.Position = origin + Vector3.new(-1.95, 1.95, archZ)
-	end
-	if archRight then
-		archRight.Position = origin + Vector3.new(1.95, 1.95, archZ)
-	end
-	if archTop then
-		archTop.Position = origin + Vector3.new(0, 3.32, archZ)
-	end
-	if keystone then
-		keystone.Position = origin + Vector3.new(0, 3.45, archZ + 0.08)
+	local archParts = {
+		{ name = "ArchLeft", offset = Vector3.new(-1.95, 1.95, archZ) },
+		{ name = "ArchRight", offset = Vector3.new(1.95, 1.95, archZ) },
+		{ name = "ArchTop", offset = Vector3.new(0, 3.32, archZ) },
+		{ name = "Keystone", offset = Vector3.new(0, 3.45, archZ + 0.08) },
+	}
+	for _, spec in archParts do
+		movePart(oven, spec.name, origin + spec.offset)
 	end
 
 	-- Médaillon de palier au-dessus de la clé de voûte (paliers 3 et 4).
-	local crest = oven:FindFirstChild("TierCrest") :: Part?
+	local crest = findPart(oven, "TierCrest")
 	if crest then
 		crest.CFrame = CFrame.new(origin + Vector3.new(0, 4.02, archZ + 0.12)) * CFrame.Angles(0, math.pi / 2, 0)
 		if tier.crestColor then
@@ -10715,13 +10006,11 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Feu, bûches et lumière.
-	local fire = oven:FindFirstChild("Fire") :: Part?
+	local fire = resizePart(oven, "Fire", tier.fireSize, origin + Vector3.new(0, 1.05, frontZ + 0.18))
 	if fire then
-		fire.Size = tier.fireSize
 		fire.Color = tier.fireColor
-		fire.Position = origin + Vector3.new(0, 1.05, frontZ + 0.18)
-		local fireLight = fire:FindFirstChild("FireLight") :: PointLight?
-		if fireLight then
+		local fireLight = fire:FindFirstChild("FireLight")
+		if fireLight and fireLight:IsA("PointLight") then
 			fireLight.Brightness = tier.lightBrightness
 			fireLight.Range = tier.lightRange
 			-- Le vacillement du feu lit cet attribut (voir la boucle en bas du module).
@@ -10730,63 +10019,47 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Lueur du foyer derrière la flamme.
-	local fireGlow = oven:FindFirstChild("FireGlow") :: Part?
-	if fireGlow then
-		fireGlow.Size = Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4)
-		fireGlow.Position = origin + Vector3.new(0, 1.18, frontZ + 0.06)
-	end
+	resizePart(oven, "FireGlow", Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4), origin + Vector3.new(0, 1.18, frontZ + 0.06))
 
-	local log1 = oven:FindFirstChild("FireLog1") :: Part?
-	local log2 = oven:FindFirstChild("FireLog2") :: Part?
-	if log1 then
-		log1.CFrame = CFrame.new(origin + Vector3.new(-0.3, 0.9, frontZ + 0.12))
-			* CFrame.Angles(0, math.rad(18), math.pi / 2)
-	end
-	if log2 then
-		log2.CFrame = CFrame.new(origin + Vector3.new(0.3, 0.9, frontZ + 0.12))
-			* CFrame.Angles(0, math.rad(-18), math.pi / 2)
-	end
+	placePart(
+		oven,
+		"FireLog1",
+		CFrame.new(origin + Vector3.new(-0.3, 0.9, frontZ + 0.12)) * CFrame.Angles(0, math.rad(18), math.pi / 2)
+	)
+	placePart(
+		oven,
+		"FireLog2",
+		CFrame.new(origin + Vector3.new(0.3, 0.9, frontZ + 0.12)) * CFrame.Angles(0, math.rad(-18), math.pi / 2)
+	)
 
 	-- Liseré doré sur les 4 faces (palier 2+).
 	local trimY = by - 0.15
 	local trimTransparency = if tier.showTrim then 0 else 1
-	local trimFront = oven:FindFirstChild("Trim") :: Part?
-	local trimBack = oven:FindFirstChild("TrimBack") :: Part?
-	local trimLeft = oven:FindFirstChild("TrimLeft") :: Part?
-	local trimRight = oven:FindFirstChild("TrimRight") :: Part?
-	if trimFront then
-		trimFront.Size = Vector3.new(bx + 0.2, 0.24, 0.2)
-		trimFront.Position = origin + Vector3.new(0, trimY, bz / 2 + 0.08)
-		trimFront.Transparency = trimTransparency
-	end
-	if trimBack then
-		trimBack.Size = Vector3.new(bx + 0.2, 0.24, 0.2)
-		trimBack.Position = origin + Vector3.new(0, trimY, -bz / 2 - 0.08)
-		trimBack.Transparency = trimTransparency
-	end
-	if trimLeft then
-		trimLeft.Size = Vector3.new(0.2, 0.24, bz + 0.2)
-		trimLeft.Position = origin + Vector3.new(-bx / 2 - 0.08, trimY, 0)
-		trimLeft.Transparency = trimTransparency
-	end
-	if trimRight then
-		trimRight.Size = Vector3.new(0.2, 0.24, bz + 0.2)
-		trimRight.Position = origin + Vector3.new(bx / 2 + 0.08, trimY, 0)
-		trimRight.Transparency = trimTransparency
+	local trimSpecs = {
+		{ name = "Trim", size = Vector3.new(bx + 0.2, 0.24, 0.2), offset = Vector3.new(0, trimY, bz / 2 + 0.08) },
+		{ name = "TrimBack", size = Vector3.new(bx + 0.2, 0.24, 0.2), offset = Vector3.new(0, trimY, -bz / 2 - 0.08) },
+		{ name = "TrimLeft", size = Vector3.new(0.2, 0.24, bz + 0.2), offset = Vector3.new(-bx / 2 - 0.08, trimY, 0) },
+		{ name = "TrimRight", size = Vector3.new(0.2, 0.24, bz + 0.2), offset = Vector3.new(bx / 2 + 0.08, trimY, 0) },
+	}
+	for _, spec in trimSpecs do
+		local trim = resizePart(oven, spec.name, spec.size, origin + spec.offset)
+		if trim then
+			trim.Transparency = trimTransparency
+		end
 	end
 
 	-- Pelle à pizza appuyée sur le flanc gauche du four.
-	local peelHandle = oven:FindFirstChild("PeelHandle") :: Part?
-	local peelPaddle = oven:FindFirstChild("PeelPaddle") :: Part?
 	local peelX = -bx / 2 - 0.28
-	if peelHandle then
-		peelHandle.CFrame = CFrame.new(origin + Vector3.new(peelX, 2.35, 1.3))
-			* CFrame.Angles(math.rad(-8), 0, math.rad(-10))
-	end
-	if peelPaddle then
-		peelPaddle.CFrame = CFrame.new(origin + Vector3.new(peelX - 0.22, 0.85, 1.5))
-			* CFrame.Angles(math.rad(-8), 0, math.rad(-10))
-	end
+	placePart(
+		oven,
+		"PeelHandle",
+		CFrame.new(origin + Vector3.new(peelX, 2.35, 1.3)) * CFrame.Angles(math.rad(-8), 0, math.rad(-10))
+	)
+	placePart(
+		oven,
+		"PeelPaddle",
+		CFrame.new(origin + Vector3.new(peelX - 0.22, 0.85, 1.5)) * CFrame.Angles(math.rad(-8), 0, math.rad(-10))
+	)
 end
 
 -- Construit le four à pizza complet et renvoie ses visuels (enseigne, invitations, présentoir, état).
@@ -10801,8 +10074,34 @@ function Oven.createOven(
 
 	local origin = Vector3.new(center.X, PLOT_TOP, center.Z + OVEN_Z)
 
-	-- Pièces principales requises par l'étape 4 (contrats de noms conservés).
-	local base = Common.createPart(
+	-- Raccourcis locaux : position relative au pied du four.
+	-- Toutes les pièces du four sont décoratives (sans collision, sans contact, sans requête) ;
+	-- seul castShadow = true garde une ombre sur l'arche de retrait.
+	local function decor(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?,
+		castShadow: boolean?
+	): Part
+		return Common.createPart(oven, name, size, origin + offset, color, material, shape, nil, castShadow)
+	end
+	local function decorCF(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?,
+		castShadow: boolean?
+	): Part
+		return Common.createPartCF(oven, name, size, cf, color, material, shape, nil, castShadow)
+	end
+
+	-- Pièce principale requise par l'étape 4 (seule pièce du four qui bloque le joueur).
+	local base = Common.createSolid(
 		oven,
 		"Base",
 		Vector3.new(8.0, 4.6, 7.0),
@@ -10810,11 +10109,10 @@ function Oven.createOven(
 		COLOR_OVEN,
 		Enum.Material.Brick
 	)
-	local dome = Common.createPart(
-		oven,
+	local dome = decor(
 		"Dome",
 		Vector3.new(7.4, 4.2, 7.4),
-		origin + Vector3.new(0, 5.2, 0),
+		Vector3.new(0, 5.2, 0),
 		COLOR_OVEN,
 		Enum.Material.Brick,
 		Enum.PartType.Ball
@@ -10823,47 +10121,14 @@ function Oven.createOven(
 	local domeMesh = Instance.new("SpecialMesh")
 	domeMesh.MeshType = Enum.MeshType.Sphere
 	domeMesh.Parent = dome
-	Common.createPart(
-		oven,
-		"Chimney",
-		Vector3.new(1.4, 3.0, 1.4),
-		origin + Vector3.new(1.6, 7.51, -1.2),
-		COLOR_OVEN_DARK,
-		Enum.Material.Brick
-	)
-	local opening = Common.createPart(
-		oven,
-		"Opening",
-		Vector3.new(3.4, 2.4, 0.3),
-		origin + Vector3.new(0, 1.9, 3.6),
-		COLOR_OPENING,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
-	)
-	local fire = Common.createPart(
-		oven,
-		"Fire",
-		Vector3.new(2.4, 0.6, 0.2),
-		origin + Vector3.new(0, 1.05, 3.78),
-		COLOR_FIRE,
-		Enum.Material.Neon,
-		nil,
-		false
-	)
+	decor("Chimney", Vector3.new(1.4, 3.0, 1.4), Vector3.new(1.6, 7.51, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
+	local opening = decor("Opening", Vector3.new(3.4, 2.4, 0.3), Vector3.new(0, 1.9, 3.6), COLOR_OPENING, Enum.Material.SmoothPlastic)
+	local fire = decor("Fire", Vector3.new(2.4, 0.6, 0.2), Vector3.new(0, 1.05, 3.78), COLOR_FIRE, Enum.Material.Neon)
 
 	-- Liseré doré (4 côtés, caché au palier 1).
 	for _, trimName in { "Trim", "TrimBack", "TrimLeft", "TrimRight" } do
-		local trimPart = Common.createPart(
-			oven,
-			trimName,
-			Vector3.new(8.2, 0.24, 0.2),
-			origin + Vector3.new(0, 4.45, 3.58),
-			COLOR_TRIM_GOLD,
-			Enum.Material.Neon,
-			nil,
-			false
-		)
+		local trimPart =
+			decor(trimName, Vector3.new(8.2, 0.24, 0.2), Vector3.new(0, 4.45, 3.58), COLOR_TRIM_GOLD, Enum.Material.Neon)
 		trimPart.Transparency = 1
 	end
 
@@ -10890,126 +10155,56 @@ function Oven.createOven(
 	takePrompt.Enabled = false
 	takePrompt.Parent = displayStand
 
-	-- Éléments architecturaux coordonnés du four.
-	Common.createPart(
-		oven,
-		"Plinth",
-		Vector3.new(8.5, 0.45, 7.5),
-		origin + Vector3.new(0, 0.225, 0),
-		COLOR_PLINTH,
-		Enum.Material.Slate
-	)
-	Common.createPart(
-		oven,
-		"HearthLedge",
-		Vector3.new(4.8, 0.32, 1.1),
-		origin + Vector3.new(0, 0.62, 3.95),
-		COLOR_STONE_TRIM,
-		Enum.Material.Marble
-	)
-	Common.createPart(
-		oven,
-		"ArchLeft",
-		Vector3.new(0.55, 2.7, 0.42),
-		origin + Vector3.new(-1.95, 1.95, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"ArchRight",
-		Vector3.new(0.55, 2.7, 0.42),
-		origin + Vector3.new(1.95, 1.95, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"ArchTop",
-		Vector3.new(4.45, 0.52, 0.48),
-		origin + Vector3.new(0, 3.32, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"Keystone",
-		Vector3.new(0.7, 0.72, 0.52),
-		origin + Vector3.new(0, 3.45, 3.74),
-		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
+	-- Éléments architecturaux coordonnés du four (décoratifs).
+	decor("Plinth", Vector3.new(8.5, 0.45, 7.5), Vector3.new(0, 0.225, 0), COLOR_PLINTH, Enum.Material.Slate)
+	decor("HearthLedge", Vector3.new(4.8, 0.32, 1.1), Vector3.new(0, 0.62, 3.95), COLOR_STONE_TRIM, Enum.Material.Marble)
+	decor("ArchLeft", Vector3.new(0.55, 2.7, 0.42), Vector3.new(-1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("ArchRight", Vector3.new(0.55, 2.7, 0.42), Vector3.new(1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("ArchTop", Vector3.new(4.45, 0.52, 0.48), Vector3.new(0, 3.32, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("Keystone", Vector3.new(0.7, 0.72, 0.52), Vector3.new(0, 3.45, 3.74), COLOR_ACCENT_BRICK, Enum.Material.Brick)
 	-- Bandeau de pierre à la base, corniche sous le dôme et lueur du foyer.
-	Common.createPart(
-		oven,
-		"BaseBand",
-		Vector3.new(8.12, 0.3, 7.12),
-		origin + Vector3.new(0, 0.62, 0),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"BaseCornice",
-		Vector3.new(8.34, 0.34, 7.34),
-		origin + Vector3.new(0, 4.48, 0),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
+	decor("BaseBand", Vector3.new(8.12, 0.3, 7.12), Vector3.new(0, 0.62, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("BaseCornice", Vector3.new(8.34, 0.34, 7.34), Vector3.new(0, 4.48, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	local fireGlow = decor(
 		"FireGlow",
 		Vector3.new(2.2, 1.4, 0.4),
-		origin + Vector3.new(0, 1.18, 3.76),
+		Vector3.new(0, 1.18, 3.76),
 		Color3.fromRGB(255, 128, 28),
-		Enum.Material.Neon,
-		nil,
-		false
-	).Transparency = 0.35
+		Enum.Material.Neon
+	)
+	fireGlow.Transparency = 0.35
 	-- Petites braises incandescentes sur le devant du foyer.
-	for i, coalOffset in { Vector3.new(-0.9, 0.98, 3.95), Vector3.new(-0.3, 0.92, 4.0), Vector3.new(0.4, 0.96, 3.98), Vector3.new(1.0, 0.9, 3.92) } do
-		Common.createPart(
-			oven,
+	local coalOffsets = {
+		Vector3.new(-0.9, 0.98, 3.95),
+		Vector3.new(-0.3, 0.92, 4.0),
+		Vector3.new(0.4, 0.96, 3.98),
+		Vector3.new(1.0, 0.9, 3.92),
+	}
+	for i, coalOffset in coalOffsets do
+		decor(
 			"HearthCoal" .. i,
 			Vector3.new(0.24, 0.2, 0.24),
-			origin + coalOffset,
+			coalOffset,
 			Color3.fromRGB(255, 104, 24),
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
-	Common.createPart(
-		oven,
+	decor(
 		"FireLog1",
 		Vector3.new(0.28, 0.28, 1.8),
-		origin + Vector3.new(-0.3, 0.9, 3.72),
+		Vector3.new(-0.3, 0.9, 3.72),
 		Color3.fromRGB(48, 32, 24),
 		Enum.Material.Wood,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
-	Common.createPart(
-		oven,
+	decor(
 		"FireLog2",
 		Vector3.new(0.28, 0.28, 1.8),
-		origin + Vector3.new(0.3, 0.9, 3.72),
+		Vector3.new(0.3, 0.9, 3.72),
 		Color3.fromRGB(48, 32, 24),
 		Enum.Material.Wood,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 
 	local domeBand = Common.createUprightCylinder(
@@ -11019,75 +10214,34 @@ function Oven.createOven(
 		0.32,
 		origin + Vector3.new(0, 4.76, 0),
 		COLOR_TRIM_GOLD,
-		Enum.Material.Metal,
-		false
+		Enum.Material.Metal
 	)
 	domeBand.Transparency = 1
-	local crest = Common.createPartCF(
-		oven,
+	local crest = decorCF(
 		"TierCrest",
 		Vector3.new(0.24, 0.85, 0.85),
 		CFrame.new(origin + Vector3.new(0, 4.02, 3.78)) * CFrame.Angles(0, math.pi / 2, 0),
 		COLOR_BRONZE,
 		Enum.Material.Metal,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 	crest.Transparency = 1
 
-	Common.createPart(
-		oven,
-		"ChimneyFlue",
-		Vector3.new(1.85, 0.75, 1.85),
-		origin + Vector3.new(1.6, 6.46, -1.2),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	local chimneyCap = Common.createPart(
-		oven,
-		"ChimneyCap",
-		Vector3.new(2.05, 0.26, 2.05),
-		origin + Vector3.new(1.6, 9.46, -1.2),
-		COLOR_PLINTH,
-		Enum.Material.Slate,
-		nil,
-		false
-	)
+	decor("ChimneyFlue", Vector3.new(1.85, 0.75, 1.85), Vector3.new(1.6, 6.46, -1.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	local chimneyCap =
+		decor("ChimneyCap", Vector3.new(2.05, 0.26, 2.05), Vector3.new(1.6, 9.46, -1.2), COLOR_PLINTH, Enum.Material.Slate)
 	for i = 1, 4 do
-		Common.createPart(
-			oven,
-			"ChimneyStrut" .. i,
-			Vector3.new(0.18, 0.44, 0.18),
-			origin + Vector3.new(1.6, 9.24, -1.2),
-			COLOR_OVEN_DARK,
-			Enum.Material.Brick,
-			nil,
-			false
-		)
+		decor("ChimneyStrut" .. i, Vector3.new(0.18, 0.44, 0.18), Vector3.new(1.6, 9.24, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
 	end
 
 	-- Pelle à pizza en bois appuyée sur le côté gauche.
-	Common.createPart(
-		oven,
-		"PeelHandle",
-		Vector3.new(0.14, 3.2, 0.14),
-		origin + Vector3.new(-4.28, 2.35, 1.3),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
+	decor("PeelHandle", Vector3.new(0.14, 3.2, 0.14), Vector3.new(-4.28, 2.35, 1.3), COLOR_WOOD_MED, Enum.Material.Wood)
+	decor(
 		"PeelPaddle",
 		Vector3.new(0.12, 1.35, 1.2),
-		origin + Vector3.new(-4.5, 0.85, 1.5),
+		Vector3.new(-4.5, 0.85, 1.5),
 		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
+		Enum.Material.WoodPlanks
 	)
 
 	-- Braises (ParticleEmitter enfant de Opening).
@@ -11124,7 +10278,7 @@ function Oven.createOven(
 	smoke.Enabled = true
 	smoke.Parent = chimneyCap
 
-	-- Lumière du feu (PointLight enfant de Fire).
+	-- Lumière du feu (PointLight enfant de Fire, seule lumière du four avec l'enseigne de retrait).
 	local fireLight = Common.addPointLight(fire, "FireLight", Color3.fromRGB(255, 145, 45), 0.8, 8)
 	fireLight:SetAttribute("BaseBrightness", 0.8)
 
@@ -11150,49 +10304,39 @@ function Oven.createOven(
 	-- Arche « RETRAIT DES PIZZAS » devant le présentoir (repère de pickup lisible).
 	-- Hauteur libre de 5,8 studs sous le panneau : un avatar passe sans le traverser.
 	local archZ = 4.6 -- par rapport à l'origine du four (z = center.Z - 1,4)
-	for _, ax in { 5.4, 11.6 } do
-		local post = Common.createPart(
-			ooven,
-			"PickupArchPost" .. (if ax < 8 then "W" else "E"),
+	for _, spec in { { tag = "W", x = 5.4 }, { tag = "E", x = 11.6 } } do
+		decor(
+			"PickupArchPost" .. spec.tag,
 			Vector3.new(0.26, 6.8, 0.26),
-			origin + Vector3.new(ax, 3.4, archZ),
+			Vector3.new(spec.x, 3.4, archZ),
 			COLOR_WOOD_DARK,
 			Enum.Material.Wood,
 			nil,
-			false
+			true
 		)
-		post.CastShadow = true
-		Common.createPart(
-			ooven,
-			"PickupArchFoot" .. (if ax < 8 then "W" else "E"),
+		decor(
+			"PickupArchFoot" .. spec.tag,
 			Vector3.new(0.5, 0.2, 0.5),
-			origin + Vector3.new(ax, 0.1, archZ),
+			Vector3.new(spec.x, 0.1, archZ),
 			COLOR_IRON,
-			Enum.Material.Metal,
-			nil,
-			false
+			Enum.Material.Metal
 		)
 	end
-	local pickupBeam = Common.createPart(
-		ooven,
+	decor(
 		"PickupArchBeam",
 		Vector3.new(6.8, 0.3, 0.32),
-		origin + Vector3.new(8.5, 6.88, archZ),
+		Vector3.new(8.5, 6.88, archZ),
 		COLOR_WOOD_DARK,
 		Enum.Material.Wood,
 		nil,
-		false
+		true
 	)
-	pickupBeam.CastShadow = true
-	local pickupBoard = Common.createPart(
-		ooven,
+	local pickupBoard = decor(
 		"PickupSignBoard",
 		Vector3.new(4.9, 0.92, 0.14),
-		origin + Vector3.new(8.5, 6.28, archZ),
+		Vector3.new(8.5, 6.28, archZ),
 		COLOR_SIGN,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
+		Enum.Material.SmoothPlastic
 	)
 	Common.addSurfaceText(
 		pickupBoard,
@@ -11212,17 +10356,15 @@ function Oven.createOven(
 		Enum.Font.GothamBold,
 		0.05
 	)
-	Common.addPointLight(pickupBoard, "PickupSignLight", Color3.fromRGB(255, 214, 150), 0.6, 9)
+	Common.addPointLight(pickupBoard, "PickupSignLight", Color3.fromRGB(255, 214, 150), 0.5, 6)
 	for i = 0, 5 do
-		Common.createPart(
-			ooven,
+		decor(
 			"PickupBulb" .. i,
 			Vector3.new(0.2, 0.2, 0.2),
-			origin + Vector3.new(5.9 + i * 1.04, 6.6, archZ + 0.12),
+			Vector3.new(5.9 + i * 1.04, 6.6, archZ + 0.12),
 			COLOR_NEON_WARM,
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 
@@ -11327,6 +10469,8 @@ return Oven
 	PlotBuilder.Terrace (module serveur)
 	Construit la terrasse repas à gauche de la parcelle : tables bistrot
 	(plateau, nappe, bougie, bouteille, assiette) et chaises.
+	Seuls le pied et le plateau des tables ainsi que l'assise des chaises bloquent le joueur ;
+	les accessoires et les décors de table sont sans collision, sans requête et sans ombre.
 	Les deux premières tables existent dès le départ ; les suivantes s'ajoutent
 	avec l'amélioration « Terrasse » (PlotBuilder.addDiningTable).
 	Ne décide de rien : aucun gameplay ici.
@@ -11350,6 +10494,9 @@ local COLOR_FLOWER_RED = Common.COLOR_FLOWER_RED
 local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
 local PLOT_TOP = Common.PLOT_TOP
 
+local COLOR_GLASS = Color3.fromRGB(196, 226, 236)
+local COLOR_WINE = Color3.fromRGB(58, 118, 52)
+
 -- Positions (x, z) des tables par rapport au centre de la parcelle.
 -- Tables 1 et 2 : terrasse bois d'origine. Table 3 : prolongement de la terrasse (côté gauche).
 -- Table 4 : nouvelle terrasse de l'autre côté de l'allée centrale (côté droit, devant le comptoir).
@@ -11365,62 +10512,28 @@ local function createBistroChair(parent: Instance, name: string, seatPos: Vector
 	local chair = Instance.new("Model")
 	chair.Name = name
 
+	local function part(partName: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createPart(chair, partName, size, seatPos + offset, color, material)
+	end
+	local function solid(partName: string, size: Vector3, offset: Vector3, color: Color3, material: Enum.Material): Part
+		return Common.createSolid(chair, partName, size, seatPos + offset, color, material)
+	end
+
+	-- Pieds et dossier décoratifs (sans collision) ; seule l'assise bloque le joueur.
 	for _, lx in { -0.5, 0.5 } do
 		for _, lz in { -0.5, 0.5 } do
-			Common.createPart(
-				chair,
-				"Leg",
-				Vector3.new(0.16, 1.2, 0.16),
-				seatPos + Vector3.new(lx, 0.6, lz),
-				COLOR_WOOD_DARK,
-				Enum.Material.Wood
-			)
+			part("Leg", Vector3.new(0.16, 1.2, 0.16), Vector3.new(lx, 0.6, lz), COLOR_WOOD_DARK, Enum.Material.Wood)
 		end
 	end
-	Common.createPart(
-		chair,
-		"SeatFrame",
-		Vector3.new(1.25, 0.18, 1.25),
-		seatPos + Vector3.new(0, 1.26, 0),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createPart(
-		chair,
-		"Cushion",
-		Vector3.new(1.12, 0.14, 1.12),
-		seatPos + Vector3.new(0, 1.4, 0),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric
-	)
+	solid("SeatFrame", Vector3.new(1.25, 0.18, 1.25), Vector3.new(0, 1.26, 0), COLOR_WOOD_MED, Enum.Material.Wood)
+	part("Cushion", Vector3.new(1.12, 0.14, 1.12), Vector3.new(0, 1.4, 0), COLOR_ITALY_RED, Enum.Material.Fabric)
 
 	local backZ = facingSignZ * 0.54
 	for _, bx in { -0.5, 0.5 } do
-		Common.createPart(
-			chair,
-			"BackPost",
-			Vector3.new(0.15, 1.45, 0.15),
-			seatPos + Vector3.new(bx, 2.02, backZ),
-			COLOR_WOOD_DARK,
-			Enum.Material.Wood
-		)
+		part("BackPost", Vector3.new(0.15, 1.45, 0.15), Vector3.new(bx, 2.02, backZ), COLOR_WOOD_DARK, Enum.Material.Wood)
 	end
-	Common.createPart(
-		chair,
-		"BackSlat1",
-		Vector3.new(1.05, 0.22, 0.1),
-		seatPos + Vector3.new(0, 2.15, backZ),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createPart(
-		chair,
-		"BackSlat2",
-		Vector3.new(1.05, 0.24, 0.1),
-		seatPos + Vector3.new(0, 2.58, backZ),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
+	part("BackSlat1", Vector3.new(1.05, 0.22, 0.1), Vector3.new(0, 2.15, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
+	part("BackSlat2", Vector3.new(1.05, 0.24, 0.1), Vector3.new(0, 2.58, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
 
 	chair.Parent = parent
 end
@@ -11440,240 +10553,99 @@ function Terrace.buildDiningTable(plot: Model, center: Vector3, index: number): 
 	tableModel.Name = "DiningTable" .. index
 	local base = center + Vector3.new(offset.X, PLOT_TOP, offset.Z)
 
-	-- Pied en fonte en croix + fût central.
-	Common.createPart(
-		tableModel,
-		"FootCrossX",
-		Vector3.new(1.9, 0.14, 0.34),
-		base + Vector3.new(0, 0.07, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
-	Common.createPart(
-		tableModel,
-		"FootCrossZ",
-		Vector3.new(0.34, 0.14, 1.9),
-		base + Vector3.new(0, 0.07, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"Pedestal",
-		0.38,
-		2.15,
-		base + Vector3.new(0, 1.14, 0),
-		COLOR_IRON,
-		Enum.Material.Metal
-	)
+	-- Raccourcis locaux : offset relatif au pied de la table.
+	local function part(
+		partName: string,
+		size: Vector3,
+		rel: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?
+	): Part
+		return Common.createPart(tableModel, partName, size, base + rel, color, material, shape)
+	end
+	local function partCF(partName: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
+		return Common.createPartCF(tableModel, partName, size, cf, color, material)
+	end
+	local function cyl(
+		partName: string,
+		diameter: number,
+		height: number,
+		rel: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		isSolid: boolean?
+	): Part
+		return Common.createUprightCylinder(tableModel, partName, diameter, height, base + rel, color, material, isSolid == true)
+	end
 
-	-- Plateau rond bois + nappe blanche + chemin de table rouge italien.
-	Common.createUprightCylinder(
-		tableModel,
-		"WoodTop",
-		3.3,
-		0.22,
-		base + Vector3.new(0, 2.26, 0),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"ClothBase",
-		3.36,
-		0.1,
-		base + Vector3.new(0, 2.4, 0),
-		COLOR_ITALY_WHITE,
-		Enum.Material.Fabric
-	)
-	Common.createPart(
-		tableModel,
-		"ClothRunner",
-		Vector3.new(1.1, 0.12, 3.15),
-		base + Vector3.new(0, 2.42, 0),
-		COLOR_ITALY_RED,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
+	-- Pied en fonte en croix (décor au sol) + fût central et plateau (solides).
+	part("FootCrossX", Vector3.new(1.9, 0.14, 0.34), Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
+	part("FootCrossZ", Vector3.new(0.34, 0.14, 1.9), Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
+	cyl("Pedestal", 0.38, 2.15, Vector3.new(0, 1.14, 0), COLOR_IRON, Enum.Material.Metal, true)
+	cyl("WoodTop", 3.3, 0.22, Vector3.new(0, 2.26, 0), COLOR_WOOD_MED, Enum.Material.Wood, true)
 
-	-- Bougie en pot + bouteille verte + assiette.
-	local jar = Common.createUprightCylinder(
-		tableModel,
-		"CandleJar",
-		0.32,
-		0.42,
-		base + Vector3.new(0, 2.68, 0),
-		COLOR_WARM_LAMP,
-		Enum.Material.Neon,
-		false
-	)
-	Common.addPointLight(jar, "CandleLight", Color3.fromRGB(255, 208, 120), 0.35, 6)
-	Common.createUprightCylinder(
-		tableModel,
-		"WineBottle",
-		0.28,
-		0.92,
-		base + Vector3.new(0.68, 2.93, -0.42),
-		Color3.fromRGB(58, 118, 52),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"WineNeck",
-		0.12,
-		0.32,
-		base + Vector3.new(0.68, 3.52, -0.42),
-		Color3.fromRGB(58, 118, 52),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"Plate",
-		0.85,
-		0.08,
-		base + Vector3.new(-0.55, 2.52, 0.65),
-		COLOR_ITALY_WHITE,
-		Enum.Material.SmoothPlastic,
-		false
-	)
+	-- Nappe blanche + chemin de table rouge italien.
+	cyl("ClothBase", 3.36, 0.1, Vector3.new(0, 2.4, 0), COLOR_ITALY_WHITE, Enum.Material.Fabric)
+	part("ClothRunner", Vector3.new(1.1, 0.12, 3.15), Vector3.new(0, 2.42, 0), COLOR_ITALY_RED, Enum.Material.Fabric)
+
+	-- Bougie en pot (lumière réduite) + bouteille verte + assiette.
+	local jar = cyl("CandleJar", 0.32, 0.42, Vector3.new(0, 2.68, 0), COLOR_WARM_LAMP, Enum.Material.Neon)
+	Common.addPointLight(jar, "CandleLight", Color3.fromRGB(255, 208, 120), 0.3, 4.5)
+	cyl("WineBottle", 0.28, 0.92, Vector3.new(0.68, 2.93, -0.42), COLOR_WINE, Enum.Material.Glass)
+	cyl("WineNeck", 0.12, 0.32, Vector3.new(0.68, 3.52, -0.42), COLOR_WINE, Enum.Material.Glass)
+	cyl("Plate", 0.85, 0.08, Vector3.new(-0.55, 2.52, 0.65), COLOR_ITALY_WHITE, Enum.Material.SmoothPlastic)
 
 	-- Accessoires de table (petits décors non collisionnables, sans ombre).
-	local card = Common.createPartCF(
-		tableModel,
+	local card = partCF(
 		"MenuCard",
 		Vector3.new(0.44, 0.34, 0.08),
 		CFrame.new(base + Vector3.new(-0.98, 2.62, -0.38)) * CFrame.Angles(math.rad(-26), math.rad(28), 0),
 		COLOR_CREAM,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
+		Enum.Material.SmoothPlastic
 	)
 	Common.addSurfaceText(card, Enum.NormalId.Back, "MENU", COLOR_CREAM, Color3.fromRGB(60, 44, 34), Enum.Font.GothamBold, 1)
-	-- Salière et poivrière.
-	Common.createUprightCylinder(
-		tableModel,
-		"SaltShaker",
-		0.15,
-		0.3,
-		base + Vector3.new(0.78, 2.62, 0.55),
-		COLOR_CREAM,
-		Enum.Material.SmoothPlastic,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"PepperShaker",
-		0.15,
-		0.3,
-		base + Vector3.new(0.98, 2.62, 0.34),
-		COLOR_IRON,
-		Enum.Material.Metal,
-		false
-	)
-	-- Deux verres à eau.
-	Common.createUprightCylinder(
-		tableModel,
-		"GlassNorth",
-		0.2,
-		0.32,
-		base + Vector3.new(0.35, 2.63, 0.88),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"GlassSouth",
-		0.2,
-		0.32,
-		base + Vector3.new(-0.78, 2.63, -0.62),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
+	-- Salière, poivrière et deux verres à eau.
+	cyl("SaltShaker", 0.15, 0.3, Vector3.new(0.78, 2.62, 0.55), COLOR_CREAM, Enum.Material.SmoothPlastic)
+	cyl("PepperShaker", 0.15, 0.3, Vector3.new(0.98, 2.62, 0.34), COLOR_IRON, Enum.Material.Metal)
+	cyl("GlassNorth", 0.2, 0.32, Vector3.new(0.35, 2.63, 0.88), COLOR_GLASS, Enum.Material.Glass)
+	cyl("GlassSouth", 0.2, 0.32, Vector3.new(-0.78, 2.63, -0.62), COLOR_GLASS, Enum.Material.Glass)
 	-- Porte-serviettes, corbeille de pain et vase de fleurs.
-	Common.createPart(
-		tableModel,
-		"NapkinHolder",
-		Vector3.new(0.28, 0.18, 0.16),
-		base + Vector3.new(-0.18, 2.56, -0.92),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
-	)
-	Common.createPart(
-		tableModel,
-		"Napkins",
-		Vector3.new(0.24, 0.22, 0.08),
-		base + Vector3.new(-0.18, 2.63, -0.92),
-		COLOR_CREAM,
-		Enum.Material.Fabric,
-		nil,
-		false
-	)
-	Common.createUprightCylinder(
-		tableModel,
-		"BreadBasket",
-		0.44,
-		0.18,
-		base + Vector3.new(0.92, 2.55, 0.88),
-		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		false
-	)
-	Common.createPart(
-		tableModel,
+	part("NapkinHolder", Vector3.new(0.28, 0.18, 0.16), Vector3.new(-0.18, 2.56, -0.92), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part("Napkins", Vector3.new(0.24, 0.22, 0.08), Vector3.new(-0.18, 2.63, -0.92), COLOR_CREAM, Enum.Material.Fabric)
+	cyl("BreadBasket", 0.44, 0.18, Vector3.new(0.92, 2.55, 0.88), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
 		"BreadLoaf",
 		Vector3.new(0.28, 0.2, 0.24),
-		base + Vector3.new(0.92, 2.72, 0.88),
+		Vector3.new(0.92, 2.72, 0.88),
 		Color3.fromRGB(214, 150, 80),
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createUprightCylinder(
-		tableModel,
-		"FlowerVase",
-		0.16,
-		0.32,
-		base + Vector3.new(-0.22, 2.63, 0.95),
-		Color3.fromRGB(196, 226, 236),
-		Enum.Material.Glass,
-		false
-	)
-	Common.createPart(
-		tableModel,
+	cyl("FlowerVase", 0.16, 0.32, Vector3.new(-0.22, 2.63, 0.95), COLOR_GLASS, Enum.Material.Glass)
+	part(
 		"VaseFlowerA",
 		Vector3.new(0.2, 0.2, 0.2),
-		base + Vector3.new(-0.22, 2.88, 0.95),
+		Vector3.new(-0.22, 2.88, 0.95),
 		COLOR_FLOWER_RED,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createPart(
-		tableModel,
+	part(
 		"VaseFlowerB",
 		Vector3.new(0.16, 0.16, 0.16),
-		base + Vector3.new(-0.1, 2.96, 0.88),
+		Vector3.new(-0.1, 2.96, 0.88),
 		COLOR_LEMON,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
-	Common.createPart(
-		tableModel,
+	part(
 		"VaseLeaf",
 		Vector3.new(0.22, 0.18, 0.22),
-		base + Vector3.new(-0.32, 2.84, 1.02),
+		Vector3.new(-0.32, 2.84, 1.02),
 		COLOR_FOLIAGE_B,
 		Enum.Material.Grass,
-		Enum.PartType.Ball,
-		false
+		Enum.PartType.Ball
 	)
 
 	-- Deux chaises bistrot face à face.
@@ -11692,17 +10664,15 @@ local function buildTerraceSignAndPots(plot: Model, center: Vector3)
 	local signModel = Instance.new("Model")
 	signModel.Name = "TerraceSign"
 	local postPos = center + Vector3.new(-5.05, PLOT_TOP, 9.5)
-	Common.createUprightCylinder(signModel, "Post", 0.18, 2.0, postPos + Vector3.new(0, 1.0, 0), COLOR_WOOD_DARK, Enum.Material.Wood, false)
-	Common.createUprightCylinder(signModel, "PostFoot", 0.5, 0.14, postPos + Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal, false)
+	Common.createUprightCylinder(signModel, "Post", 0.18, 2.0, postPos + Vector3.new(0, 1.0, 0), COLOR_WOOD_DARK, Enum.Material.Wood)
+	Common.createUprightCylinder(signModel, "PostFoot", 0.5, 0.14, postPos + Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
 	local board = Common.createPart(
 		signModel,
 		"Board",
 		Vector3.new(2.1, 0.58, 0.12),
 		postPos + Vector3.new(0, 2.05, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
+		Enum.Material.WoodPlanks
 	)
 	Common.addSurfaceText(board, Enum.NormalId.Front, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)
 	Common.addSurfaceText(board, Enum.NormalId.Back, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)

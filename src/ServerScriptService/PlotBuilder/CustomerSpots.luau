@@ -15,7 +15,7 @@ local CustomerSpots = {}
 
 local PLOT_TOP = Common.PLOT_TOP
 
--- Crée un repère invisible, ancré, sans collision et ignoré des raycasts.
+-- Crée un repère invisible, ancré, sans collision, sans contact, ignoré des raycasts et sans ombre.
 local function createMarker(parent: Instance, name: string, position: Vector3): Part
 	local marker = Instance.new("Part")
 	marker.Name = name
@@ -23,6 +23,8 @@ local function createMarker(parent: Instance, name: string, position: Vector3): 
 	marker.CanCollide = false
 	marker.CanTouch = false
 	marker.CanQuery = false
+	marker.CastShadow = false
+	marker.Massless = true
 	marker.Transparency = 1
 	marker.Size = Vector3.new(0.6, 0.6, 0.6)
 	marker.CFrame = CFrame.new(position)

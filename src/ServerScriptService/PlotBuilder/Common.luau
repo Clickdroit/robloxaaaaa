@@ -4,6 +4,12 @@
 	Palette visuelle, mesures et petites fonctions de construction partagées
 	par les modules du décor (four, décor, terrasse, assemblage).
 	Ne décide de rien : aucun gameplay ici.
+
+	Règle de performance : une pièce créée par createPart / createPartCF /
+	createUprightCylinder est décorative par défaut (ancrée, sans collision, sans
+	contact, ignorée des requêtes physiques et sans ombre). Seules les pièces
+	nécessaires au gameplay (sol, murs, four, comptoir, mobilier) passent par
+	createSolid / createSolidCF ou demandent canCollide = true.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -116,8 +122,10 @@ local PIZZA_THICKNESS = 0.4
 ------------------------------------------------------------------------------
 
 -- Crée un bloc ancré via un CFrame complet.
--- Un petit décor non collisionnable est aussi sans contact, sans requête de clic, sans masse
--- et sans ombre par défaut : cela garde de bonnes performances.
+-- Par défaut, la pièce est purement décorative : CanCollide = false, CanTouch = false,
+-- CanQuery = false et CastShadow = false (pas de coût de collision, de requête ni d'ombre).
+-- Mettre canCollide = true pour une pièce qui bloque le joueur ; castShadow permet de
+-- garder une ombre sur un décor visible (arche, poteau) sans activer la collision.
 local function createPartCF(
 	parent: Instance,
 	name: string,
@@ -130,10 +138,14 @@ local function createPartCF(
 	castShadow: boolean?
 ): Part
 	local part = Instance.new("Part")
-	local collide = if canCollide == nil then true else canCollide
+	local collide = canCollide == true
 	part.Name = name
 	part.Anchored = true
 	part.CanCollide = collide
+	part.CanTouch = false
+	part.CanQuery = collide
+	part.CastShadow = if castShadow == nil then collide else castShadow
+	part.Massless = not collide
 	part.Size = size
 	part.CFrame = cf
 	part.Color = color
@@ -141,17 +153,11 @@ local function createPartCF(
 	part.Shape = shape or Enum.PartType.Block
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
-	part.CastShadow = if castShadow == nil then collide else castShadow
-	if not collide then
-		part.CanTouch = false
-		part.CanQuery = false
-		part.Massless = true
-	end
 	part.Parent = parent
 	return part
 end
 
--- Crée une pièce simple positionnée par son centre.
+-- Crée une pièce simple positionnée par son centre (décorative par défaut).
 local function createPart(
 	parent: Instance,
 	name: string,
@@ -160,12 +166,43 @@ local function createPart(
 	color: Color3,
 	material: Enum.Material,
 	shape: Enum.PartType?,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
-	return createPartCF(parent, name, size, CFrame.new(position), color, material, shape, canCollide)
+	return createPartCF(parent, name, size, CFrame.new(position), color, material, shape, canCollide, castShadow)
+end
+
+-- Crée un bloc solide qui bloque le joueur (CanCollide et CanQuery actifs, sans contact).
+-- À réserver aux éléments nécessaires au gameplay : sol, murs, four, comptoir, mobilier.
+local function createSolidCF(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	castShadow: boolean?
+): Part
+	return createPartCF(parent, name, size, cf, color, material, shape, true, castShadow)
+end
+
+-- Crée un bloc solide positionné par son centre.
+local function createSolid(
+	parent: Instance,
+	name: string,
+	size: Vector3,
+	position: Vector3,
+	color: Color3,
+	material: Enum.Material,
+	shape: Enum.PartType?,
+	castShadow: boolean?
+): Part
+	return createSolidCF(parent, name, size, CFrame.new(position), color, material, shape, castShadow)
 end
 
 -- Crée un cylindre vertical (hauteur sur l'axe Y, diamètre sur X et Z).
+-- Décoratif par défaut ; passer canCollide = true pour un pied de table par exemple.
 local function createUprightCylinder(
 	parent: Instance,
 	name: string,
@@ -174,7 +211,8 @@ local function createUprightCylinder(
 	position: Vector3,
 	color: Color3,
 	material: Enum.Material,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
 	return createPartCF(
 		parent,
@@ -184,8 +222,39 @@ local function createUprightCylinder(
 		color,
 		material,
 		Enum.PartType.Cylinder,
-		canCollide
+		canCollide,
+		castShadow
 	)
+end
+
+-- Crée un MeshPart décoratif (préparation World.model.json et futurs décors) :
+-- sans collision, sans contact, sans requête, sans ombre, fidélité de collision « Box ».
+local function createDecorMeshPart(
+	parent: Instance,
+	name: string,
+	meshId: string,
+	size: Vector3,
+	cf: CFrame,
+	color: Color3,
+	material: Enum.Material?,
+	castShadow: boolean?
+): MeshPart
+	local mesh = Instance.new("MeshPart")
+	mesh.Name = name
+	mesh.MeshId = meshId
+	mesh.Anchored = true
+	mesh.CanCollide = false
+	mesh.CanTouch = false
+	mesh.CanQuery = false
+	mesh.Massless = true
+	mesh.CastShadow = castShadow == true
+	mesh.CollisionFidelity = Enum.CollisionFidelity.Box
+	mesh.Size = size
+	mesh.CFrame = cf
+	mesh.Color = color
+	mesh.Material = material or Enum.Material.SmoothPlastic
+	mesh.Parent = parent
+	return mesh
 end
 
 -- Crée une source lumineuse chaude discrète (sans ombres dynamiques pour la performance).
@@ -256,9 +325,7 @@ local function createStringLights(
 			Vector3.new(0.05, 0.05, length),
 			CFrame.lookAt(mid, p2),
 			COLOR_IRON,
-			Enum.Material.SmoothPlastic,
-			nil,
-			false
+			Enum.Material.SmoothPlastic
 		)
 	end
 	for i = 1, count do
@@ -270,12 +337,10 @@ local function createStringLights(
 			pointAt(t) - Vector3.new(0, 0.16, 0),
 			bulbColor,
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
-		bulb.CastShadow = false
 		if withLight == true and i == math.ceil(count / 2) then
-			addPointLight(bulb, "StringLight", bulbColor, 0.8, 12)
+			addPointLight(bulb, "StringLight", bulbColor, 0.7, 8)
 		end
 	end
 	model.Parent = parent
@@ -300,8 +365,7 @@ local function createPottedPlant(
 		0.85 * s,
 		basePos + Vector3.new(0, 0.425 * s, 0),
 		COLOR_TERRACOTTA,
-		Enum.Material.Brick,
-		false
+		Enum.Material.Brick
 	)
 	createUprightCylinder(
 		model,
@@ -310,8 +374,7 @@ local function createPottedPlant(
 		0.16 * s,
 		basePos + Vector3.new(0, 0.87 * s, 0),
 		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick,
-		false
+		Enum.Material.Brick
 	)
 	createUprightCylinder(
 		model,
@@ -320,8 +383,7 @@ local function createPottedPlant(
 		0.08 * s,
 		basePos + Vector3.new(0, 0.93 * s, 0),
 		COLOR_SOIL,
-		Enum.Material.Ground,
-		false
+		Enum.Material.Ground
 	)
 	createUprightCylinder(
 		model,
@@ -330,10 +392,9 @@ local function createPottedPlant(
 		1.1 * s,
 		basePos + Vector3.new(0, 1.45 * s, 0),
 		COLOR_WOOD_DARK,
-		Enum.Material.Wood,
-		false
+		Enum.Material.Wood
 	)
-	local foliage = {
+	local foliage: { { offset: Vector3, size: number } } = {
 		{ offset = Vector3.new(0, 2.05, 0), size = 1.25 },
 		{ offset = Vector3.new(0.38, 1.75, 0.18), size = 0.9 },
 		{ offset = Vector3.new(-0.34, 1.78, -0.2), size = 0.86 },
@@ -347,8 +408,7 @@ local function createPottedPlant(
 			basePos + leaf.offset * s,
 			if i % 2 == 0 then COLOR_FOLIAGE_A else COLOR_OLIVE,
 			Enum.Material.Grass,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 	if withFruit == true then
@@ -365,8 +425,7 @@ local function createPottedPlant(
 				basePos + fruitPos * s,
 				COLOR_LEMON,
 				Enum.Material.SmoothPlastic,
-				Enum.PartType.Ball,
-				false
+				Enum.PartType.Ball
 			)
 		end
 	end
@@ -423,16 +482,14 @@ local function createWallLantern(
 )
 	local model = Instance.new("Model")
 	model.Name = name
-	createPart(model, "BracketPlate", Vector3.new(0.35, 0.7, 0.35), pos, COLOR_IRON, Enum.Material.Metal, nil, false)
+	createPart(model, "BracketPlate", Vector3.new(0.35, 0.7, 0.35), pos, COLOR_IRON, Enum.Material.Metal)
 	createPart(
 		model,
 		"BracketArm",
 		Vector3.new(math.abs(outDir.X) * 0.55 + 0.14, 0.14, math.abs(outDir.Z) * 0.55 + 0.14),
 		pos + outDir * 0.32 + Vector3.new(0, 0.18, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	local glassPos = pos + outDir * 0.52 + Vector3.new(0, -0.22, 0)
 	local glass = createPart(
@@ -441,9 +498,7 @@ local function createWallLantern(
 		Vector3.new(0.55, 0.7, 0.55),
 		glassPos,
 		COLOR_WARM_LAMP,
-		Enum.Material.Neon,
-		nil,
-		false
+		Enum.Material.Neon
 	)
 	createPart(
 		model,
@@ -451,9 +506,7 @@ local function createWallLantern(
 		Vector3.new(0.75, 0.16, 0.75),
 		glassPos + Vector3.new(0, 0.42, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	createPart(
 		model,
@@ -461,9 +514,7 @@ local function createWallLantern(
 		Vector3.new(0.5, 0.12, 0.5),
 		glassPos + Vector3.new(0, -0.4, 0),
 		COLOR_IRON,
-		Enum.Material.Metal,
-		nil,
-		false
+		Enum.Material.Metal
 	)
 	addPointLight(glass, "LampLight", Color3.fromRGB(255, 212, 132), brightness, range)
 	model.Parent = parent
@@ -531,7 +582,10 @@ Common.PIZZA_RADIUS = PIZZA_RADIUS
 Common.PIZZA_THICKNESS = PIZZA_THICKNESS
 Common.createPartCF = createPartCF
 Common.createPart = createPart
+Common.createSolidCF = createSolidCF
+Common.createSolid = createSolid
 Common.createUprightCylinder = createUprightCylinder
+Common.createDecorMeshPart = createDecorMeshPart
 Common.addPointLight = addPointLight
 Common.addSpotLight = addSpotLight
 Common.addSurfaceText = addSurfaceText
