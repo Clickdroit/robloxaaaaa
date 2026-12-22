@@ -3,6 +3,9 @@
 	PlotBuilder.Oven (module serveur)
 	Construit le four à pizza napolitain, son présentoir et son enseigne,
 	et applique les paliers visuels du four selon son niveau.
+	Seule la base du four bloque le joueur ; le reste (dôme, cheminée, linteaux, arche de
+	retrait, présentoir, pizzas) est décoratif, sans contact ni requête physique.
+	Les lumières secondaires ont une portée réduite et aucune ombre dynamique.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -98,6 +101,43 @@ function Oven.setPizzaOrder(pizza: Model, orderId: string)
 	end
 end
 
+-- Retrouve une pièce du four par son nom (nil si elle n'existe pas).
+local function findPart(oven: Instance, name: string): Part?
+	local child = oven:FindFirstChild(name)
+	if child and child:IsA("Part") then
+		return child
+	end
+	return nil
+end
+
+-- Déplace une pièce du four si elle existe.
+local function movePart(oven: Instance, name: string, position: Vector3): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.Position = position
+	end
+	return part
+end
+
+-- Redimensionne et déplace une pièce du four si elle existe.
+local function resizePart(oven: Instance, name: string, size: Vector3, position: Vector3): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.Size = size
+		part.Position = position
+	end
+	return part
+end
+
+-- Replace une pièce du four avec une orientation complète.
+local function placePart(oven: Instance, name: string, cf: CFrame): Part?
+	local part = findPart(oven, name)
+	if part then
+		part.CFrame = cf
+	end
+	return part
+end
+
 local function createPizza(parent: Instance, name: string, position: Vector3): Model
 	local pizza = Instance.new("Model")
 	pizza.Name = name
@@ -108,18 +148,16 @@ local function createPizza(parent: Instance, name: string, position: Vector3): M
 		position,
 		COLOR_PIZZA,
 		Enum.Material.SmoothPlastic,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 	base.CFrame = CFrame.new(position) * CFrame.fromEulerAnglesXYZ(0, 0, math.rad(90))
 
-	for index, offset in
-		{
-			Vector3.new(0.5, 0.2, -0.4),
-			Vector3.new(-0.4, 0.2, 0.5),
-			Vector3.new(-0.2, 0.2, -0.5),
-		}
-	do
+	local pepperoniOffsets = {
+		Vector3.new(0.5, 0.2, -0.4),
+		Vector3.new(-0.4, 0.2, 0.5),
+		Vector3.new(-0.2, 0.2, -0.5),
+	}
+	for index, offset in pepperoniOffsets do
 		Common.createPart(
 			pizza,
 			"Pepperoni" .. index,
@@ -127,8 +165,7 @@ local function createPizza(parent: Instance, name: string, position: Vector3): M
 			position + offset,
 			COLOR_PEPPERONI,
 			Enum.Material.SmoothPlastic,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 
@@ -145,15 +182,14 @@ local function createDisplay(oven: Model, center: Vector3): ({ Model }, Part)
 		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
 		plankPosition,
 		COLOR_STAND,
-		Enum.Material.Wood,
-		nil,
-		false
+		Enum.Material.Wood
 	)
 
 	local legHeight = STAND_TOP - STAND_THICKNESS
 	local legNumber = 0
-	for _, sx in { -1, 1 } do
-		for _, sz in { -1, 1 } do
+	local legOffsets = { -1, 1 }
+	for _, sx in legOffsets do
+		for _, sz in legOffsets do
 			legNumber += 1
 			Common.createPart(
 				oven,
@@ -165,9 +201,7 @@ local function createDisplay(oven: Model, center: Vector3): ({ Model }, Part)
 					plankPosition.Z + sz * (STAND_DEPTH / 2 - 0.5)
 				),
 				COLOR_STAND,
-				Enum.Material.Wood,
-				nil,
-				false
+				Enum.Material.Wood
 			)
 		end
 	end
@@ -300,9 +334,9 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 
 	-- Skin d'enseigne débloqué par le Prestige (doré / néon), sinon style par défaut.
 	local skin = tostring(oven:GetAttribute("SignSkin") or "")
-	local signDome = oven:FindFirstChild("Dome")
-	if signDome then
-		local signBillboard = signDome:FindFirstChild("Sign")
+	local dome = findPart(oven, "Dome")
+	if dome then
+		local signBillboard = dome:FindFirstChild("Sign")
 		if signBillboard then
 			local signLabel = signBillboard:FindFirstChild("Text")
 			if signLabel and signLabel:IsA("TextLabel") then
@@ -326,33 +360,12 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Bandeau de base et corniche du four (suivent la taille du palier).
-	local baseBand = oven:FindFirstChild("BaseBand") :: Part?
-	if baseBand then
-		baseBand.Size = Vector3.new(bx + 0.12, 0.3, bz + 0.12)
-		baseBand.Position = origin + Vector3.new(0, 0.62, 0)
-	end
-	local baseCornice = oven:FindFirstChild("BaseCornice") :: Part?
-	if baseCornice then
-		baseCornice.Size = Vector3.new(bx + 0.34, 0.34, bz + 0.34)
-		baseCornice.Position = origin + Vector3.new(0, by - 0.12, 0)
-	end
+	resizePart(oven, "BaseBand", Vector3.new(bx + 0.12, 0.3, bz + 0.12), origin + Vector3.new(0, 0.62, 0))
+	resizePart(oven, "BaseCornice", Vector3.new(bx + 0.34, 0.34, bz + 0.34), origin + Vector3.new(0, by - 0.12, 0))
 
-	-- Corps principal du four.
-	local base = oven:FindFirstChild("Base") :: Part?
-	if base then
-		base.Size = tier.baseSize
-		base.Position = origin + Vector3.new(0, by / 2, 0)
-	end
-
-	-- Socle en pierre sombre.
-	local plinth = oven:FindFirstChild("Plinth") :: Part?
-	if plinth then
-		plinth.Size = Vector3.new(bx + 0.5, 0.45, bz + 0.5)
-		plinth.Position = origin + Vector3.new(0, 0.225, 0)
-	end
-
-	-- Dôme en briques.
-	local dome = oven:FindFirstChild("Dome") :: Part?
+	-- Corps principal du four, socle en pierre sombre et dôme en briques.
+	resizePart(oven, "Base", tier.baseSize, origin + Vector3.new(0, by / 2, 0))
+	resizePart(oven, "Plinth", Vector3.new(bx + 0.5, 0.45, bz + 0.5), origin + Vector3.new(0, 0.225, 0))
 	if dome then
 		dome.Size = tier.domeSize
 		dome.Position = origin + Vector3.new(0, domeCenterY, 0)
@@ -363,7 +376,7 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Bandeau décoratif à la base du dôme (palier 3+).
-	local domeBand = oven:FindFirstChild("DomeBand") :: Part?
+	local domeBand = findPart(oven, "DomeBand")
 	if domeBand then
 		domeBand.Size = Vector3.new(0.32, tier.domeSize.X * 0.96, tier.domeSize.Z * 0.96)
 		domeBand.CFrame = CFrame.new(origin + Vector3.new(0, by + 0.16, 0)) * CFrame.Angles(0, 0, math.pi / 2)
@@ -374,22 +387,14 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	local chimneyX = bx * 0.2
 	local chimneyZ = -bz * 0.17
 	local chimneyCenterY = domeCenterY + tier.domeSize.Y * 0.55
-	local chimney = oven:FindFirstChild("Chimney") :: Part?
-	if chimney then
-		chimney.Position = origin + Vector3.new(chimneyX, chimneyCenterY, chimneyZ)
-	end
-
-	local flue = oven:FindFirstChild("ChimneyFlue") :: Part?
-	if flue then
-		flue.Position = origin + Vector3.new(chimneyX, chimneyCenterY - 1.05, chimneyZ)
-	end
+	movePart(oven, "Chimney", origin + Vector3.new(chimneyX, chimneyCenterY, chimneyZ))
+	movePart(oven, "ChimneyFlue", origin + Vector3.new(chimneyX, chimneyCenterY - 1.05, chimneyZ))
 
 	local capY = chimneyCenterY + 1.5 + 0.45
-	local chimneyCap = oven:FindFirstChild("ChimneyCap") :: Part?
+	local chimneyCap = movePart(oven, "ChimneyCap", origin + Vector3.new(chimneyX, capY, chimneyZ))
 	if chimneyCap then
-		chimneyCap.Position = origin + Vector3.new(chimneyX, capY, chimneyZ)
-		local smoke = chimneyCap:FindFirstChild("ChimneySmoke") :: ParticleEmitter?
-		if smoke then
+		local smoke = chimneyCap:FindFirstChild("ChimneySmoke")
+		if smoke and smoke:IsA("ParticleEmitter") then
 			smoke.Rate = tier.smokeRate
 		end
 	end
@@ -401,51 +406,36 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 		Vector3.new(0.52, -0.22, 0.52),
 	}
 	for i, sOff in strutOffsets do
-		local strut = oven:FindFirstChild("ChimneyStrut" .. i) :: Part?
-		if strut then
-			strut.Position = origin + Vector3.new(chimneyX + sOff.X, capY + sOff.Y, chimneyZ + sOff.Z)
-		end
+		movePart(oven, "ChimneyStrut" .. i, origin + Vector3.new(chimneyX + sOff.X, capY + sOff.Y, chimneyZ + sOff.Z))
 	end
 
 	-- Ouverture du four et braises.
-	local opening = oven:FindFirstChild("Opening") :: Part?
+	local opening = movePart(oven, "Opening", origin + Vector3.new(0, 1.9, frontZ))
 	if opening then
-		opening.Position = origin + Vector3.new(0, 1.9, frontZ)
-		local embers = opening:FindFirstChild("Embers") :: ParticleEmitter?
-		if embers then
+		local embers = opening:FindFirstChild("Embers")
+		if embers and embers:IsA("ParticleEmitter") then
 			embers.Rate = tier.embersRate
 			embers.Enabled = tier.embersRate > 0
 		end
 	end
 
 	-- Tablette de cuisson en pierre sous la gueule du four.
-	local ledge = oven:FindFirstChild("HearthLedge") :: Part?
-	if ledge then
-		ledge.Size = Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1)
-		ledge.Position = origin + Vector3.new(0, 0.62, bz / 2 + 0.45)
-	end
+	resizePart(oven, "HearthLedge", Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1), origin + Vector3.new(0, 0.62, bz / 2 + 0.45))
 
 	-- Encadrement en pierre de la bouche du four.
-	local archLeft = oven:FindFirstChild("ArchLeft") :: Part?
-	local archRight = oven:FindFirstChild("ArchRight") :: Part?
-	local archTop = oven:FindFirstChild("ArchTop") :: Part?
-	local keystone = oven:FindFirstChild("Keystone") :: Part?
 	local archZ = bz / 2 + 0.16
-	if archLeft then
-		archLeft.Position = origin + Vector3.new(-1.95, 1.95, archZ)
-	end
-	if archRight then
-		archRight.Position = origin + Vector3.new(1.95, 1.95, archZ)
-	end
-	if archTop then
-		archTop.Position = origin + Vector3.new(0, 3.32, archZ)
-	end
-	if keystone then
-		keystone.Position = origin + Vector3.new(0, 3.45, archZ + 0.08)
+	local archParts = {
+		{ name = "ArchLeft", offset = Vector3.new(-1.95, 1.95, archZ) },
+		{ name = "ArchRight", offset = Vector3.new(1.95, 1.95, archZ) },
+		{ name = "ArchTop", offset = Vector3.new(0, 3.32, archZ) },
+		{ name = "Keystone", offset = Vector3.new(0, 3.45, archZ + 0.08) },
+	}
+	for _, spec in archParts do
+		movePart(oven, spec.name, origin + spec.offset)
 	end
 
 	-- Médaillon de palier au-dessus de la clé de voûte (paliers 3 et 4).
-	local crest = oven:FindFirstChild("TierCrest") :: Part?
+	local crest = findPart(oven, "TierCrest")
 	if crest then
 		crest.CFrame = CFrame.new(origin + Vector3.new(0, 4.02, archZ + 0.12)) * CFrame.Angles(0, math.pi / 2, 0)
 		if tier.crestColor then
@@ -458,13 +448,11 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Feu, bûches et lumière.
-	local fire = oven:FindFirstChild("Fire") :: Part?
+	local fire = resizePart(oven, "Fire", tier.fireSize, origin + Vector3.new(0, 1.05, frontZ + 0.18))
 	if fire then
-		fire.Size = tier.fireSize
 		fire.Color = tier.fireColor
-		fire.Position = origin + Vector3.new(0, 1.05, frontZ + 0.18)
-		local fireLight = fire:FindFirstChild("FireLight") :: PointLight?
-		if fireLight then
+		local fireLight = fire:FindFirstChild("FireLight")
+		if fireLight and fireLight:IsA("PointLight") then
 			fireLight.Brightness = tier.lightBrightness
 			fireLight.Range = tier.lightRange
 			-- Le vacillement du feu lit cet attribut (voir la boucle en bas du module).
@@ -473,63 +461,47 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Lueur du foyer derrière la flamme.
-	local fireGlow = oven:FindFirstChild("FireGlow") :: Part?
-	if fireGlow then
-		fireGlow.Size = Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4)
-		fireGlow.Position = origin + Vector3.new(0, 1.18, frontZ + 0.06)
-	end
+	resizePart(oven, "FireGlow", Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4), origin + Vector3.new(0, 1.18, frontZ + 0.06))
 
-	local log1 = oven:FindFirstChild("FireLog1") :: Part?
-	local log2 = oven:FindFirstChild("FireLog2") :: Part?
-	if log1 then
-		log1.CFrame = CFrame.new(origin + Vector3.new(-0.3, 0.9, frontZ + 0.12))
-			* CFrame.Angles(0, math.rad(18), math.pi / 2)
-	end
-	if log2 then
-		log2.CFrame = CFrame.new(origin + Vector3.new(0.3, 0.9, frontZ + 0.12))
-			* CFrame.Angles(0, math.rad(-18), math.pi / 2)
-	end
+	placePart(
+		oven,
+		"FireLog1",
+		CFrame.new(origin + Vector3.new(-0.3, 0.9, frontZ + 0.12)) * CFrame.Angles(0, math.rad(18), math.pi / 2)
+	)
+	placePart(
+		oven,
+		"FireLog2",
+		CFrame.new(origin + Vector3.new(0.3, 0.9, frontZ + 0.12)) * CFrame.Angles(0, math.rad(-18), math.pi / 2)
+	)
 
 	-- Liseré doré sur les 4 faces (palier 2+).
 	local trimY = by - 0.15
 	local trimTransparency = if tier.showTrim then 0 else 1
-	local trimFront = oven:FindFirstChild("Trim") :: Part?
-	local trimBack = oven:FindFirstChild("TrimBack") :: Part?
-	local trimLeft = oven:FindFirstChild("TrimLeft") :: Part?
-	local trimRight = oven:FindFirstChild("TrimRight") :: Part?
-	if trimFront then
-		trimFront.Size = Vector3.new(bx + 0.2, 0.24, 0.2)
-		trimFront.Position = origin + Vector3.new(0, trimY, bz / 2 + 0.08)
-		trimFront.Transparency = trimTransparency
-	end
-	if trimBack then
-		trimBack.Size = Vector3.new(bx + 0.2, 0.24, 0.2)
-		trimBack.Position = origin + Vector3.new(0, trimY, -bz / 2 - 0.08)
-		trimBack.Transparency = trimTransparency
-	end
-	if trimLeft then
-		trimLeft.Size = Vector3.new(0.2, 0.24, bz + 0.2)
-		trimLeft.Position = origin + Vector3.new(-bx / 2 - 0.08, trimY, 0)
-		trimLeft.Transparency = trimTransparency
-	end
-	if trimRight then
-		trimRight.Size = Vector3.new(0.2, 0.24, bz + 0.2)
-		trimRight.Position = origin + Vector3.new(bx / 2 + 0.08, trimY, 0)
-		trimRight.Transparency = trimTransparency
+	local trimSpecs = {
+		{ name = "Trim", size = Vector3.new(bx + 0.2, 0.24, 0.2), offset = Vector3.new(0, trimY, bz / 2 + 0.08) },
+		{ name = "TrimBack", size = Vector3.new(bx + 0.2, 0.24, 0.2), offset = Vector3.new(0, trimY, -bz / 2 - 0.08) },
+		{ name = "TrimLeft", size = Vector3.new(0.2, 0.24, bz + 0.2), offset = Vector3.new(-bx / 2 - 0.08, trimY, 0) },
+		{ name = "TrimRight", size = Vector3.new(0.2, 0.24, bz + 0.2), offset = Vector3.new(bx / 2 + 0.08, trimY, 0) },
+	}
+	for _, spec in trimSpecs do
+		local trim = resizePart(oven, spec.name, spec.size, origin + spec.offset)
+		if trim then
+			trim.Transparency = trimTransparency
+		end
 	end
 
 	-- Pelle à pizza appuyée sur le flanc gauche du four.
-	local peelHandle = oven:FindFirstChild("PeelHandle") :: Part?
-	local peelPaddle = oven:FindFirstChild("PeelPaddle") :: Part?
 	local peelX = -bx / 2 - 0.28
-	if peelHandle then
-		peelHandle.CFrame = CFrame.new(origin + Vector3.new(peelX, 2.35, 1.3))
-			* CFrame.Angles(math.rad(-8), 0, math.rad(-10))
-	end
-	if peelPaddle then
-		peelPaddle.CFrame = CFrame.new(origin + Vector3.new(peelX - 0.22, 0.85, 1.5))
-			* CFrame.Angles(math.rad(-8), 0, math.rad(-10))
-	end
+	placePart(
+		oven,
+		"PeelHandle",
+		CFrame.new(origin + Vector3.new(peelX, 2.35, 1.3)) * CFrame.Angles(math.rad(-8), 0, math.rad(-10))
+	)
+	placePart(
+		oven,
+		"PeelPaddle",
+		CFrame.new(origin + Vector3.new(peelX - 0.22, 0.85, 1.5)) * CFrame.Angles(math.rad(-8), 0, math.rad(-10))
+	)
 end
 
 -- Construit le four à pizza complet et renvoie ses visuels (enseigne, invitations, présentoir, état).
@@ -544,8 +516,34 @@ function Oven.createOven(
 
 	local origin = Vector3.new(center.X, PLOT_TOP, center.Z + OVEN_Z)
 
-	-- Pièces principales requises par l'étape 4 (contrats de noms conservés).
-	local base = Common.createPart(
+	-- Raccourcis locaux : position relative au pied du four.
+	-- Toutes les pièces du four sont décoratives (sans collision, sans contact, sans requête) ;
+	-- seul castShadow = true garde une ombre sur l'arche de retrait.
+	local function decor(
+		name: string,
+		size: Vector3,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?,
+		castShadow: boolean?
+	): Part
+		return Common.createPart(oven, name, size, origin + offset, color, material, shape, nil, castShadow)
+	end
+	local function decorCF(
+		name: string,
+		size: Vector3,
+		cf: CFrame,
+		color: Color3,
+		material: Enum.Material,
+		shape: Enum.PartType?,
+		castShadow: boolean?
+	): Part
+		return Common.createPartCF(oven, name, size, cf, color, material, shape, nil, castShadow)
+	end
+
+	-- Pièce principale requise par l'étape 4 (seule pièce du four qui bloque le joueur).
+	local base = Common.createSolid(
 		oven,
 		"Base",
 		Vector3.new(8.0, 4.6, 7.0),
@@ -553,11 +551,10 @@ function Oven.createOven(
 		COLOR_OVEN,
 		Enum.Material.Brick
 	)
-	local dome = Common.createPart(
-		oven,
+	local dome = decor(
 		"Dome",
 		Vector3.new(7.4, 4.2, 7.4),
-		origin + Vector3.new(0, 5.2, 0),
+		Vector3.new(0, 5.2, 0),
 		COLOR_OVEN,
 		Enum.Material.Brick,
 		Enum.PartType.Ball
@@ -566,47 +563,14 @@ function Oven.createOven(
 	local domeMesh = Instance.new("SpecialMesh")
 	domeMesh.MeshType = Enum.MeshType.Sphere
 	domeMesh.Parent = dome
-	Common.createPart(
-		oven,
-		"Chimney",
-		Vector3.new(1.4, 3.0, 1.4),
-		origin + Vector3.new(1.6, 7.51, -1.2),
-		COLOR_OVEN_DARK,
-		Enum.Material.Brick
-	)
-	local opening = Common.createPart(
-		oven,
-		"Opening",
-		Vector3.new(3.4, 2.4, 0.3),
-		origin + Vector3.new(0, 1.9, 3.6),
-		COLOR_OPENING,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
-	)
-	local fire = Common.createPart(
-		oven,
-		"Fire",
-		Vector3.new(2.4, 0.6, 0.2),
-		origin + Vector3.new(0, 1.05, 3.78),
-		COLOR_FIRE,
-		Enum.Material.Neon,
-		nil,
-		false
-	)
+	decor("Chimney", Vector3.new(1.4, 3.0, 1.4), Vector3.new(1.6, 7.51, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
+	local opening = decor("Opening", Vector3.new(3.4, 2.4, 0.3), Vector3.new(0, 1.9, 3.6), COLOR_OPENING, Enum.Material.SmoothPlastic)
+	local fire = decor("Fire", Vector3.new(2.4, 0.6, 0.2), Vector3.new(0, 1.05, 3.78), COLOR_FIRE, Enum.Material.Neon)
 
 	-- Liseré doré (4 côtés, caché au palier 1).
 	for _, trimName in { "Trim", "TrimBack", "TrimLeft", "TrimRight" } do
-		local trimPart = Common.createPart(
-			oven,
-			trimName,
-			Vector3.new(8.2, 0.24, 0.2),
-			origin + Vector3.new(0, 4.45, 3.58),
-			COLOR_TRIM_GOLD,
-			Enum.Material.Neon,
-			nil,
-			false
-		)
+		local trimPart =
+			decor(trimName, Vector3.new(8.2, 0.24, 0.2), Vector3.new(0, 4.45, 3.58), COLOR_TRIM_GOLD, Enum.Material.Neon)
 		trimPart.Transparency = 1
 	end
 
@@ -633,126 +597,56 @@ function Oven.createOven(
 	takePrompt.Enabled = false
 	takePrompt.Parent = displayStand
 
-	-- Éléments architecturaux coordonnés du four.
-	Common.createPart(
-		oven,
-		"Plinth",
-		Vector3.new(8.5, 0.45, 7.5),
-		origin + Vector3.new(0, 0.225, 0),
-		COLOR_PLINTH,
-		Enum.Material.Slate
-	)
-	Common.createPart(
-		oven,
-		"HearthLedge",
-		Vector3.new(4.8, 0.32, 1.1),
-		origin + Vector3.new(0, 0.62, 3.95),
-		COLOR_STONE_TRIM,
-		Enum.Material.Marble
-	)
-	Common.createPart(
-		oven,
-		"ArchLeft",
-		Vector3.new(0.55, 2.7, 0.42),
-		origin + Vector3.new(-1.95, 1.95, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"ArchRight",
-		Vector3.new(0.55, 2.7, 0.42),
-		origin + Vector3.new(1.95, 1.95, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"ArchTop",
-		Vector3.new(4.45, 0.52, 0.48),
-		origin + Vector3.new(0, 3.32, 3.66),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"Keystone",
-		Vector3.new(0.7, 0.72, 0.52),
-		origin + Vector3.new(0, 3.45, 3.74),
-		COLOR_ACCENT_BRICK,
-		Enum.Material.Brick,
-		nil,
-		false
-	)
+	-- Éléments architecturaux coordonnés du four (décoratifs).
+	decor("Plinth", Vector3.new(8.5, 0.45, 7.5), Vector3.new(0, 0.225, 0), COLOR_PLINTH, Enum.Material.Slate)
+	decor("HearthLedge", Vector3.new(4.8, 0.32, 1.1), Vector3.new(0, 0.62, 3.95), COLOR_STONE_TRIM, Enum.Material.Marble)
+	decor("ArchLeft", Vector3.new(0.55, 2.7, 0.42), Vector3.new(-1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("ArchRight", Vector3.new(0.55, 2.7, 0.42), Vector3.new(1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("ArchTop", Vector3.new(4.45, 0.52, 0.48), Vector3.new(0, 3.32, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("Keystone", Vector3.new(0.7, 0.72, 0.52), Vector3.new(0, 3.45, 3.74), COLOR_ACCENT_BRICK, Enum.Material.Brick)
 	-- Bandeau de pierre à la base, corniche sous le dôme et lueur du foyer.
-	Common.createPart(
-		oven,
-		"BaseBand",
-		Vector3.new(8.12, 0.3, 7.12),
-		origin + Vector3.new(0, 0.62, 0),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
-		"BaseCornice",
-		Vector3.new(8.34, 0.34, 7.34),
-		origin + Vector3.new(0, 4.48, 0),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
+	decor("BaseBand", Vector3.new(8.12, 0.3, 7.12), Vector3.new(0, 0.62, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor("BaseCornice", Vector3.new(8.34, 0.34, 7.34), Vector3.new(0, 4.48, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	local fireGlow = decor(
 		"FireGlow",
 		Vector3.new(2.2, 1.4, 0.4),
-		origin + Vector3.new(0, 1.18, 3.76),
+		Vector3.new(0, 1.18, 3.76),
 		Color3.fromRGB(255, 128, 28),
-		Enum.Material.Neon,
-		nil,
-		false
-	).Transparency = 0.35
+		Enum.Material.Neon
+	)
+	fireGlow.Transparency = 0.35
 	-- Petites braises incandescentes sur le devant du foyer.
-	for i, coalOffset in { Vector3.new(-0.9, 0.98, 3.95), Vector3.new(-0.3, 0.92, 4.0), Vector3.new(0.4, 0.96, 3.98), Vector3.new(1.0, 0.9, 3.92) } do
-		Common.createPart(
-			oven,
+	local coalOffsets = {
+		Vector3.new(-0.9, 0.98, 3.95),
+		Vector3.new(-0.3, 0.92, 4.0),
+		Vector3.new(0.4, 0.96, 3.98),
+		Vector3.new(1.0, 0.9, 3.92),
+	}
+	for i, coalOffset in coalOffsets do
+		decor(
 			"HearthCoal" .. i,
 			Vector3.new(0.24, 0.2, 0.24),
-			origin + coalOffset,
+			coalOffset,
 			Color3.fromRGB(255, 104, 24),
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
-	Common.createPart(
-		oven,
+	decor(
 		"FireLog1",
 		Vector3.new(0.28, 0.28, 1.8),
-		origin + Vector3.new(-0.3, 0.9, 3.72),
+		Vector3.new(-0.3, 0.9, 3.72),
 		Color3.fromRGB(48, 32, 24),
 		Enum.Material.Wood,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
-	Common.createPart(
-		oven,
+	decor(
 		"FireLog2",
 		Vector3.new(0.28, 0.28, 1.8),
-		origin + Vector3.new(0.3, 0.9, 3.72),
+		Vector3.new(0.3, 0.9, 3.72),
 		Color3.fromRGB(48, 32, 24),
 		Enum.Material.Wood,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 
 	local domeBand = Common.createUprightCylinder(
@@ -762,75 +656,34 @@ function Oven.createOven(
 		0.32,
 		origin + Vector3.new(0, 4.76, 0),
 		COLOR_TRIM_GOLD,
-		Enum.Material.Metal,
-		false
+		Enum.Material.Metal
 	)
 	domeBand.Transparency = 1
-	local crest = Common.createPartCF(
-		oven,
+	local crest = decorCF(
 		"TierCrest",
 		Vector3.new(0.24, 0.85, 0.85),
 		CFrame.new(origin + Vector3.new(0, 4.02, 3.78)) * CFrame.Angles(0, math.pi / 2, 0),
 		COLOR_BRONZE,
 		Enum.Material.Metal,
-		Enum.PartType.Cylinder,
-		false
+		Enum.PartType.Cylinder
 	)
 	crest.Transparency = 1
 
-	Common.createPart(
-		oven,
-		"ChimneyFlue",
-		Vector3.new(1.85, 0.75, 1.85),
-		origin + Vector3.new(1.6, 6.46, -1.2),
-		COLOR_STONE_TRIM,
-		Enum.Material.Concrete,
-		nil,
-		false
-	)
-	local chimneyCap = Common.createPart(
-		oven,
-		"ChimneyCap",
-		Vector3.new(2.05, 0.26, 2.05),
-		origin + Vector3.new(1.6, 9.46, -1.2),
-		COLOR_PLINTH,
-		Enum.Material.Slate,
-		nil,
-		false
-	)
+	decor("ChimneyFlue", Vector3.new(1.85, 0.75, 1.85), Vector3.new(1.6, 6.46, -1.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	local chimneyCap =
+		decor("ChimneyCap", Vector3.new(2.05, 0.26, 2.05), Vector3.new(1.6, 9.46, -1.2), COLOR_PLINTH, Enum.Material.Slate)
 	for i = 1, 4 do
-		Common.createPart(
-			oven,
-			"ChimneyStrut" .. i,
-			Vector3.new(0.18, 0.44, 0.18),
-			origin + Vector3.new(1.6, 9.24, -1.2),
-			COLOR_OVEN_DARK,
-			Enum.Material.Brick,
-			nil,
-			false
-		)
+		decor("ChimneyStrut" .. i, Vector3.new(0.18, 0.44, 0.18), Vector3.new(1.6, 9.24, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
 	end
 
 	-- Pelle à pizza en bois appuyée sur le côté gauche.
-	Common.createPart(
-		oven,
-		"PeelHandle",
-		Vector3.new(0.14, 3.2, 0.14),
-		origin + Vector3.new(-4.28, 2.35, 1.3),
-		COLOR_WOOD_MED,
-		Enum.Material.Wood,
-		nil,
-		false
-	)
-	Common.createPart(
-		oven,
+	decor("PeelHandle", Vector3.new(0.14, 3.2, 0.14), Vector3.new(-4.28, 2.35, 1.3), COLOR_WOOD_MED, Enum.Material.Wood)
+	decor(
 		"PeelPaddle",
 		Vector3.new(0.12, 1.35, 1.2),
-		origin + Vector3.new(-4.5, 0.85, 1.5),
+		Vector3.new(-4.5, 0.85, 1.5),
 		COLOR_WOOD_LIGHT,
-		Enum.Material.WoodPlanks,
-		nil,
-		false
+		Enum.Material.WoodPlanks
 	)
 
 	-- Braises (ParticleEmitter enfant de Opening).
@@ -867,7 +720,7 @@ function Oven.createOven(
 	smoke.Enabled = true
 	smoke.Parent = chimneyCap
 
-	-- Lumière du feu (PointLight enfant de Fire).
+	-- Lumière du feu (PointLight enfant de Fire, seule lumière du four avec l'enseigne de retrait).
 	local fireLight = Common.addPointLight(fire, "FireLight", Color3.fromRGB(255, 145, 45), 0.8, 8)
 	fireLight:SetAttribute("BaseBrightness", 0.8)
 
@@ -893,49 +746,39 @@ function Oven.createOven(
 	-- Arche « RETRAIT DES PIZZAS » devant le présentoir (repère de pickup lisible).
 	-- Hauteur libre de 5,8 studs sous le panneau : un avatar passe sans le traverser.
 	local archZ = 4.6 -- par rapport à l'origine du four (z = center.Z - 1,4)
-	for _, ax in { 5.4, 11.6 } do
-		local post = Common.createPart(
-			ooven,
-			"PickupArchPost" .. (if ax < 8 then "W" else "E"),
+	for _, spec in { { tag = "W", x = 5.4 }, { tag = "E", x = 11.6 } } do
+		decor(
+			"PickupArchPost" .. spec.tag,
 			Vector3.new(0.26, 6.8, 0.26),
-			origin + Vector3.new(ax, 3.4, archZ),
+			Vector3.new(spec.x, 3.4, archZ),
 			COLOR_WOOD_DARK,
 			Enum.Material.Wood,
 			nil,
-			false
+			true
 		)
-		post.CastShadow = true
-		Common.createPart(
-			ooven,
-			"PickupArchFoot" .. (if ax < 8 then "W" else "E"),
+		decor(
+			"PickupArchFoot" .. spec.tag,
 			Vector3.new(0.5, 0.2, 0.5),
-			origin + Vector3.new(ax, 0.1, archZ),
+			Vector3.new(spec.x, 0.1, archZ),
 			COLOR_IRON,
-			Enum.Material.Metal,
-			nil,
-			false
+			Enum.Material.Metal
 		)
 	end
-	local pickupBeam = Common.createPart(
-		ooven,
+	decor(
 		"PickupArchBeam",
 		Vector3.new(6.8, 0.3, 0.32),
-		origin + Vector3.new(8.5, 6.88, archZ),
+		Vector3.new(8.5, 6.88, archZ),
 		COLOR_WOOD_DARK,
 		Enum.Material.Wood,
 		nil,
-		false
+		true
 	)
-	pickupBeam.CastShadow = true
-	local pickupBoard = Common.createPart(
-		ooven,
+	local pickupBoard = decor(
 		"PickupSignBoard",
 		Vector3.new(4.9, 0.92, 0.14),
-		origin + Vector3.new(8.5, 6.28, archZ),
+		Vector3.new(8.5, 6.28, archZ),
 		COLOR_SIGN,
-		Enum.Material.SmoothPlastic,
-		nil,
-		false
+		Enum.Material.SmoothPlastic
 	)
 	Common.addSurfaceText(
 		pickupBoard,
@@ -955,17 +798,15 @@ function Oven.createOven(
 		Enum.Font.GothamBold,
 		0.05
 	)
-	Common.addPointLight(pickupBoard, "PickupSignLight", Color3.fromRGB(255, 214, 150), 0.6, 9)
+	Common.addPointLight(pickupBoard, "PickupSignLight", Color3.fromRGB(255, 214, 150), 0.5, 6)
 	for i = 0, 5 do
-		Common.createPart(
-			ooven,
+		decor(
 			"PickupBulb" .. i,
 			Vector3.new(0.2, 0.2, 0.2),
-			origin + Vector3.new(5.9 + i * 1.04, 6.6, archZ + 0.12),
+			Vector3.new(5.9 + i * 1.04, 6.6, archZ + 0.12),
 			COLOR_NEON_WARM,
 			Enum.Material.Neon,
-			Enum.PartType.Ball,
-			false
+			Enum.PartType.Ball
 		)
 	end
 
