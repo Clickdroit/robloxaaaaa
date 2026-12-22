@@ -8,6 +8,21 @@
 
 local Config = {}
 
+-- Forme d'un Gamepass et d'un Developer Product (voir la section Monétisation plus bas).
+export type GamepassConfig = {
+	id: number,
+	label: string,
+	cashMultiplier: number?,
+	cookTimeMultiplier: number?,
+}
+
+export type DeveloperProductConfig = {
+	id: number,
+	label: string,
+	kind: string,
+	amount: number?,
+}
+
 ------------------------------------------------------------------------------
 -- Parcelles
 ------------------------------------------------------------------------------
@@ -149,5 +164,60 @@ function Config.formatMoney(amount: number): string
 	end
 	return formatted
 end
+
+------------------------------------------------------------------------------
+-- Sécurité côté serveur
+------------------------------------------------------------------------------
+
+-- Distance maximale (en studs) entre le personnage et le centre de SA parcelle
+-- pour qu'une demande d'amélioration soit acceptée (un joueur au coin de sa
+-- parcelle est à environ 23 studs du centre ; une autre parcelle est à 40 studs).
+Config.MAX_UPGRADE_DISTANCE = 28
+
+-- Distance maximale (en studs) entre le personnage et le four pour servir une pizza
+-- (l'invitation « Servir » a une portée de 12 studs ; on garde une petite marge).
+Config.MAX_SERVE_DISTANCE = 16
+
+-- Délais minimum (en secondes) entre deux actions d'un même joueur (anti-spam).
+Config.UPGRADE_COOLDOWN = 0.25
+Config.SERVE_COOLDOWN = 0.15
+
+------------------------------------------------------------------------------
+-- Monétisation (MarketplaceService)
+------------------------------------------------------------------------------
+
+-- IDs placeholder : remplace 0 par l'ID réel une fois le Gamepass ou le
+-- Developer Product créé sur create.roblox.com (Monétisation).
+-- Tant que l'ID vaut 0, l'objet est ignoré (aucun achat n'est accordé).
+Config.PLACEHOLDER_ID = 0
+
+-- Gamepasses (avantages permanents, vérifiés avec UserOwnsGamePassAsync).
+-- cashMultiplier : multiplicateur de l'argent gagné en servant une pizza.
+-- cookTimeMultiplier : multiplicateur du temps de cuisson (0,75 = 25 % plus rapide).
+-- Les multiplicateurs de plusieurs Gamepasses se multiplient entre eux (Cash x2 + VIP = x3).
+local GAMEPASSES: { [string]: GamepassConfig } = {
+	CASH_X2 = { id = Config.PLACEHOLDER_ID, label = "Argent x2", cashMultiplier = 2 },
+	FAST_COOKING = { id = Config.PLACEHOLDER_ID, label = "Cuisson rapide", cookTimeMultiplier = 0.75 },
+	VIP = { id = Config.PLACEHOLDER_ID, label = "VIP", cashMultiplier = 1.5 },
+}
+Config.GAMEPASSES = GAMEPASSES
+
+-- Developer Products (achats uniques, traités par ProcessReceipt).
+-- kind = "cash" : donne "amount" euros (plafonné à MAX_MONEY).
+-- kind = "rushHour" : lance un Rush Hour pour tout le serveur (réglages ci-dessous).
+local DEVELOPER_PRODUCTS: { [string]: DeveloperProductConfig } = {
+	CASH_PACK_SMALL = { id = Config.PLACEHOLDER_ID, label = "Petit sac d'argent", kind = "cash", amount = 1000 },
+	CASH_PACK_MEDIUM = { id = Config.PLACEHOLDER_ID, label = "Sac d'argent moyen", kind = "cash", amount = 10000 },
+	CASH_PACK_LARGE = { id = Config.PLACEHOLDER_ID, label = "Coffre d'argent", kind = "cash", amount = 100000 },
+	RUSH_HOUR = { id = Config.PLACEHOLDER_ID, label = "Rush Hour", kind = "rushHour" },
+}
+Config.DEVELOPER_PRODUCTS = DEVELOPER_PRODUCTS
+
+-- Rush Hour : événement serveur temporaire déclenché par le Developer Product RUSH_HOUR.
+Config.RUSH_HOUR = {
+	DURATION_SECONDS = 120,
+	COOK_TIME_MULTIPLIER = 0.5, -- cuisson 2 fois plus rapide
+	CASH_MULTIPLIER = 2, -- pizzas servies 2 fois plus payées
+}
 
 return Config

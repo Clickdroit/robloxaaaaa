@@ -8,9 +8,12 @@
 	- Il donne une parcelle à chaque joueur (ou le met en attente).
 	- Le four cuit des pizzas ; le joueur les sert et gagne l'argent.
 	- Il vérifie l'argent et applique les achats (four, comptoir, présentoir).
-	- Il sauvegarde l'argent et les niveaux (départ, arrêt du serveur, toutes les 90 s).
+	- Il applique les avantages de monétisation (Gamepasses, Rush Hour) via MonetizationService.
+	- Il sauvegarde l'argent et les niveaux (départ, arrêt du serveur, toutes les 2 min 30 s).
 	Le client ne fait qu'afficher ce que le serveur décide.
 	Le décor (parcelle, four, enseigne, présentoir) est construit par le module PlotBuilder.
+	Toute action venue du client (RemoteEvent, invitation « Servir ») est limitée en fréquence
+	et vérifiée : type des arguments, propriété de la parcelle et distance maximale.
 ]]
 
 local Players = game:GetService("Players")
@@ -24,16 +27,10 @@ local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
-
--- Délais minimum entre deux actions d'un même joueur (anti-spam).
-local UPGRADE_COOLDOWN = 0.2
-local SERVE_COOLDOWN = 0.15
-
--- Intervalle de la sauvegarde automatique (en secondes).
-local AUTOSAVE_INTERVAL = 90
 
 ------------------------------------------------------------------------------
 -- Le sol doit être assez large pour toutes les parcelles
@@ -59,7 +56,6 @@ type Upgrades = {
 }
 
 type Snapshot = {
-	version: number,
 	money: number,
 	upgrades: Upgrades,
 }
@@ -67,6 +63,7 @@ type Snapshot = {
 type PlotData = {
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
 	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
+	servePosition: Vector3, -- position du four (pour la vérification de distance)
 	model: Model, -- la parcelle elle-même
 	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
 	prompt: ProximityPrompt, -- l'invitation « Servir » posée sur le four
@@ -74,7 +71,6 @@ type PlotData = {
 	pizzas: { Model }, -- les pizzas du présentoir
 	readyPizzas: number, -- nombre de pizzas prêtes (0 à la capacité du présentoir)
 	progressTenths: number, -- avancement de la cuisson en cours (en dixièmes de seconde)
-	lastServe: number, -- dernière fois qu'une pizza a été servie (anti-spam)
 }
 
 -- Pour chaque joueur qui a une parcelle : ses données.
@@ -95,12 +91,8 @@ local usedSlots: { [number]: boolean } = {}
 -- Joueurs sans parcelle, dans l'ordre d'arrivée (file d'attente).
 local waitingPlayers: { Player } = {}
 
--- Dernière demande d'amélioration de chaque joueur (pour limiter le spam).
-local lastUpgradeRequest: { [Player]: number } = {}
-
--- Nombre de sauvegardes en cours quand un joueur part.
--- BindToClose attend que ce compteur revienne à 0 avant de laisser fermer le serveur.
-local pendingSaves: number = 0
+-- Dernière utilisation de chaque action (RemoteEvent, invitation) par joueur : anti-spam.
+local lastActionByPlayer: { [Player]: { [string]: number } } = {}
 
 ------------------------------------------------------------------------------
 -- Petites fonctions utiles
@@ -121,6 +113,37 @@ local function findFreeSlot(): number?
 		end
 	end
 	return nil
+end
+
+-- Rate-limit par joueur : renvoie true si l'action est autorisée maintenant.
+-- Chaque action (upgrade, serve...) a son propre délai minimum.
+local function allowAction(player: Player, action: string, cooldown: number): boolean
+	local now = os.clock()
+	local byAction = lastActionByPlayer[player]
+	if not byAction then
+		byAction = {}
+		lastActionByPlayer[player] = byAction
+	end
+	local last = byAction[action]
+	if last ~= nil and now - last < cooldown then
+		return false
+	end
+	byAction[action] = now
+	return true
+end
+
+-- Vrai si le personnage du joueur est à maxDistance studs ou moins de target.
+-- Renvoie false si le personnage (ou sa racine) n'existe pas.
+local function isWithinDistance(player: Player, target: Vector3, maxDistance: number): boolean
+	local character = player.Character
+	if not character then
+		return false
+	end
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not root or not root:IsA("BasePart") then
+		return false
+	end
+	return (root.Position - target).Magnitude <= maxDistance
 end
 
 -- Renvoie les niveaux d'amélioration du joueur (niveau 1 partout par défaut).
@@ -190,15 +213,15 @@ local function addMoney(player: Player, amount: number)
 end
 
 -- Copie l'état sauvegardable d'un joueur dans des tables neuves.
--- Renvoie nil si le joueur n'est pas (ou plus) chargé.
+-- Renvoie nil si le joueur n'est pas chargé ou si sa fiche n'a pas pu être chargée
+-- (dans ce cas, on ne sauvegarde jamais : les données par défaut ne doivent rien écraser).
 local function buildSnapshot(player: Player): Snapshot?
 	local money = moneyByPlayer[player]
-	if not money then
+	if not money or saveEnabledByPlayer[player] ~= true then
 		return nil
 	end
 	local upgrades = getUpgrades(player)
 	return {
-		version = 2,
 		money = money.Value,
 		upgrades = { oven = upgrades.oven, counter = upgrades.counter, display = upgrades.display },
 	}
@@ -235,6 +258,31 @@ local function refreshPlayer(player: Player)
 end
 
 ------------------------------------------------------------------------------
+-- Monétisation (MarketplaceService)
+------------------------------------------------------------------------------
+
+-- Branche MonetizationService sur les données du jeu :
+-- - grantCash : ajoute un pack d'argent au joueur (Developer Products "cash") ;
+-- - savePlayer : sauvegarde tout de suite la fiche (avant de confirmer un achat à Roblox).
+MonetizationService.init({
+	grantCash = function(player: Player, amount: number): boolean
+		local money = moneyByPlayer[player]
+		if not money then
+			return false
+		end
+		addMoney(player, math.floor(amount))
+		return true
+	end,
+	savePlayer = function(player: Player): boolean
+		local snapshot = buildSnapshot(player)
+		if not snapshot then
+			return false
+		end
+		return PlayerStore.save(player, snapshot, false)
+	end,
+})
+
+------------------------------------------------------------------------------
 -- Parcelles : en donner une, en libérer une
 ------------------------------------------------------------------------------
 
@@ -250,38 +298,60 @@ local function givePlot(player: Player, slot: number)
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
 	--    (On déclare "data" avant pour que l'invitation puisse le comparer.)
+	--    L'invitation est posée sur la partie "base" du four : on retient sa position
+	--    pour vérifier la distance du joueur qui sert.
+	local promptParent = visuals.prompt.Parent
+	local servePosition = if promptParent and promptParent:IsA("BasePart") then promptParent.Position else center
+
 	local data: PlotData
 	data = {
 		slot = slot,
 		center = center,
+		servePosition = servePosition,
 		model = plot,
 		signLabel = visuals.signLabel,
 		prompt = visuals.prompt,
-		promptConnection = visuals.prompt.Triggered:Connect(function(who: Player)
-			-- Seul le propriétaire de cette parcelle peut servir son four.
-			if plotsByPlayer[who] ~= data then
+		promptConnection = visuals.prompt.Triggered:Connect(function(who: any)
+			-- 1. Type strict : l'invitation doit venir d'un vrai joueur.
+			if typeof(who) ~= "Instance" then
 				return
 			end
+			local whoInstance: Instance = who
+			if not whoInstance:IsA("Player") then
+				return
+			end
+			local servingPlayer: Player = whoInstance :: Player
+
+			-- 2. Propriété de la parcelle : seul le propriétaire de CE four peut servir.
+			if plotsByPlayer[servingPlayer] ~= data then
+				return
+			end
+
+			-- 3. Anti-spam : une seule pizza servie toutes les Config.SERVE_COOLDOWN secondes.
+			if not allowAction(servingPlayer, "serve", Config.SERVE_COOLDOWN) then
+				return
+			end
+
+			-- 4. Rien à servir ?
 			if data.readyPizzas < 1 then
 				return
 			end
 
-			-- Anti-spam : une seule pizza servie toutes les 0,15 seconde.
-			local now = os.clock()
-			if now - data.lastServe < SERVE_COOLDOWN then
+			-- 5. Distance maximale : le joueur doit être près du four.
+			if not isWithinDistance(servingPlayer, data.servePosition, Config.MAX_SERVE_DISTANCE) then
 				return
 			end
-			data.lastServe = now
 
-			-- Vérification et modification dans le même fil, sans attente.
+			-- 6. Vérification et modification dans le même fil, sans attente.
 			data.readyPizzas -= 1
-			addMoney(who, Config.getPizzaValue(getUpgrades(who).oven))
-			refreshPlayer(who)
+			local baseValue = Config.getPizzaValue(getUpgrades(servingPlayer).oven)
+			local gain = math.floor(baseValue * MonetizationService.getCashMultiplier(servingPlayer))
+			addMoney(servingPlayer, gain)
+			refreshPlayer(servingPlayer)
 		end),
 		pizzas = visuals.pizzas,
 		readyPizzas = 0,
 		progressTenths = 0,
-		lastServe = 0,
 	}
 	plotsByPlayer[player] = data
 
@@ -351,7 +421,15 @@ local function onPlayerAdded(player: Player)
 		player:SetAttribute("SaveFailed", true)
 	end
 
-	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
+	-- 3. Gamepasses du joueur (lecture MarketplaceService, peut attendre).
+	MonetizationService.loadPlayer(player)
+	if not moneyByPlayer[player] then
+		-- Le joueur est parti pendant la lecture des Gamepasses.
+		MonetizationService.unloadPlayer(player)
+		return
+	end
+
+	-- 4. Une parcelle libre ? Sinon, le joueur attend son tour.
 	local slot = findFreeSlot()
 	if slot then
 		givePlot(player, slot)
@@ -369,7 +447,8 @@ local function onPlayerRemoving(player: Player)
 	local canSave = saveEnabledByPlayer[player] == true
 
 	-- 2. Nettoyer les données du joueur.
-	lastUpgradeRequest[player] = nil
+	lastActionByPlayer[player] = nil
+	MonetizationService.unloadPlayer(player)
 	moneyByPlayer[player] = nil
 	upgradesByPlayer[player] = nil
 	saveEnabledByPlayer[player] = nil
@@ -400,10 +479,7 @@ local function onPlayerRemoving(player: Player)
 
 	-- 3. Sauvegarder les données et libérer le verrou de session.
 	if canSave and snapshot then
-		-- On compte cette sauvegarde pour que BindToClose l'attende.
-		pendingSaves += 1
 		PlayerStore.save(player, snapshot, true)
-		pendingSaves -= 1
 	end
 end
 
@@ -412,13 +488,13 @@ end
 ------------------------------------------------------------------------------
 
 RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
-	-- 1. Ce joueur a-t-il une parcelle ?
-	if not plotsByPlayer[player] then
+	-- 0. Anti-spam : une seule demande par joueur toutes les Config.UPGRADE_COOLDOWN secondes.
+	if not allowAction(player, "upgrade", Config.UPGRADE_COOLDOWN) then
 		return
 	end
 
-	-- 2. Argument : une chaîne, et un identifiant connu.
-	if type(id) ~= "string" then
+	-- 1. Argument : type strict (typeof) et identifiant connu (liste blanche).
+	if typeof(id) ~= "string" then
 		return
 	end
 	local maxLevel = getMaxLevel(id)
@@ -426,13 +502,16 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 		return
 	end
 
-	-- 3. Anti-spam : une seule demande toutes les 0,2 seconde.
-	local now = os.clock()
-	local last = lastUpgradeRequest[player]
-	if last and now - last < UPGRADE_COOLDOWN then
+	-- 2. Propriété de la parcelle : ce joueur doit avoir la sienne.
+	local data = plotsByPlayer[player]
+	if not data then
 		return
 	end
-	lastUpgradeRequest[player] = now
+
+	-- 3. Distance maximale : le joueur doit être près de SA parcelle.
+	if not isWithinDistance(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+		return
+	end
 
 	-- 4. Le serveur vérifie le niveau maximal et calcule le prix lui-même.
 	local upgrades = getUpgrades(player)
@@ -469,7 +548,10 @@ task.spawn(function()
 		for player, data in plotsByPlayer do
 			local upgrades = getUpgrades(player)
 			local capacity = Config.getMaxReady(upgrades.display)
-			local intervalTenths = Config.getPizzaIntervalTenths(upgrades.counter)
+			-- Gamepasses (Cuisson rapide) et Rush Hour accélèrent la cuisson.
+			local baseTenths = Config.getPizzaIntervalTenths(upgrades.counter)
+			local cookMultiplier = MonetizationService.getCookTimeMultiplier(player)
+			local intervalTenths = math.max(1, math.floor(baseTenths * cookMultiplier + 0.5))
 
 			if data.readyPizzas >= capacity then
 				-- Présentoir plein : le four s'arrête de cuire.
@@ -487,68 +569,14 @@ task.spawn(function()
 end)
 
 ------------------------------------------------------------------------------
--- Sauvegarde automatique et arrêt du serveur
+-- Sauvegarde automatique et arrêt du serveur (gérés par PlayerStore)
 ------------------------------------------------------------------------------
 
--- Toutes les 90 secondes, on sauvegarde les joueurs présents (pour perdre peu en cas de plantage).
-task.spawn(function()
-	while true do
-		task.wait(AUTOSAVE_INTERVAL)
+-- Sauvegarde automatique toutes les 2 min 30 s (uniquement les fiches chargées).
+PlayerStore.startAutoSave(buildSnapshot)
 
-		-- 1. Construire d'abord la liste des instantanés à sauvegarder.
-		type SaveItem = { player: Player, data: Snapshot }
-		local toSave: { SaveItem } = {}
-		for player in moneyByPlayer do
-			if saveEnabledByPlayer[player] == true then
-				local snapshot = buildSnapshot(player)
-				if snapshot then
-					table.insert(toSave, { player = player, data = snapshot })
-				end
-			end
-		end
-
-		-- 2. Sauvegarder chaque instantané (sans parcourir une table qui peut changer pendant l'attente).
-		for _, item in toSave do
-			PlayerStore.save(item.player, item.data, false)
-		end
-	end
-end)
-
--- Quand le serveur s'arrête, on sauvegarde tous les joueurs encore présents.
-game:BindToClose(function()
-	-- 1. Prendre tout de suite l'instantané de chaque joueur à sauvegarder.
-	type SaveItem = { player: Player, data: Snapshot }
-	local toSave: { SaveItem } = {}
-	for player in moneyByPlayer do
-		if saveEnabledByPlayer[player] == true then
-			local snapshot = buildSnapshot(player)
-			if snapshot then
-				table.insert(toSave, { player = player, data = snapshot })
-				saveEnabledByPlayer[player] = nil -- déjà pris en charge : PlayerRemoving n'a pas à recommencer
-			end
-		end
-	end
-
-	-- 2. Sauvegarder en parallèle, puis attendre la fin (30 secondes maximum au total).
-	local remaining = #toSave
-	for _, item in toSave do
-		task.spawn(function()
-			local ok, err = pcall(function()
-				PlayerStore.save(item.player, item.data, true)
-			end)
-			if not ok then
-				warn(string.format("Sauvegarde impossible pour %s : %s", item.player.Name, tostring(err)))
-			end
-			remaining -= 1
-		end)
-	end
-
-	-- 3. Attendre aussi les sauvegardes lancées par onPlayerRemoving
-	--    (par exemple quand le dernier joueur vient de partir).
-	while remaining > 0 or pendingSaves > 0 do
-		task.wait()
-	end
-end)
+-- À l'arrêt du serveur, sauvegarde tous les joueurs encore présents et attend la fin.
+PlayerStore.bindToClose(buildSnapshot)
 
 ------------------------------------------------------------------------------
 -- Démarrage : on branche les événements des joueurs

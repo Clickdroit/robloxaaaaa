@@ -123,7 +123,7 @@ Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix
 
 ### Sauvegardes existantes
 
-Les formules ne changent pas le format des sauvegardes. Une ancienne fiche version 1 (argent + niveau du four) est migrée automatiquement au chargement vers la version 2 : le niveau du four est conservé, le comptoir et le présentoir repartent au niveau 1.
+Les formules ne changent pas le format des sauvegardes. Une ancienne fiche version 1 (argent + niveau du four) est migrée automatiquement au chargement vers la version 3 : le niveau du four est conservé, le comptoir et le présentoir repartent au niveau 1, et la liste des reçus d'achat démarre vide. Une fiche version 2 garde ses données et reçoit elle aussi une liste de reçus vide.
 
 ## 👥 Multijoueur
 
@@ -143,21 +143,23 @@ Les données persistantes sont gérées avec le service **DataStoreService** de 
 
 Les informations sauvegardées sont :
 - L'argent du joueur.
-- Les trois niveaux d'amélioration : four, comptoir et présentoir (fiche version 2).
+- Les trois niveaux d'amélioration : four, comptoir et présentoir (fiche version 3).
+- Les **PurchaseId** récents des Developer Products déjà traités (100 maximum), pour ne jamais accorder deux fois un achat.
 
 Chaque joueur possède une fiche identifiée par son **UserId**, avec une clé de la forme **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant.
 
 ### Quand les données sont-elles sauvegardées ?
-- Automatiquement toutes les **90 secondes**.
+- Automatiquement toutes les **2 min 30 s** (intervalle réglable entre 2 et 3 minutes).
 - Lorsque le joueur quitte la partie.
-- Lorsque le serveur s'arrête.
+- Lorsque le serveur s'arrête (sauvegarde de tous les joueurs, avec une limite de 25 secondes sur les 30 secondes accordées par Roblox).
 
 ### Protection des données
 
-Le module de sauvegarde utilise notamment :
-- **UpdateAsync** pour mettre à jour les données.
+Le module de sauvegarde (`PlayerStore.luau`) utilise notamment :
+- **UpdateAsync** pour lire et écrire les données (lecture et pose du verrou en une seule opération atomique, aucun `GetAsync`).
+- Un **pcall** autour de chaque appel DataStore, avec jusqu'à **3 tentatives** et une attente exponentielle entre les essais (environ 1 s puis 2 s, plus un petit hasard).
 - Un verrou de session pour éviter que plusieurs serveurs écrivent simultanément sur la même fiche.
-- Jusqu'à **3 tentatives** en cas d'erreur.
+- Un verrou de sauvegarde par joueur : deux sauvegardes du même joueur ne se chevauchent jamais.
 - Une validation des valeurs chargées pour éviter les données invalides.
 - Un refus de sauvegarder une session dont le chargement a échoué.
 
@@ -244,7 +246,8 @@ robloxaaaaa/
     │   │   │   └── Walls.luau
     │   │   ├── Oven.luau
     │   │   └── Terrace.luau
-    │   └── PlayerStore.luau
+    │   ├── PlayerStore.luau
+    │   └── MonetizationService.luau
     ├── StarterGui/
     │   └── HudGui.model.json
     ├── StarterPlayerScripts/
@@ -256,15 +259,16 @@ robloxaaaaa/
 | Fichier | Responsabilité |
 | --- | --- |
 | **default.project.json** | Décrit l'organisation des instances Roblox et leur correspondance avec les fichiers du projet. |
-| **Config.luau** | Centralise les paramètres du gameplay, de l'économie, des parcelles et des sons. |
-| **TycoonServer.server.luau** | Gère les joueurs, les parcelles, la production, les ventes, les améliorations et les sauvegardes automatiques. |
+| **Config.luau** | Centralise les paramètres du gameplay, de l'économie, des parcelles, de la sécurité, de la monétisation et des sons. |
+| **TycoonServer.server.luau** | Gère les joueurs, les parcelles, la production, les ventes, les améliorations, la monétisation et les sauvegardes automatiques. |
 | **PlotBuilder/init.luau** | Point d'entrée du décor : assemble les modules et expose les fonctions publiques utilisées par le serveur (`buildPlot`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, `getSpawnPosition`). |
 | **PlotBuilder/Common.luau** | Palette de couleurs, mesures, types partagés (`Upgrades`, `PlotVisuals`) et fonctions de construction partagées (pièces, cylindres, lumières, textes, lanternes). |
 | **PlotBuilder/Decor/init.luau** | Assemble les sous-modules du décor : sol, façade arrière, murs, pergolas, arche d'entrée et comptoir. |
 | **PlotBuilder/Decor/*.luau** | Un module par élément : `Ground` (sol), `Facade` (façade et toit), `Walls` (piliers et murs), `Pergolas`, `Entrance` (arche, auvent, jardinières), `Counter` (comptoir). |
 | **PlotBuilder/Terrace.luau** | Terrasse repas : tables bistrot et chaises. |
 | **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne et paliers visuels. |
-| **PlayerStore.luau** | Charge, valide et sauvegarde les données des joueurs avec DataStoreService. |
+| **PlayerStore.luau** | Charge, valide et sauvegarde les données des joueurs avec DataStoreService : verrou de session, 3 essais avec backoff exponentiel, sauvegarde automatique, BindToClose et reçus d'achat. |
+| **MonetizationService.luau** | Gère les achats avec MarketplaceService : ProcessReceipt idempotent (Developer Products), Gamepasses (multiplicateurs) et Rush Hour. |
 | **HudGui.model.json** | Définit les éléments de l'interface utilisateur. |
 | **Hud.client.luau** | Met à jour le HUD, les animations, les sons et transmet les demandes d'amélioration. |
 | **World.model.json** | Contient l'environnement et le point d'apparition du monde. |
@@ -299,6 +303,14 @@ Quelques valeurs modifiables :
 | **DISPLAY_BASE_PRICE** | 50 | Prix de base du présentoir. |
 | **SOUND_COIN** | chaîne vide | Identifiant audio du son de gain. |
 | **SOUND_UPGRADE** | chaîne vide | Identifiant audio du son d'amélioration. |
+| **MAX_UPGRADE_DISTANCE** | 28 | Distance maximale (studs) entre le joueur et sa parcelle pour acheter une amélioration. |
+| **MAX_SERVE_DISTANCE** | 16 | Distance maximale (studs) entre le joueur et le four pour servir une pizza. |
+| **UPGRADE_COOLDOWN** | 0,25 | Délai minimal (secondes) entre deux demandes d'amélioration d'un même joueur. |
+| **SERVE_COOLDOWN** | 0,15 | Délai minimal (secondes) entre deux pizzas servies par un même joueur. |
+| **PLACEHOLDER_ID** | 0 | ID à recopier dans `GAMEPASSES` et `DEVELOPER_PRODUCTS` avant de mettre les vrais IDs Roblox. |
+| **GAMEPASSES** | IDs à 0 | Gamepasses `CASH_X2` (argent ×2), `FAST_COOKING` (cuisson ×0,75) et `VIP` (argent ×1,5). |
+| **DEVELOPER_PRODUCTS** | IDs à 0 | Packs d'argent (`CASH_PACK_SMALL`, `CASH_PACK_MEDIUM`, `CASH_PACK_LARGE`) et `RUSH_HOUR`. |
+| **RUSH_HOUR** | 120 s | Durée, multiplicateur de cuisson (0,5) et d'argent (2) du Rush Hour. |
 
 Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
 
@@ -313,7 +325,9 @@ Le client :
 - Affiche les informations dans le HUD.
 - Envoie une simple demande lorsqu'un joueur clique sur le bouton d'amélioration.
 
-Le serveur vérifie ensuite que le joueur possède une parcelle, que l'argument est bien `"oven"`, `"counter"` ou `"display"`, que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Des délais anti-spam limitent également les demandes répétées.
+Le serveur vérifie ensuite que le joueur possède une parcelle, que l'argument est bien `"oven"`, `"counter"` ou `"display"` (type vérifié avec `typeof`), que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Chaque action venue du client (`RequestUpgrade`, invitation « Servir ») est limitée par un cooldown par joueur, vérifie la propriété de la parcelle et la distance maximale entre le personnage et la parcelle ou le four.
+
+**Monétisation :** les achats passent uniquement par `MarketplaceService`. Les Developer Products sont traités par `ProcessReceipt` : l'effet est accordé, le `PurchaseId` est noté dans la fiche du joueur, puis la fiche est sauvegardée avant de répondre `PurchaseGranted` à Roblox. Si la sauvegarde échoue, la réponse est `NotProcessedYet` et Roblox réessaie ; un `PurchaseId` déjà traité n'accorde jamais le produit une deuxième fois. Les Gamepasses sont lus avec `UserOwnsGamePassAsync` à l'arrivée du joueur (et mis à jour avec `PromptGamePassPurchaseFinished`). Les IDs dans `Config.luau` valent `0` tant qu'ils ne sont pas remplacés par les vrais IDs créés sur Roblox.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.
 
