@@ -99,7 +99,17 @@
       "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" },
       "RetentionService": { "$path": "src/ServerScriptService/RetentionService.luau" },
       "ReviewService": { "$path": "src/ServerScriptService/ReviewService.luau" },
-      "LeaderboardService": { "$path": "src/ServerScriptService/LeaderboardService.luau" }
+      "LeaderboardService": { "$path": "src/ServerScriptService/LeaderboardService.luau" },
+      "GameState": { "$path": "src/ServerScriptService/GameState.luau" },
+      "Lifecycle": { "$path": "src/ServerScriptService/Lifecycle.luau" },
+      "NetworkRouter": { "$path": "src/ServerScriptService/NetworkRouter.luau" },
+      "AmbianceService": { "$path": "src/ServerScriptService/AmbianceService.luau" },
+      "OvenService": { "$path": "src/ServerScriptService/OvenService.luau" },
+      "SaveService": { "$path": "src/ServerScriptService/SaveService.luau" },
+      "EconomyService": { "$path": "src/ServerScriptService/EconomyService.luau" },
+      "PlotService": { "$path": "src/ServerScriptService/PlotService.luau" },
+      "PrestigeService": { "$path": "src/ServerScriptService/PrestigeService.luau" },
+      "PlayerService": { "$path": "src/ServerScriptService/PlayerService.luau" }
     },
 
     "StarterGui": {
