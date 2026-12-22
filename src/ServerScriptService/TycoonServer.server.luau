@@ -24,6 +24,9 @@ local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
+local RetentionService = require(script.Parent:WaitForChild("RetentionService"))
+local VisitService = require(script.Parent:WaitForChild("VisitService"))
+local ServerLeaderboard = require(script.Parent:WaitForChild("ServerLeaderboard"))
 
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
@@ -62,6 +65,18 @@ type Snapshot = {
 	version: number,
 	money: number,
 	upgrades: Upgrades,
+	revenue: number,
+	rating: { sum: number, count: number },
+	daily: {
+		lastClaimAt: number,
+		streak: number,
+		cookBoost: number,
+		cookBoostUntil: number,
+		tipBoost: number,
+		tipBoostUntil: number,
+	},
+	quests: { day: number, entries: { { progress: number, claimed: boolean } } },
+	reviewsGiven: { [string]: number },
 }
 
 type PlotData = {
@@ -97,6 +112,9 @@ local waitingPlayers: { Player } = {}
 
 -- Dernière demande d'amélioration de chaque joueur (pour limiter le spam).
 local lastUpgradeRequest: { [Player]: number } = {}
+
+-- Pour chaque joueur : son chiffre d'affaires total (ventes + pourboires), pour le classement.
+local revenueByPlayer: { [Player]: number } = {}
 
 -- Nombre de sauvegardes en cours quand un joueur part.
 -- BindToClose attend que ce compteur revienne à 0 avant de laisser fermer le serveur.
@@ -189,18 +207,28 @@ local function addMoney(player: Player, amount: number)
 	money.Value = math.min(money.Value + amount, Config.MAX_MONEY)
 end
 
--- Copie l'état sauvegardable d'un joueur dans des tables neuves.
+-- Copie l'état sauvegardable d'un joueur dans des tables neuves (version 3).
 -- Renvoie nil si le joueur n'est pas (ou plus) chargé.
 local function buildSnapshot(player: Player): Snapshot?
 	local money = moneyByPlayer[player]
 	if not money then
 		return nil
 	end
+	local retention = RetentionService.buildSnapshot(player)
+	local visit = VisitService.buildSnapshot(player)
+	if not retention or not visit then
+		return nil
+	end
 	local upgrades = getUpgrades(player)
 	return {
-		version = 2,
+		version = 3,
 		money = money.Value,
 		upgrades = { oven = upgrades.oven, counter = upgrades.counter, display = upgrades.display },
+		revenue = revenueByPlayer[player] or 0,
+		rating = { sum = visit.ratingSum, count = visit.ratingCount },
+		daily = retention.daily,
+		quests = retention.quests,
+		reviewsGiven = visit.reviewsGiven,
 	}
 end
 
@@ -232,6 +260,33 @@ local function refreshPlayer(player: Player)
 	for index, pizza in data.pizzas do
 		PlotBuilder.setPizzaVisible(pizza, index <= data.readyPizzas)
 	end
+end
+
+-- Centre de la parcelle d'un joueur (nil s'il n'a pas de parcelle).
+local function getPlotCenter(player: Player): Vector3?
+	local data = plotsByPlayer[player]
+	if data then
+		return data.center
+	end
+	return nil
+end
+
+-- Liste des pizzerias du serveur (joueurs avec une parcelle) pour le classement.
+local function getLeaderboardEntries()
+	local entries = {}
+	for player in moneyByPlayer do
+		if plotsByPlayer[player] then
+			local rating = VisitService.getRating(player)
+			table.insert(entries, {
+				userId = player.UserId,
+				name = player.DisplayName,
+				revenue = revenueByPlayer[player] or 0,
+				ratingAverage = rating.average,
+				ratingCount = rating.count,
+			})
+		end
+	end
+	return entries
 end
 
 ------------------------------------------------------------------------------
@@ -275,7 +330,15 @@ local function givePlot(player: Player, slot: number)
 
 			-- Vérification et modification dans le même fil, sans attente.
 			data.readyPizzas -= 1
-			addMoney(who, Config.getPizzaValue(getUpgrades(who).oven))
+
+			-- Valeur de la pizza + pourboires (note moyenne de la parcelle × bonus temporaire).
+			local baseValue = Config.getPizzaValue(getUpgrades(who).oven)
+			local tipRate = VisitService.getTipRate(who) * RetentionService.getTipBoost(who)
+			local tip = math.floor(baseValue * tipRate)
+			local earned = baseValue + tip
+			addMoney(who, earned)
+			revenueByPlayer[who] = math.min((revenueByPlayer[who] or 0) + earned, Config.MAX_MONEY)
+			RetentionService.onPizzaServed(who, earned)
 			refreshPlayer(who)
 		end),
 		pizzas = visuals.pizzas,
@@ -334,7 +397,7 @@ local function onPlayerAdded(player: Player)
 	end
 
 	if loadedOk and saved then
-		-- Fiche chargée : on reprend l'argent et les niveaux sauvegardés.
+		-- Fiche chargée : on reprend l'argent, les niveaux et les données de rétention/social.
 		money.Value = saved.money
 		upgradesByPlayer[player] = {
 			oven = saved.upgrades.oven,
@@ -343,12 +406,22 @@ local function onPlayerAdded(player: Player)
 		}
 		saveEnabledByPlayer[player] = true
 		player:SetAttribute("SaveFailed", false)
+		revenueByPlayer[player] = saved.revenue
+		RetentionService.onPlayerLoaded(player, { daily = saved.daily, quests = saved.quests })
+		VisitService.onPlayerLoaded(player, {
+			ratingSum = saved.rating.sum,
+			ratingCount = saved.rating.count,
+			reviewsGiven = saved.reviewsGiven,
+		})
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
 		upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1 }
 		saveEnabledByPlayer[player] = false
 		-- Le HUD lit cet attribut pour prévenir le joueur.
 		player:SetAttribute("SaveFailed", true)
+		revenueByPlayer[player] = 0
+		RetentionService.onPlayerLoaded(player, nil)
+		VisitService.onPlayerLoaded(player, nil)
 	end
 
 	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
@@ -360,6 +433,9 @@ local function onPlayerAdded(player: Player)
 		refreshPlayer(player) -- OvenLevel = 0 : en attente d'une parcelle
 		warn("Toutes les parcelles sont prises : " .. player.Name .. " attend son tour")
 	end
+
+	-- 4. Envoyer l'état de rétention (récompense quotidienne, quêtes) au client.
+	RetentionService.syncPlayer(player)
 end
 
 -- Appelé quand un joueur quitte la partie.
@@ -370,6 +446,9 @@ local function onPlayerRemoving(player: Player)
 
 	-- 2. Nettoyer les données du joueur.
 	lastUpgradeRequest[player] = nil
+	revenueByPlayer[player] = nil
+	RetentionService.removePlayer(player)
+	VisitService.removePlayer(player)
 	moneyByPlayer[player] = nil
 	upgradesByPlayer[player] = nil
 	saveEnabledByPlayer[player] = nil
@@ -454,6 +533,7 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 	-- 6. Achat accepté : on retire l'argent et on améliore l'axe choisi.
 	money.Value -= price
 	setUpgradeLevel(upgrades, id, level + 1)
+	RetentionService.onUpgradeBought(player)
 	refreshPlayer(player)
 end)
 
@@ -469,7 +549,8 @@ task.spawn(function()
 		for player, data in plotsByPlayer do
 			local upgrades = getUpgrades(player)
 			local capacity = Config.getMaxReady(upgrades.display)
-			local intervalTenths = Config.getPizzaIntervalTenths(upgrades.counter)
+			local baseInterval = Config.getPizzaIntervalTenths(upgrades.counter)
+			local intervalTenths = Config.getBoostedIntervalTenths(baseInterval, RetentionService.getCookBoost(player))
 
 			if data.readyPizzas >= capacity then
 				-- Présentoir plein : le four s'arrête de cuire.
@@ -551,8 +632,12 @@ game:BindToClose(function()
 end)
 
 ------------------------------------------------------------------------------
--- Démarrage : on branche les événements des joueurs
+-- Démarrage : services, puis événements des joueurs
 ------------------------------------------------------------------------------
+
+RetentionService.start({ addMoney = addMoney })
+VisitService.start({ getPlotCenter = getPlotCenter })
+ServerLeaderboard.start({ getEntries = getLeaderboardEntries })
 
 Players.PlayerAdded:Connect(onPlayerAdded)
 Players.PlayerRemoving:Connect(onPlayerRemoving)

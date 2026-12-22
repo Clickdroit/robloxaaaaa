@@ -1,9 +1,9 @@
 # Plan du projet — Tycoon Pizzeria
 
-Ce document décrit tout le projet Tycoon Pizzeria : ce qui existe déjà (étapes 1 et 2) et toutes les étapes suivantes (3 à 10), dans l'ordre. Il sert de référence unique à toute personne ou IA (Claude, ChatGPT, Gemini…) qui reprend le projet. Chaque étape est assez précise pour être codée sans deviner, sans casser l'existant et sans créer de faille.
+Ce document décrit tout le projet Tycoon Pizzeria : ce qui existe déjà (étapes 1 à 5, rétention, quêtes quotidiennes, avis et classement serveur) et toutes les étapes suivantes (6 à 10), dans l'ordre. Il sert de référence unique à toute personne ou IA (Claude, ChatGPT, Gemini…) qui reprend le projet. Chaque étape est assez précise pour être codée sans deviner, sans casser l'existant et sans créer de faille.
 
 - Dépôt : https://github.com/Clickdroit/robloxaaaaa (branche `main`).
-- Version du document : 3 (économie du four revue sur la branche `feat/economie` : voir section 3.2 ; décor découpé en modules sur la branche `refactor/decor` : voir section 3.7).
+- Version du document : 4 (rétention, quêtes quotidiennes, avis et classement serveur intégrés, fiche joueur version 3 : voir section 3.8 ; l'économie du four a été revue sur la branche `feat/economie` : voir section 3.2 ; le décor est découpé en modules sur la branche `refactor/decor` : voir section 3.7 ; les versions futures de la fiche sont décalées en conséquence : voir section 4.1).
 
 ## 1. Mode d'emploi (pour l'IA qui reprend le projet)
 
@@ -30,19 +30,24 @@ Exemple de demande à envoyer à une IA : « Implémente uniquement l'étape 3 d
 10. **Plafonds numériques** : l'argent est un entier plafonné à `Config.MAX_MONEY` (1 000 000 000 000 000, bien en dessous de la limite exacte des nombres Lua et de `IntValue`). Toute valeur venue d'une fiche est bornée.
 11. **Vérifier à chaque étape** : `stylua --check src/`, `rojo build default.project.json -o PizzeriaTycoon.rbxlx`, `luau-lsp analyze` (si disponible), JSON valides, puis les tests Studio de l'étape. Ne pas passer à l'étape suivante tant qu'un test de l'étape en cours échoue.
 
-## 3. État actuel (étapes 1 et 2 terminées)
+## 3. État actuel (étapes 1 à 5, rétention, quêtes, avis et classement serveur terminés)
 
 ### 3.1 Arborescence
 
 | Fichier | Rôle |
 | --- | --- |
-| `default.project.json` | Projet Rojo : construit le lieu. Contient `Workspace.World`, `Workspace.Plots` (dossier vide), `ReplicatedStorage.Shared.Config`, `ReplicatedStorage.Shared.Remotes.RequestUpgrade`, les modules serveur (`TycoonServer`, `PlotBuilder` et ses sous-modules, `PlayerStore`), `StarterGui.HudGui`, `StarterPlayerScripts.Hud`. |
-| `src/ReplicatedStorage/Shared/Config.luau` | Tous les réglages (gain, prix, délais, parcelles). Partagé serveur + client. |
-| `src/ServerScriptService/TycoonServer.server.luau` | Règles du jeu : parcelles, file d'attente, argent, achat d'amélioration, boucle de gain, sauvegarde auto, arrêt serveur. |
+| `default.project.json` | Projet Rojo : construit le lieu. Contient `Workspace.World`, `Workspace.Plots` (dossier vide), `ReplicatedStorage.Shared.Config`, `ReplicatedStorage.Shared.Remotes` (8 `RemoteEvent` : `RequestUpgrade`, `ClaimDailyReward`, `ClaimQuest`, `SubmitReview`, `RetentionState`, `LeaderboardUpdate`, `ReviewOffer`, `Notify`), les modules serveur (`TycoonServer`, `PlotBuilder` et ses sous-modules, `PlayerStore`, `RetentionService`, `VisitService`, `ServerLeaderboard`), `StarterGui.HudGui`, les scripts client (`Hud`, `NotificationController`, `RetentionController`). |
+| `src/ReplicatedStorage/Shared/Config.luau` | Tous les réglages (économie, délais, parcelles, rétention, quêtes quotidiennes, avis, classement serveur). Partagé serveur + client. |
+| `src/ServerScriptService/TycoonServer.server.luau` | Règles du jeu : parcelles, file d'attente, argent, cuisson et service des pizzas (pourboires inclus), achats d'amélioration, chiffre d'affaires, sauvegarde auto, arrêt serveur ; branche les services de rétention, de visite et de classement. |
 | `src/ServerScriptService/PlotBuilder/` | Décor d'une parcelle, découpé en modules (section 3.7) : `init.luau` (assemblage et fonctions publiques), `Common.luau` (palette, mesures, types, construction), `Decor/` (sous-modules sol, façade, murs, pergolas, entrée, comptoir), `Terrace.luau` (tables et chaises), `Oven.luau` (four, présentoir, enseigne, paliers). Ne décide de rien. |
-| `src/ServerScriptService/PlayerStore.luau` | Chargement / sauvegarde / verrou de session (DataStore). |
-| `src/StarterGui/HudGui.model.json` | Interface : `ScreenGui` `HudGui` (ResetOnSpawn=false, CoreUISafeInsets) contenant `MainCard`. |
-| `src/StarterPlayerScripts/Hud.client.luau` | Client : affiche l'argent, le four, adapte la carte aux petits écrans, envoie la demande d'achat. |
+| `src/ServerScriptService/PlayerStore.luau` | Chargement / sauvegarde / verrou de session (DataStore), fiche version 3 et migrations. |
+| `src/ServerScriptService/RetentionService.luau` | Récompense quotidienne (7 jours), boosts temporaires, 3 quêtes quotidiennes, messages `ClaimDailyReward`, `ClaimQuest`, `RetentionState`. |
+| `src/ServerScriptService/VisitService.luau` | Visites de parcelles, avis 1 à 5 étoiles, `ReviewOffer` / `SubmitReview`, note moyenne et bonus de pourboires. |
+| `src/ServerScriptService/ServerLeaderboard.luau` | Classement serveur (chiffre d'affaires et note moyenne), panneaux `SurfaceGui` dans le monde, message `LeaderboardUpdate`. |
+| `src/StarterGui/HudGui.model.json` | Interface : `ScreenGui` `HudGui` (ResetOnSpawn=false, CoreUISafeInsets) contenant `MainCard` (avec `MenuRow`), `DailyCard`, `QuestsCard`, `LeaderboardCard`, `ReviewPanel`, `NotificationToast` et `PopupLabel`. |
+| `src/StarterPlayerScripts/Hud.client.luau` | Client : affiche l'argent, le four, popups et sons, adapte `MainCard` aux petits écrans, envoie la demande d'achat. |
+| `src/StarterPlayerScripts/NotificationController.client.luau` | File d'alertes à l'écran : quête terminée, récompense quotidienne disponible, messages `Notify`. |
+| `src/StarterPlayerScripts/RetentionController.client.luau` | Cartes Quotidien, Quêtes et Classement, panneau d'avis 5 étoiles, envoi de `ClaimDailyReward`, `ClaimQuest` et `SubmitReview`. |
 | `src/Workspace/World.model.json` | `Folder` `World` : `Ground` (270×1×84, dessus à y=0, z de −32 à 52) et `SpawnLocation` (12×1×10, position (0, 0,5, 34)). |
 | `PizzeriaTycoon.rbxlx` | Lieu généré par `rojo build` (à reconstruire après chaque modification de `src/` ou du projet). |
 | `README.md` | Notice du jeu : test, sauvegarde Studio, rangement des fichiers. |
@@ -66,34 +71,46 @@ L'ancienne formule `floor(25 * 1,5^(niveau - 1))` avec un gain `5 × niveau` est
 | 40 | 1 264 € | 303 102 € | 8 min (480 s) |
 | 50 | 1 767 € | 530 100 € (niveau max, non achetable) | 10 min (600 s) |
 
-Le format de sauvegarde ne change pas (version 1 : `money`, `level`) : les fiches existantes restent valides et les joueurs gardent leur argent et leur niveau.
+Les fiches existantes restent valides : la fiche est passée en version 3 avec la rétention (section 3.5) ; l'argent et les niveaux sont conservés.
 
-### 3.3 Serveur actuel (`TycoonServer`)
+Rétention, quêtes, avis et classement serveur (intégrés, section 3.8) :
+- Récompense quotidienne : `DAILY_RESET_SECONDS = 172800` (48 h), `DAILY_REWARDS` (7 entrées : 50 €, 100 €, 150 € + boost cuisson ×1,5 5 min, 250 € + bonus pourboires ×2 5 min, 350 € + boost cuisson ×2 5 min, 500 € + boost cuisson ×2 10 min, 1 000 € + boost cuisson ×2 10 min + bonus pourboires ×2 10 min), `DAILY_REWARD_COUNT = 7`, `DAILY_BOOST_MAX = 10` ; fonctions `formatMultiplier`, `formatSeconds`, `formatDailyReward`, `getDailyReward(day)`, `getBoostedIntervalTenths(baseTenths, multiplier)`.
+- Quêtes quotidiennes : `DAILY_QUEST_COUNT = 3`, `DAILY_QUEST_MAX_PROGRESS = 1 000 000`, `DAILY_QUEST_TIERS` (3 paliers par type : `serve` 5/10/20 pizzas → 100/180/320 € ; `earn` 250/500/1 000 € → 120/220/400 € ; `upgrade` 1/2/3 achats → 80/160/260 €), `DAILY_QUEST_KINDS = { "serve", "earn", "upgrade" }` ; `getDailyQuests(day, userId)` choisit un palier par type avec `(day + userId + index × 7) % 3` (le serveur et le client obtiennent les mêmes quêtes).
+- Classement serveur : `SERVER_LEADERBOARD_REFRESH = 10` s, `SERVER_LEADERBOARD_SIZE = 5`.
+- Avis : `REVIEW_COOLDOWN_SECONDS = 1800` (30 min), `REVIEW_MIN_STARS = 1`, `REVIEW_MAX_STARS = 5`, `REVIEW_TIP_BONUS_PER_STAR = 0.01`, `REVIEW_MAX_COUNT = 1 000 000 000`, `REVIEW_GIVEN_MAX_ENTRIES = 100`, `VISIT_CHECK_INTERVAL = 0.5`, `VISIT_MAX_HEIGHT = 40` ; `getReviewTipRate(sum, count) = clamp(sum / count, 0, 5) × 0,01` (0 si aucun avis).
 
-- Cartes par joueur : `plotsByPlayer` (`PlotData = { slot, model, signLabel }`), `moneyByPlayer` (`IntValue` leaderstats « Argent »), `levelByPlayer`, `saveEnabledByPlayer` (true si la fiche a été chargée), `usedSlots`, `waitingPlayers` (file d'attente, ordre d'arrivée), `lastUpgradeRequest`.
-- `onPlayerAdded` : crée `leaderstats.Argent`, appelle `PlayerStore.load` (peut attendre), détecte un départ pendant le chargement (libère le verrou), applique argent + niveau (ou 0 € + niveau 1 sans sauvegarde si échec), puis `givePlot` ou met en file d'attente (`OvenLevel = 0`).
-- `givePlot(player, slot)` : construit la parcelle au niveau du joueur, enregistre `PlotData`, abonne `CharacterAdded` pour téléplacer le personnage devant le four, pose l'attribut `OvenLevel`.
-- `onPlayerRemoving` : lit argent + niveau + `canSave` avant toute attente, vide les cartes, retire de la file, détruit la parcelle et redonne l'emplacement au premier joueur en attente, puis `PlayerStore.save(player, argent, niveau, true)` si `canSave`.
-- `RequestUpgrade.OnServerEvent` (sans argument) : exige une parcelle, cooldown `UPGRADE_COOLDOWN = 0.2` s, calcule le prix serveur, vérifie l'argent, débite, monte le niveau, met à jour l'enseigne et l'attribut `OvenLevel`.
-- Boucle de gain : toutes les `Config.INCOME_INTERVAL` secondes, ajoute `Config.getIncome(level)` aux joueurs qui ont une parcelle.
-- Sauvegarde auto toutes les `AUTOSAVE_INTERVAL = 90` s (`releaseLock = false`) ; `game:BindToClose` lit les valeurs tout de suite, vide `saveEnabledByPlayer`, lance les sauvegardes en parallèle (`releaseLock = true`) et attend.
-- Démarrage : `Players.PlayerAdded` / `PlayerRemoving` connectés, puis `task.spawn(onPlayerAdded, player)` pour les joueurs déjà présents.
+### 3.3 Serveur actuel (`TycoonServer` et modules serveur)
 
-### 3.4 Client actuel (`Hud.client.luau` + `HudGui`)
+- Cartes par joueur : `plotsByPlayer` (`PlotData = { slot, center, model, signLabel, prompt, promptConnection, pizzas, readyPizzas, progressTenths, lastServe }`), `moneyByPlayer` (`IntValue` leaderstats « Argent »), `upgradesByPlayer` (`{ oven, counter, display }`), `saveEnabledByPlayer` (true si la fiche a été chargée), `revenueByPlayer` (chiffre d'affaires total : ventes + pourboires), `usedSlots`, `waitingPlayers` (file d'attente, ordre d'arrivée), `lastUpgradeRequest`.
+- `onPlayerAdded` : crée `leaderstats.Argent`, appelle `PlayerStore.load` (peut attendre), détecte un départ pendant le chargement (libère le verrou), applique l'argent, les niveaux et les données de rétention et de visite (`RetentionService.onPlayerLoaded`, `VisitService.onPlayerLoaded`) ; en cas d'échec, valeurs par défaut et `SaveFailed = true`. Puis `givePlot` ou file d'attente (`OvenLevel = 0`), et `RetentionService.syncPlayer(player)`.
+- `givePlot(player, slot)` : construit la parcelle (`PlotBuilder.buildPlot`), branche `ServePrompt.Triggered` dans `PlotData.promptConnection` (propriétaire seulement, `SERVE_COOLDOWN = 0.15` s), abonne `CharacterAdded` pour téléplacer le personnage devant le four, puis `refreshPlayer`.
+- Servir une pizza : `baseValue = Config.getPizzaValue(oven)`, `tipRate = VisitService.getTipRate(player) × RetentionService.getTipBoost(player)`, `tip = floor(baseValue × tipRate)`, `earned = baseValue + tip` ; `addMoney(player, earned)`, ajout à `revenueByPlayer`, `RetentionService.onPizzaServed(player, earned)`, `refreshPlayer`.
+- `refreshPlayer` : attributs `OvenLevel`, `CounterLevel`, `DisplayLevel`, `ReadyPizzas` (valeurs à 0 en attente de parcelle), apparence et enseigne du four, `prompt.Enabled`, pizzas visibles.
+- `RequestUpgrade.OnServerEvent` (un argument `"oven"`, `"counter"` ou `"display"`) : exige une parcelle, vérifie le type et l'identifiant, cooldown `UPGRADE_COOLDOWN = 0.2` s, niveau max, prix serveur, solde ; puis débit, niveau +1, `RetentionService.onUpgradeBought(player)`, `refreshPlayer`.
+- Cuisson : toutes les `Config.PRODUCTION_TICK` (0,1 s) ; intervalle = `Config.getBoostedIntervalTenths(Config.getPizzaIntervalTenths(counter), RetentionService.getCookBoost(player))`, capacité = `Config.getMaxReady(display)` ; four en pause quand le présentoir est plein.
+- `buildSnapshot(player)` (version 3) : instantané complet `{ version = 3, money, upgrades, revenue, rating, daily, quests, reviewsGiven }` à partir des cartes serveur et de `RetentionService.buildSnapshot` / `VisitService.buildSnapshot`. Utilisé par le départ, l'auto-sauvegarde (`AUTOSAVE_INTERVAL = 90` s, `releaseLock = false`) et `BindToClose` (`releaseLock = true`, tâches sous `pcall`, `remaining` toujours décrémenté).
+- `onPlayerRemoving` : prend l'instantané et `canSave` avant toute attente, vide les cartes (`revenueByPlayer`, services, etc.), retire de la file, détruit la parcelle et redonne l'emplacement au premier joueur en attente, puis sauvegarde si `canSave`.
+- `getPlotCenter(player)` (centre de la parcelle ou `nil`) et `getLeaderboardEntries()` (pizzerias des joueurs connectés ayant une parcelle : `userId`, `name`, `revenue`, `ratingAverage`, `ratingCount`).
+- Démarrage : `RetentionService.start({ addMoney })`, `VisitService.start({ getPlotCenter })`, `ServerLeaderboard.start({ getEntries = getLeaderboardEntries })`, puis `Players.PlayerAdded` / `PlayerRemoving` connectés et `task.spawn(onPlayerAdded, player)` pour les joueurs déjà présents.
 
-- Nœuds de `MainCard` (Frame, `AutomaticSize = Y`, `UIListLayout` vertical) : `MoneyCaption`, `MoneyLabel`, `Divider`, `LevelLabel`, `IncomeLabel`, `UpgradeButton` (48 px de haut), plus `UIPadding` et `UICorner`.
-- Lit `leaderstats.Argent` (IntValue) et l'attribut `OvenLevel` du joueur : `nil` = fiche en cours de chargement (« Préparation de ta parcelle… ») ; `0` = en attente de parcelle (« En attente d'une parcelle… ») ; nombre ≥ 1 = four prêt.
-- `applyLayout` : carte de 280 px de large au maximum, marge 16 px ; mode compact si largeur ou hauteur < 500 px (padding 8, espacement 4, `MoneyCaption` et `Divider` cachés, argent 26 px dans une ligne de 34 px) ; le bouton garde 48 px de haut.
-- `upgradeButton.Activated` envoie `RequestUpgrade:FireServer()`.
+### 3.4 Client actuel (`HudGui`, `Hud`, `RetentionController`, `NotificationController`)
+
+- `MainCard` (Frame, `AutomaticSize = Y`, `UIListLayout` vertical) contient, dans l'ordre : `MoneyCaption` 1, `MoneyLabel` 2, `Divider` 3, `ReadyLabel` 4, `UpgradeOvenButton` 5, `UpgradeCounterButton` 6, `UpgradeDisplayButton` 7, `MenuRow` 8 (`DailyButton`, `QuestsButton`, `LeaderboardButton`), `SaveWarningLabel` 9 (caché sauf échec de chargement), plus `UIPadding` et `UICorner`.
+- `HudGui` contient aussi `PopupLabel`, `DailyCard`, `QuestsCard`, `LeaderboardCard` (même largeur max 280 px et même marge 16 px que `MainCard` ; une seule carte visible à la fois), `ReviewPanel` (5 boutons étoile) et `NotificationToast` (`ZIndex = 20`).
+- `Hud.client.luau` lit `leaderstats.Argent` et les attributs `OvenLevel`, `CounterLevel`, `DisplayLevel`, `ReadyPizzas`, `SaveFailed` ; affiche les popups d'argent et joue les sons ; adapte `MainCard` aux petits écrans (section 4.10) ; envoie `RequestUpgrade` avec `"oven"`, `"counter"` ou `"display"`.
+- `RetentionController.client.luau` demande `RetentionState` à l'arrivée, remplit les cartes Quotidien (récompense du jour, boosts actifs), Quêtes (3 quêtes, bouton de réclamation) et Classement (top chiffre d'affaires et top note moyenne reçus par `LeaderboardUpdate`), affiche le panneau d'avis sur `ReviewOffer`, et envoie `ClaimDailyReward`, `ClaimQuest` (numéro 1 à 3) ou `SubmitReview` (nombre d'étoiles). En mode compact, les cartes et le panneau d'avis s'adaptent à l'écran.
+- `NotificationController.client.luau` met les alertes en file et les affiche une par une : récompense quotidienne disponible et quête terminée non réclamée (dédupliquées par jour et par quête à partir de `RetentionState`), et messages ponctuels `Notify` (récompense réclamée, avis envoyé ou reçu). Il redemande `RetentionState` après 0,3 s pour ne pas manquer le premier envoi.
 - Le client lit `Config` seulement pour les textes d'affichage.
 
-### 3.5 Sauvegarde actuelle (`PlayerStore`)
+### 3.5 Sauvegarde actuelle (`PlayerStore`, version 3)
 
-- DataStore `"PizzeriaTycoon"`, clé `"Player_" .. UserId`. Fiche : `{ data = { version = 1, money, level }, lock = { owner = sessionId, at = os.time() } }` (pas de `lock` quand la fiche est libre).
-- API : `PlayerStore.load(player) -> (boolean, PlayerData?)` ; `PlayerStore.save(player, money, level, releaseLock: boolean) -> boolean` ; `PlayerStore.release(player)`.
-- Chargement : 3 essais (attentes 1 s puis 2 s), `UpdateAsync` qui refuse si un autre verrou est vivant (moins de `LOCK_LEASE_SECONDS = 600` s), sinon nettoie les données, pose le verrou et renvoie `(true, data)`.
-- `sanitize` : argent entier ≥ 0 plafonné à `MAX_MONEY = 1e15` (défaut 0), niveau entier ≥ 1 plafonné à `MAX_LEVEL = 1e6` (défaut 1) ; NaN, infini, texte et valeurs négatives remplacés par le défaut.
-- Sauvegarde : `UpdateAsync` qui vérifie que le verrou appartient à la session, écrit les données, renouvelle le verrou (ou le retire si `releaseLock`). Garde « réponse perdue » : si `releaseLock` et verrou déjà retiré et données déjà identiques, c'est considéré comme réussi. 3 essais sur erreur réseau ; si le verrou est perdu, arrêt avec avertissement. `sessionByPlayer[player]` est vidé si `releaseLock`.
+- DataStore `"PizzeriaTycoon"`, clé `"Player_" .. UserId`. Fiche : `{ data = { version = 3, ... }, lock = { owner = sessionId, at = os.time() } }` (pas de `lock` quand la fiche est libre).
+- Contenu de `data` (version 3) : `money`, `upgrades = { oven, counter, display }`, `revenue` (chiffre d'affaires total : ventes + pourboires), `rating = { sum, count }` (note de la parcelle), `daily = { lastClaimAt, streak, cookBoost, cookBoostUntil, tipBoost, tipBoostUntil }` (récompense quotidienne et boosts), `quests = { day, entries = { { progress, claimed }, ... } }` (3 quêtes quotidiennes), `reviewsGiven = { [UserId en texte] = horodatage }` (derniers avis donnés).
+- Migration : une fiche version 1 (`level`) devient `upgrades = { oven = level, counter = 1, display = 1 }` ; une fiche version 2 garde ses niveaux ; les deux reçoivent les valeurs par défaut des champs de la version 3 (`revenue = 0`, `rating = { sum = 0, count = 0 }`, `daily` neutre, `quests` avec 3 entrées vides, `reviewsGiven = {}`).
+- API : `PlayerStore.load(player) -> (boolean, PlayerData?)` ; `PlayerStore.save(player, data: PlayerData, releaseLock: boolean) -> boolean` ; `PlayerStore.release(player)`.
+- Chargement : 3 essais (attentes 1 s puis 2 s), `UpdateAsync` qui refuse si un autre verrou est vivant (moins de `LOCK_LEASE_SECONDS = 600` s), sinon nettoie les données (migration incluse), pose le verrou et renvoie `(true, data)`.
+- `sanitize` : chaque champ est borné selon la section 4.2 ; `quests.entries` a toujours 3 entrées ; `reviewsGiven` ne garde que des clés `UserId` numériques et les 100 entrées les plus récentes ; un boost sans date de fin repasse à 1 ; NaN, infini, texte et valeurs négatives remplacés par le défaut.
+- Sauvegarde : `UpdateAsync` qui vérifie que le verrou appartient à la session, écrit les données, renouvelle le verrou (ou le retire si `releaseLock`). Garde « réponse perdue » : si `releaseLock` et verrou déjà retiré et données déjà identiques (`sameData`, qui compare tous les champs, sous-tables comprises), c'est considéré comme réussi. 3 essais sur erreur réseau ; si le verrou est perdu, arrêt avec avertissement. `sessionByPlayer[player]` est vidé si `releaseLock`.
 - `release(player)` : retire le verrou sans toucher aux données (départ pendant le chargement).
 
 ### 3.6 Prérequis de test (Studio)
@@ -121,20 +138,72 @@ Règles :
 - Pour une future décoration (étape 10, `PlotBuilder.addDecor`), ajouter un module dédié sous `PlotBuilder/Decor/` (par exemple `Decorations.luau`), l'exposer dans `Decor/init.luau` puis réexporter `addDecor` dans `PlotBuilder/init.luau` ; ne pas recréer de fichier `PlotBuilder.luau` à côté du dossier.
 - Vérification : `stylua --check src/`, `rojo build default.project.json -o PizzeriaTycoon.rbxlx`, `luau-lsp analyze` et comparaison de l'arbre d'instances construit avant/après (identique).
 
+### 3.8 Rétention, quêtes quotidiennes, avis et classement serveur (intégrés)
+
+**Récompense quotidienne (`RetentionService`).**
+- État par joueur : `retentionByPlayer[player] = { daily, questDay, quests, lastDailyRequest, lastQuestRequest, lastStateRequest }`.
+- Réclamation possible si jamais réclamée (`lastClaimAt <= 0`), si `now - lastClaimAt > Config.DAILY_RESET_SECONDS` (48 h, la série repart au jour 1) ou si le jour UTC (`floor(os.time() / 86400)`) a changé. Après le jour 7, la série recommence au jour 1.
+- À la réclamation (`ClaimDailyReward`, aucun argument, arguments ignorés, cooldown 0,2 s) : `lastClaimAt = now`, `streak = claimDay`, application des boosts sans affaiblir un boost actif plus fort ou plus long (durée prolongée si multiplicateur égal), `addMoney(player, reward.cash)`, puis `RetentionState` et `Notify`.
+- Boosts actifs : `RetentionService.getCookBoost(player)` ralentit/accélère la cuisson (`Config.getBoostedIntervalTenths`), `RetentionService.getTipBoost(player)` multiplie le taux de pourboire. Les deux renvoient 1 si aucun boost n'est actif ou si la date de fin est passée.
+- État envoyé au client : `day`, `daily = { canClaim, streak, claimDay, rewardText, cash, cookBoost, cookBoostRemaining, tipBoost, tipBoostRemaining }`, `quests = { { key, kind, text, target, reward, progress, claimed, complete } }`.
+
+**Quêtes quotidiennes (`RetentionService`).**
+- 3 quêtes actives, une de chaque type (`serve`, `earn`, `upgrade`), paliers choisis par `Config.getDailyQuests(day, userId)` : le serveur et le client calculent les mêmes quêtes.
+- État sauvegardé : `quests = { day, entries }`, avec 3 entrées `{ progress, claimed }`. Si le jour UTC change (vérifié toutes les 30 s et à chaque événement), `day` est mis à jour et les 3 entrées repartent à `{ progress = 0, claimed = false }`.
+- Progression tenue par le serveur : `RetentionService.onPizzaServed(player, earned)` ajoute 1 à la quête `serve` et `earned` (pizza + pourboire) à la quête `earn` ; `RetentionService.onUpgradeBought(player)` ajoute 1 à la quête `upgrade`. Une quête réclamée ne progresse plus ; la progression est plafonnée à `target`.
+- `ClaimQuest` (un entier 1 à 3, sinon ignoré ; cooldown 0,2 s) : vérifie que la quête est terminée (`progress >= target`) et non réclamée, puis met `claimed = true`, `addMoney(player, reward)`, envoie `RetentionState` et `Notify`.
+- `RetentionState.OnServerEvent` : demande d'état en lecture seule (cooldown 0,25 s), réponse à l'appelant.
+- Aucune table de quêtes n'est envoyée par le client et aucun montant n'est accepté du client.
+
+**Visites et avis (`VisitService`).**
+- Toutes les `Config.VISIT_CHECK_INTERVAL` (0,5 s), le serveur cherche, pour chaque joueur, la parcelle d'un autre joueur qui contient son personnage : `|x - cx| <= PLOT_SIZE / 2`, `|z - cz| <= PLOT_SIZE / 2`, `-10 <= y <= Config.VISIT_MAX_HEIGHT` (40).
+- À l'entrée dans une parcelle (ou à la sortie d'une parcelle), le serveur envoie `ReviewOffer` au visiteur : `{ active = true, ownerName, canRate, cooldownRemaining, average, ratingCount }` ou `{ active = false }`. Il renvoie aussi la proposition avec `canRate = false` si le délai de 30 min court encore.
+- `SubmitReview` (un entier de 1 à 5 uniquement) : cooldown 0,5 s ; vérifie que le joueur est bien dans la parcelle d'un autre joueur connecté qui a une parcelle (position réelle vérifiée serveur), que la parcelle n'a pas atteint `REVIEW_MAX_COUNT`, et qu'aucun avis n'a été donné pour ce propriétaire depuis moins de `Config.REVIEW_COOLDOWN_SECONDS` (30 min).
+- Avis accepté, sans attente entre vérification et écriture : `reviewsGiven[tostring(owner.UserId)] = now`, `rating.count += 1`, `rating.sum += étoiles` (plafonné à `REVIEW_MAX_STARS × REVIEW_MAX_COUNT`), fermeture du panneau, `Notify` au visiteur et au propriétaire (moyenne et bonus de pourboire).
+- `reviewsGiven` garde au plus `Config.REVIEW_GIVEN_MAX_ENTRIES` (100) couples, les plus récents.
+- Bonus de pourboire du propriétaire : `Config.getReviewTipRate(sum, count) = clamp(sum / count, 0, 5) × 0,01` (0 à 5 %), multiplié par le boost temporaire de pourboires. Il s'ajoute à chaque pizza servie et compte dans `revenue` et dans la quête `earn`.
+
+**Classement serveur (`ServerLeaderboard`).**
+- Deux panneaux `Part` + `SurfaceGui` dans `workspace.World` : `ServerRevenueBoard` à `(-24, 5, 26)` (en-tête « TOP CHIFFRE D'AFFAIRES ») et `ServerRatingBoard` à `(24, 5, 26)` (en-tête « TOP NOTE MOYENNE »), taille 18 × 10 × 0,6, face `Back` tournée vers le point d'apparition (z = 34).
+- Top 5 (`Config.SERVER_LEADERBOARD_SIZE`) des joueurs connectés qui ont une parcelle, trié par chiffre d'affaires décroissant (à égalité : nom en minuscules, puis `UserId`) et, pour la note, parmi les parcelles ayant au moins un avis : moyenne décroissante, puis nombre d'avis, puis nom, puis `UserId`.
+- Premier calcul après 1 s, puis toutes les `Config.SERVER_LEADERBOARD_REFRESH` (10 s). Chaque calcul met à jour les deux panneaux et envoie `LeaderboardUpdate:FireAllClients({ revenue = { { name, amount } }, rating = { { name, average, count } } })`.
+- Le classement est construit par le serveur à partir de `revenueByPlayer` et de `VisitService.getRating` ; aucun message client ne le modifie. Les montants sont formatés avec `Config.formatMoney` et les notes avec une virgule (« 4,5/5 »).
+
+**Projet et documentation.** Les modules serveur et les scripts client sont déclarés dans `default.project.json` ; les RemoteEvents sont dans `ReplicatedStorage.Shared.Remotes` ; `README.md` décrit les fonctionnalités, la fiche version 3 et les tests Studio.
+
 ## 4. Contrats communs à toutes les étapes futures
 
-### 4.1 Fiche joueur : format cible (version 5) et migrations
+### 4.1 Fiche joueur : format cible (version 6) et migrations
 
-Forme finale de `data` (toujours écrite en entier, avec `version = 5`) :
+Forme finale de `data` (toujours écrite en entier, avec `version = 6`) :
 
 ```lua
 {
-    version = 5,
+    version = 6,
     money = 0,                         -- entier, 0 .. Config.MAX_MONEY
     upgrades = { oven = 1, counter = 1, display = 1 },  -- entiers bornés
-    rebirths = 0,                      -- entier, 0 .. Config.MAX_REBIRTHS
-    quests = { index = 1, progress = 0 },            -- entier, 1 .. #QUESTS + 1 ; entier >= 0
-    owned = { lights = true, table = true },          -- uniquement des identifiants connus de Config.DECORATIONS
+    revenue = 0,                       -- chiffre d'affaires total (ventes + pourboires), 0 .. Config.MAX_MONEY
+    rating = { sum = 0, count = 0 },            -- somme des étoiles ; nombre d'avis
+    daily = {                                   -- récompense quotidienne et boosts
+        lastClaimAt = 0,               -- horodatage UTC de la dernière réclamation (0 = jamais)
+        streak = 0,                    -- jour de la série (0 = aucune, 1 à 7)
+        cookBoost = 1,                 -- multiplicateur de cuisson (1 = aucun)
+        cookBoostUntil = 0,            -- fin du boost de cuisson (horodatage UTC)
+        tipBoost = 1,                  -- multiplicateur de pourboires (1 = aucun)
+        tipBoostUntil = 0,             -- fin du bonus de pourboires (horodatage UTC)
+    },
+    quests = {                         -- 3 quêtes quotidiennes (RetentionService)
+        day = 0,                       -- jour UTC des quêtes (0 = jamais générées)
+        entries = {
+            { progress = 0, claimed = false },
+            { progress = 0, claimed = false },
+            { progress = 0, claimed = false },
+        },
+    },
+    reviewsGiven = {},                 -- UserId (chaîne) -> horodatage UTC du dernier avis
+    rebirths = 0,                      -- entier, 0 .. Config.MAX_REBIRTHS (étape 6)
+    missions = { index = 1, progress = 0 },  -- missions de départ : 1 .. #Config.MISSIONS + 1 ; progress >= 0 (étape 7)
+    owned = { lights = true, table = true }, -- identifiants connus de Config.DECORATIONS (étape 10)
 }
 ```
 
@@ -145,16 +214,18 @@ Historique des versions (chaque étape qui change la fiche augmente `version` d'
 | 2 | 1 | `money`, `level` | — |
 | 3 et 4 | 1 | inchangée | aucune |
 | 5 | 2 | `money`, `upgrades = { oven, counter, display }` | `level` devient `upgrades.oven` ; `counter = 1`, `display = 1` |
-| 6 | 3 | ajoute `rebirths` | `rebirths = 0` |
-| 7 | 4 | ajoute `quests = { index, progress }` | `index = 1`, `progress = 0` |
-| 8 et 9 | 4 | inchangée | aucune |
-| 10 | 5 | ajoute `owned` | `owned = {}` |
+| Rétention (fait, avant les étapes 6 à 10) | 3 | ajoute `revenue`, `rating = { sum, count }`, `daily`, `quests = { day, entries }`, `reviewsGiven` | valeurs par défaut : `revenue = 0`, `rating = { sum = 0, count = 0 }`, `daily` neutre, `quests` avec 3 entrées `{ progress = 0, claimed = false }`, `reviewsGiven = {}` |
+| 6 | 4 | ajoute `rebirths` | `rebirths = 0` (les champs de la version 3 sont conservés) |
+| 7 | 5 | ajoute `missions = { index, progress }` | `index = 1`, `progress = 0` (ne pas confondre avec `quests`, réservé aux quêtes quotidiennes) |
+| 8 et 9 | 5 | inchangée (`revenue` et `rating` existent depuis la version 3) | aucune |
+| 10 | 6 | ajoute `owned` | `owned = {}` |
 
 Règles :
 - `sanitize` reconstruit toujours une fiche canonique complète (tous les champs présents) à partir de l'ancienne, quel que soit son âge. Une fiche sans `upgrades` est lue comme une version 1 (`level`).
 - `version` écrit vaut toujours le numéro le plus récent. Les champs inconnus sont ignorés.
 - Pendant le chargement, `PlayerStore.load` réécrit la fiche nettoyée et migrée (comme aujourd'hui) : la migration est donc enregistrée dès l'arrivée.
-- `sameData(a, b)` (garde « réponse perdue ») compare **tous** les champs de la version courante, y compris les sous-tables (`upgrades` champ par champ).
+- `sameData(a, b)` (garde « réponse perdue ») compare **tous** les champs de la version courante, y compris les sous-tables (`upgrades`, `rating`, `daily`, `quests.entries`, `reviewsGiven`, `missions`, `owned`).
+- L'étape 8 (classement serveur) est déjà réalisée avec la version 3 (section 3.8) et n'ajoute aucun champ. Les étapes 6, 7 et 10 passent donc la fiche en versions 4, 5 puis 6.
 
 ### 4.2 Nettoyage (`sanitize`) : règles exactes par champ
 
@@ -166,12 +237,22 @@ Un nombre est accepté seulement si `type(v) == "number"`, `v >= min` et `v < ma
 | `upgrades.oven` | 1 | 1 | `Config.MAX_OVEN_LEVEL` (1 000 000) | version 1 : lire `raw.level` à la place |
 | `upgrades.counter` | 1 | 1 | `Config.COUNTER_MAX_LEVEL` (8) | — |
 | `upgrades.display` | 1 | 1 | `Config.DISPLAY_MAX_LEVEL` (5) | — |
-| `rebirths` | 0 | 0 | `Config.MAX_REBIRTHS` (10 000) | — |
-| `quests.index` | 1 | 1 | `#Config.QUESTS + 1` | au-delà : `#QUESTS + 1` (missions terminées) |
-| `quests.progress` | 0 | 0 | 1 000 000 | sans objet pour les missions `oven`, `counter`, `money` |
-| `owned` | `{}` | — | — | table ; ne garder que les clés présentes dans `Config.DECORATIONS` avec la valeur `true` |
+| `revenue` | 0 | 0 | `Config.MAX_MONEY` (1e15) | ventes + pourboires depuis toujours |
+| `rating.sum` | 0 | 0 | `Config.REVIEW_MAX_STARS × Config.REVIEW_MAX_COUNT` | 0 si `rating.count == 0` ; sinon borné à `count × 5` |
+| `rating.count` | 0 | 0 | `Config.REVIEW_MAX_COUNT` (1 000 000 000) | — |
+| `daily.lastClaimAt` | 0 | 0 | 10 000 000 000 | 0 = jamais réclamée |
+| `daily.streak` | 0 | 0 | `Config.DAILY_REWARD_COUNT` (7) | 0 = aucune série |
+| `daily.cookBoost`, `daily.tipBoost` | 1 | 1 | `Config.DAILY_BOOST_MAX` (10) | remis à 1 si la date de fin correspondante est ≤ 0 |
+| `daily.cookBoostUntil`, `daily.tipBoostUntil` | 0 | 0 | 10 000 000 000 | horodatages UTC |
+| `quests.day` | 0 | 0 | 1 000 000 000 | 0 = jamais générées |
+| `quests.entries` | 3 entrées `{ progress = 0, claimed = false }` | — | — | toujours `Config.DAILY_QUEST_COUNT` entrées ; `progress` entier 0 .. `Config.DAILY_QUEST_MAX_PROGRESS` (1 000 000) ; `claimed` seulement si la valeur vaut exactement `true` |
+| `reviewsGiven` | `{}` | — | `Config.REVIEW_GIVEN_MAX_ENTRIES` (100) | clés = `UserId` en chiffres (1 à 20 chiffres) ; horodatage entier 0 .. 10 000 000 000 ; garde les 100 entrées les plus récentes |
+| `rebirths` | 0 | 0 | `Config.MAX_REBIRTHS` (10 000) | étape 6 |
+| `missions.index` | 1 | 1 | `#Config.MISSIONS + 1` | étape 7 ; au-delà : `#Config.MISSIONS + 1` (missions terminées) |
+| `missions.progress` | 0 | 0 | 1 000 000 | étape 7 ; sans objet pour les missions `oven`, `counter`, `money` |
+| `owned` | `{}` | — | — | étape 10 ; table ; ne garder que les clés présentes dans `Config.DECORATIONS` avec la valeur `true` |
 
-À partir de l'étape 5, `PlayerStore` lit les plafonds et les listes dans `Config` (il fait `require` de `ReplicatedStorage.Shared.Config`) au lieu de ses constantes locales `MAX_MONEY` et `MAX_LEVEL`.
+À partir de l'étape 5, `PlayerStore` lit les plafonds et les listes dans `Config` (il fait `require` de `ReplicatedStorage.Shared.Config`) au lieu de ses constantes locales `MAX_MONEY` et `MAX_LEVEL`. Les plafonds de la version 3 sont déjà lus dans `Config` (`DAILY_REWARD_COUNT`, `DAILY_BOOST_MAX`, `DAILY_QUEST_COUNT`, `DAILY_QUEST_MAX_PROGRESS`, `REVIEW_MAX_COUNT`, `REVIEW_MAX_STARS`, `REVIEW_GIVEN_MAX_ENTRIES`).
 
 ### 4.3 Attributs du joueur (serveur → client)
 
@@ -184,12 +265,14 @@ Les attributs sont posés sur l'objet `Player`. Un seul helper serveur, `refresh
 | `DisplayLevel` | number | absent | 0 | `upgrades.display` | 5 |
 | `ReadyPizzas` | number | absent | 0 | 0 .. capacité | 3 |
 | `Rebirths` | number | absent | `rebirths` | `rebirths` | 6 |
-| `QuestText` | string | absent | `""` | texte de la mission ou `"Missions terminées !"` | 7 |
+| `MissionText` | string | absent | `""` | texte de la mission de départ ou `"Missions terminées !"` | 7 |
 | `Owned_<id>` | boolean | absent | possédé ou non | possédé ou non | 10 |
 
 `OvenLevel` sert de signal d'état au HUD : `nil` = chargement, `0` = attente, ≥ 1 = prêt. Les autres attributs ne sont lus que dans l'état prêt (sauf `Owned_<id>`).
 
 En plus des attributs, `refreshPlayer(player)` met à jour le décor de la parcelle : texte de l'enseigne, `prompt.Enabled`, pizzas visibles, apparence du four selon le niveau (étape 4).
+
+Les quêtes quotidiennes, la récompense quotidienne, le classement serveur et les avis ne passent pas par des attributs : ils sont envoyés par les RemoteEvents `RetentionState`, `LeaderboardUpdate` et `ReviewOffer` (section 3.8). L'attribut `SaveFailed` (booléen) reste posé sur le joueur en cas d'échec de chargement.
 
 ### 4.4 Messages client → serveur (RemoteEvents)
 
@@ -197,9 +280,22 @@ Tous sont rangés dans `ReplicatedStorage.Shared.Remotes` (déclarés dans `defa
 
 | Message | Argument accepté | Étape | Validations serveur obligatoires |
 | --- | --- | --- | --- |
+| `ClaimDailyReward` | aucun (arguments ignorés) | Rétention (fait) | joueur chargé ; cooldown `DAILY_CLAIM_COOLDOWN = 0.2` s ; récompense disponible (`canClaimDaily` : jamais réclamée, jour UTC changé ou plus de 48 h) ; puis, sans attente : argent, série, boosts, `RetentionState` et `Notify` |
+| `ClaimQuest` | un entier de 1 à 3 | Rétention (fait) | joueur chargé ; type nombre, entier, 1 ≤ n ≤ `Config.DAILY_QUEST_COUNT` ; cooldown 0,2 s ; quête terminée (`progress >= target`) et non réclamée ; puis, sans attente : `claimed = true`, argent, `RetentionState` et `Notify` |
+| `SubmitReview` | un entier de 1 à 5 | Visites (fait) | joueur chargé ; type nombre, entier, `REVIEW_MIN_STARS` ≤ n ≤ `REVIEW_MAX_STARS` ; cooldown 0,5 s ; le joueur est dans la parcelle d'un autre joueur (position vérifiée serveur) ; propriétaire connecté avec parcelle ; délai de 30 min par couple ; `rating.count < REVIEW_MAX_COUNT` |
+| `RetentionState` | aucun (lecture seule) | Rétention (fait) | joueur chargé ; cooldown `STATE_REQUEST_COOLDOWN = 0.25` s ; réponse `RetentionState:FireClient` au seul appelant |
 | `RequestUpgrade` | une chaîne : `"oven"`, `"counter"` ou `"display"` (sans argument avant l'étape 5) | 1 → 5 | parcelle possédée ; type chaîne ; identifiant connu ; cooldown `UPGRADE_COOLDOWN = 0.2` s ; niveau < niveau max ; argent ≥ prix calculé serveur |
 | `RequestRebirth` | aucun (arguments ignorés) | 6 | parcelle possédée ; cooldown `REBIRTH_COOLDOWN = 1` s ; `upgrades.oven >= Config.PRESTIGE_MIN_OVEN_LEVEL` ; `rebirths < Config.MAX_REBIRTHS` |
 | `RequestDecor` | une chaîne : identifiant de `Config.DECORATIONS` | 10 | parcelle possédée ; type chaîne ; identifiant connu ; cooldown `DECOR_COOLDOWN = 0.2` s ; pas déjà possédé ; argent ≥ prix |
+
+Messages serveur → client (déjà branchés pour la rétention, les visites et le classement) :
+
+| Message | Contenu | Étape | Remarque |
+| --- | --- | --- | --- |
+| `RetentionState` (`FireClient`) | `{ day, daily = { canClaim, streak, claimDay, rewardText, cash, cookBoost, cookBoostRemaining, tipBoost, tipBoostRemaining }, quests = { { key, kind, text, target, reward, progress, claimed, complete } } }` | Rétention (fait) | envoyé au chargement, sur demande, après chaque changement de progression et à la réclamation ; lu par `RetentionController` et `NotificationController` |
+| `LeaderboardUpdate` (`FireAllClients`) | `{ revenue = { { name, amount } }, rating = { { name, average, count } } }` | Classement (fait) | envoyé après chaque calcul (1 s puis toutes les 10 s) ; lu par `RetentionController` |
+| `ReviewOffer` (`FireClient`) | `{ active = true, ownerName, canRate, cooldownRemaining, average, ratingCount }` ou `{ active = false }` | Visites (fait) | envoyé au visiteur à l'entrée ou à la sortie d'une parcelle, et après un refus de délai ; lu par `RetentionController` |
+| `Notify` (`FireClient`) | `(kind: string, text: string)` | Rétention / visites (fait) | messages ponctuels (`daily`, `quest`, `review`) affichés par `NotificationController` |
 
 Règles générales : ignorer les arguments en trop ; ne jamais indexer une table avec un argument non validé ; ignorer silencieusement une demande refusée (pas d'erreur, pas de réponse) ; le gestionnaire ne fait aucune attente entre la vérification et la modification ; chaque carte de cooldown est vidée au départ du joueur.
 
@@ -207,7 +303,8 @@ Règles générales : ignorer les arguments en trop ; ne jamais indexer une tabl
 
 - L'invitation est un objet `ProximityPrompt` nommé `ServePrompt`, enfant de la partie `Base` du four. Propriétés : `ActionText = "Servir"`, `ObjectText = "Pizza"`, `HoldDuration = 0`, `MaxActivationDistance = 12`, `RequiresLineOfSight = false`, `Enabled = false` au départ. Roblox affiche seul l'invitation à l'écran (touche E, manette, bouton tactile sur téléphone).
 - Le serveur écoute `prompt.Triggered:Connect(function(player) ... end)`. Le paramètre `player` vient de Roblox : c'est le joueur qui a appuyé.
-- Validations dans le gestionnaire : `plotsByPlayer[player] == data` (la parcelle est bien celle de ce joueur) ; `data.readyPizzas >= 1` ; cooldown `SERVE_COOLDOWN = 0.15` s (`data.lastServe`) ; puis, tout de suite : `data.readyPizzas -= 1`, ajout de l'argent, suite des missions, `refreshPlayer(player)`.
+- Validations dans le gestionnaire : `plotsByPlayer[player] == data` (la parcelle est bien celle de ce joueur) ; `data.readyPizzas >= 1` ; cooldown `SERVE_COOLDOWN = 0.15` s (`data.lastServe`) ; puis, tout de suite : `data.readyPizzas -= 1`, calcul du gain, `refreshPlayer(player)`.
+- Depuis la rétention (section 3.8), servir ajoute aussi le pourboire : `tip = floor(valeur × taux d'avis × boost de pourboires)`, `earned = valeur + tip` ; `earned` est ajouté à l'argent et à `revenueByPlayer`, puis `RetentionService.onPizzaServed(player, earned)` fait progresser les quêtes quotidiennes.
 - La connexion `Triggered` est rangée dans `PlotData.promptConnection` et déconnectée quand la parcelle est libérée (départ du joueur).
 
 ### 4.6 Config : constantes et formules finales
@@ -232,8 +329,13 @@ Chaque ligne indique l'étape qui l'introduit. Les fonctions sont pures (aucun e
 | `BASE_MAX_READY` | 5 | 2 |
 | `getMaxReady(displayLevel)` | 5 | `BASE_MAX_READY + displayLevel` (niveau 1 → 3 ; niveau 5 → 7) |
 | `PRESTIGE_MIN_OVEN_LEVEL`, `PRESTIGE_BONUS`, `MAX_REBIRTHS` | 6 | 10, 0,1 (+10 % par renaissance), 10 000 |
-| `QUESTS` | 7 | liste ordonnée de 5 missions (voir étape 7) |
-| `LOCAL_TOP_COUNT`, `LOCAL_BOARD_REFRESH` | 8 | 5, 5 s |
+| `DAILY_RESET_SECONDS`, `DAILY_REWARDS`, `DAILY_REWARD_COUNT`, `DAILY_BOOST_MAX` | Rétention (fait) | 172 800 (48 h), 7 récompenses (voir section 3.2), 7, 10 |
+| `formatMultiplier`, `formatSeconds`, `formatDailyReward`, `getDailyReward(day)`, `getBoostedIntervalTenths(baseTenths, multiplier)` | Rétention (fait) | affichage des récompenses et calcul du boost de cuisson |
+| `DAILY_QUEST_COUNT`, `DAILY_QUEST_MAX_PROGRESS`, `DAILY_QUEST_TIERS`, `DAILY_QUEST_KINDS`, `getDailyQuests(day, userId)` | Rétention (fait) | 3, 1 000 000, paliers par type (section 3.2), liste des types, sélection déterministe |
+| `SERVER_LEADERBOARD_REFRESH`, `SERVER_LEADERBOARD_SIZE` | Classement serveur (fait) | 10 s, 5 |
+| `REVIEW_COOLDOWN_SECONDS`, `REVIEW_MIN_STARS`, `REVIEW_MAX_STARS`, `REVIEW_TIP_BONUS_PER_STAR`, `REVIEW_MAX_COUNT`, `REVIEW_GIVEN_MAX_ENTRIES`, `getReviewTipRate(sum, count)` | Visites (fait) | 1 800, 1, 5, 0,01, 1 000 000 000, 100, `clamp(sum / count, 0, 5) × 0,01` |
+| `VISIT_CHECK_INTERVAL`, `VISIT_MAX_HEIGHT` | Visites (fait) | 0,5 s, 40 |
+| `MISSIONS` | 7 | liste ordonnée de 5 missions de départ (voir étape 7 ; les quêtes quotidiennes sont dans `DAILY_QUEST_TIERS`) |
 | `GLOBAL_TOP_COUNT`, `GLOBAL_BOARD_REFRESH` | 9 | 10, 60 s |
 | `SCORE_PER_REBIRTH`, `getScore(rebirths, ovenLevel)`, `decodeScore(score)` | 9 | 1 000 001 ; `rebirths * SCORE_PER_REBIRTH + ovenLevel` ; renvoie `(rebirths, ovenLevel)` : `r = math.floor(score / SCORE_PER_REBIRTH)`, `oven = score - r * SCORE_PER_REBIRTH` |
 | `DECORATIONS`, `getDecor(id)` | 10 | liste ordonnée `{ id, name, price }` (voir étape 10) ; `getDecor` renvoie l'entrée ou `nil` |
@@ -255,7 +357,7 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 
 ### 4.8 Robustesse des boucles, sauvegardes et arrêt serveur
 
-- **Instantané avant toute attente** : avant de sauvegarder, `buildSnapshot(player)` copie l'état du joueur dans des tables neuves (jamais de référence vers les tables de jeu). Il renvoie `nil` seulement si `moneyByPlayer[player] == nil`. Il ne regarde pas `saveEnabledByPlayer` : le droit de sauvegarder se vérifie à part (`saveEnabledByPlayer[player] == true`). Prendre l'instantané **avant** de vider les cartes (`onPlayerRemoving`) et **avant** de mettre `saveEnabledByPlayer[player] = nil` (`BindToClose`).
+- **Instantané avant toute attente** : avant de sauvegarder, `buildSnapshot(player)` copie l'état du joueur dans des tables neuves (jamais de référence vers les tables de jeu). Il renvoie `nil` seulement si `moneyByPlayer[player] == nil`. Il ne regarde pas `saveEnabledByPlayer` : le droit de sauvegarder se vérifie à part (`saveEnabledByPlayer[player] == true`). Prendre l'instantané **avant** de vider les cartes (`onPlayerRemoving`) et **avant** de mettre `saveEnabledByPlayer[player] = nil` (`BindToClose`). En version 3, il assemble `money`, `upgrades`, `revenue`, `rating`, `daily`, `quests` et `reviewsGiven` à partir des cartes serveur et des instantanés de `RetentionService` et `VisitService` (tables neuves).
 - **Sauvegarde auto** : construire d'abord la liste des instantanés à sauvegarder (pour les joueurs dont `saveEnabledByPlayer[player] == true`), puis sauvegarder (on ne parcourt pas une table qui peut changer pendant une attente).
 - **Droit de sauvegarde** : la source de vérité est `sessionByPlayer[player]` dans `PlayerStore` (posé par `load`, retiré par `save(..., true)` ou `release`). `saveEnabledByPlayer` dans `TycoonServer` n'est qu'un miroir : il indique si la fiche a été chargée (et donc si la session peut être sauvegardée et publiée au classement).
 - **`BindToClose`** : chaque tâche parallèle (sauvegarde et, à l'étape 9, publication du classement) est enveloppée dans un `pcall`, et `remaining` est décrémenté dans tous les cas, pour ne jamais attendre indéfiniment.
@@ -271,10 +373,11 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 
 ### 4.10 Mise en page du HUD (`HudGui` et `Hud.client.luau`)
 
-- **Ordre visuel final dans `MainCard`** (champ `LayoutOrder` croissant, renuméroté sans trou à chaque étape où un nœud est ajouté ou retiré) : 1 `MoneyCaption`, 2 `MoneyLabel`, 3 `Divider`, 4 `ReadyLabel`, 5 `QuestLabel` (étape 7), 6 `RebirthLabel` (étape 6), 7 `UpgradeOvenButton`, 8 `UpgradeCounterButton`, 9 `UpgradeDisplayButton` (étape 5), 10 `ActionRow` (étape 6 ; contient `RebirthButton` puis `ShopButton` à l'étape 10). Avant l'étape 5 : 1 `MoneyCaption`, 2 `MoneyLabel`, 3 `Divider`, 4 `LevelLabel`, 5 `ReadyLabel`, 6 `UpgradeButton`.
-- **Mode compact** (largeur ou hauteur d'écran < 500 px) : `MainCard.Position` Y = 6 px (au lieu de 12) ; padding 8 ; espacement 4 ; `MoneyCaption` et `Divider` masqués ; `MoneyLabel` 26 px dans une ligne de 34 px ; `ReadyLabel` sur **une seule ligne de 18 px** (`TextSize = 11`, texte court : « 2/3 · 10 €/pizza · 1,8 s » ; avant l'étape 5 : « 2/3 · 5 €/pizza · 2 s ») ; `QuestLabel` sur **une seule ligne de 16 px** (`TextSize = 11`, `TextTruncate = AtEnd`) ; `RebirthLabel` masqué ; tous les boutons gardent 48 px de haut.
-- **Budget à respecter** : en mode compact, la carte complète doit tenir dans environ 320 px de haut (téléphone 640×360 en paysage, encoches comprises). Contrôle à l'étape 7 (le plus chargé) : 6 (position) + 16 (padding) + 34 (argent) + 18 (prêtes) + 16 (mission) + 192 (3 boutons + `ActionRow`) + 20 (5 espaces de 4) = 302 px. Si un texte déborde, raccourcir le texte, jamais la hauteur des boutons. La carte boutique de l'étape 10 remplace la carte principale : elle doit tenir seule dans le même budget.
-- **Noms** : les nœuds sont créés dans `HudGui.model.json` avec exactement les noms donnés dans les étapes ; `Hud.client.luau` les retrouve avec `WaitForChild`. Les seuls nœuds créés par le client sont `PopupLabel` (étape 4) et les objets `Sound`.
+- **Ordre visuel final dans `MainCard`** (champ `LayoutOrder` croissant, renuméroté sans trou à chaque étape où un nœud est ajouté ou retiré) : 1 `MoneyCaption`, 2 `MoneyLabel`, 3 `Divider`, 4 `ReadyLabel`, 5 `MissionLabel` (étape 7), 6 `RebirthLabel` (étape 6), 7 `UpgradeOvenButton`, 8 `UpgradeCounterButton`, 9 `UpgradeDisplayButton` (étape 5), 10 `ActionRow` (étape 6 ; contient `RebirthButton` puis `ShopButton` à l'étape 10), 11 `MenuRow` (rétention : `DailyButton`, `QuestsButton`, `LeaderboardButton`), 12 `SaveWarningLabel` (rétention ; visible seulement si le chargement a échoué). État actuel (avant les étapes 6 et 7) : 1 `MoneyCaption`, 2 `MoneyLabel`, 3 `Divider`, 4 `ReadyLabel`, 5 `UpgradeOvenButton`, 6 `UpgradeCounterButton`, 7 `UpgradeDisplayButton`, 8 `MenuRow`, 9 `SaveWarningLabel`.
+- **Mode compact** (largeur ou hauteur d'écran < 500 px) : `MainCard.Position` Y = 6 px (au lieu de 12) ; padding 8 ; espacement 4 ; `MoneyCaption` et `Divider` masqués ; `MoneyLabel` 26 px dans une ligne de 34 px ; `ReadyLabel` sur **une seule ligne de 18 px** (`TextSize = 11`, texte court : « 2/3 · 10 €/pizza · 1,8 s » ; avant l'étape 5 : « 2/3 · 5 €/pizza · 2 s ») ; `MissionLabel` sur **une seule ligne de 16 px** (`TextSize = 11`, `TextTruncate = AtEnd`) ; `RebirthLabel` masqué ; les boutons d'amélioration et `ActionRow` gardent 48 px de haut ; `MenuRow` garde 36 px de haut (trois boutons côte à côte).
+- **Budget à respecter** : en mode compact, la carte complète doit tenir dans l'écran 640×360 en paysage, encoches comprises. Contrôle à l'étape 7 (le plus chargé, avec la rétention) : 6 (position) + 16 (padding) + 34 (argent) + 18 (prêtes) + 16 (mission) + 192 (3 boutons d'amélioration + `ActionRow`) + 36 (`MenuRow`) + 28 (7 espaces de 4) = 346 px. `SaveWarningLabel` (28 px) n'apparaît qu'en cas d'échec de chargement. Si un texte déborde, raccourcir le texte, jamais la hauteur des boutons. La carte boutique de l'étape 10 remplace la carte principale : elle doit tenir seule dans le même budget.
+- **Cartes de rétention (fait)** : `DailyCard`, `QuestsCard` et `LeaderboardCard` remplacent `MainCard` (une seule carte visible à la fois) et reprennent sa largeur maximale, sa marge et son Y compact. `ReviewPanel` est en haut à droite sur grand écran et en bas à droite en compact. `NotificationToast` est centré en haut (`AnchorPoint = (0.5, 0)`, 320 × 56 px, `ZIndex = 20`) et affiche une alerte à la fois. `PopupLabel` reste géré par `Hud.client.luau`.
+- **Noms** : les nœuds sont créés dans `HudGui.model.json` avec exactement les noms donnés dans les étapes ; les scripts client les retrouvent avec `WaitForChild`. Les seuls nœuds créés par le client sont les objets `Sound` ; `PopupLabel`, `NotificationToast` et les cartes de rétention sont déjà dans `HudGui.model.json`.
 
 ## 5. Les étapes
 
@@ -302,7 +405,7 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 
 **Config.** Supprimer `BASE_INCOME`, `INCOME_INTERVAL`, `BASE_PRICE`, `getIncome`, `getUpgradePrice`. Ajouter `MAX_MONEY`, `MAX_OVEN_LEVEL = 50`, `BASE_PIZZA_VALUE = 5`, `OVEN_WAIT_MIN_SECONDS = 10`, `OVEN_WAIT_MAX_SECONDS = 600`, `PIZZA_INTERVAL_TENTHS = 20`, `MAX_READY_PIZZAS = 3`, `PRODUCTION_TICK = 0.1`, `getPizzaValue(ovenLevel)`, `getOvenWaitSeconds(ovenLevel)`, `getOvenPrice(ovenLevel)`.
 
-**Sauvegarde.** Inchangée (version 1 : argent + niveau). Les pizzas prêtes et la cuisson en cours ne sont pas sauvegardées ; au retour, le four repart à 0 pizza.
+**Sauvegarde.** Inchangée à cette étape (version 1 : argent + niveau ; voir la section 3.5 pour la version 3 actuelle). Les pizzas prêtes et la cuisson en cours ne sont pas sauvegardées ; au retour, le four repart à 0 pizza.
 
 **PlotBuilder.**
 - `createOven` ajoute : le présentoir (une planche à droite du four, zone x de 4 à 13 et z de −8 à −2, prévue pour recevoir jusqu'à 7 pizzas à l'étape 5) et 3 pizzas (`Model` chacune, nommées `Pizza1`, `Pizza2`, `Pizza3` : une part cylindrique orange aplatie + 3 petits pepperonis rouges), toutes ancrées, `CanCollide = false`, cachées au départ (`Transparency = 1` sur chaque `BasePart`).
@@ -466,20 +569,20 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 - `RequestRebirth.OnServerEvent` (aucun argument utilisé) : parcelle possédée ; cooldown `REBIRTH_COOLDOWN = 1` s (`lastRebirthRequest`) ; `upgrades.oven >= Config.PRESTIGE_MIN_OVEN_LEVEL` ; `rebirths < Config.MAX_REBIRTHS`. Puis, sans attente : `money.Value = 0` ; `upgrades = { oven = 1, counter = 1, display = 1 }` ; `rebirths += 1` ; `data.readyPizzas = 0` ; `data.progressTenths = 0` ; `refreshPlayer(player)`.
 - Valeur d'une pizza : `Config.getPizzaValue(upgrades.oven, rebirths)` (étape 6 : multiplicateur `1 + Config.PRESTIGE_BONUS * rebirths`, `math.floor`). Utilisée pour servir, pour l'enseigne et pour l'affichage.
 - `refreshPlayer` pose aussi l'attribut `Rebirths`.
-- La renaissance ne touche ni aux missions (étape 7) ni aux décorations (étape 10) ; la sauvegarde n'est pas déclenchée immédiatement (elle suit le rythme normal : 90 s, départ, arrêt).
+- La renaissance ne touche ni aux quêtes quotidiennes (`quests`), ni aux missions de départ (`missions`, étape 7), ni à la note et aux avis (`rating`, `reviewsGiven`), ni au chiffre d'affaires (`revenue`), ni aux décorations (étape 10) ; la sauvegarde n'est pas déclenchée immédiatement (elle suit le rythme normal : 90 s, départ, arrêt).
 
 **Config.** Ajouter `PRESTIGE_MIN_OVEN_LEVEL = 10`, `PRESTIGE_BONUS = 0.1`, `MAX_REBIRTHS = 10_000`. `getPizzaValue(ovenLevel, rebirths)` accepte le deuxième paramètre (0 si absent).
 
-**Sauvegarde (version 3).**
-- `PlayerData` ajoute `rebirths` ; `sanitize` : entier 0 .. `Config.MAX_REBIRTHS` (défaut 0) ; `version = 3` ; `sameData` compare aussi `rebirths`. Une fiche version 2 est migrée avec `rebirths = 0`.
-- `buildSnapshot` inclut `rebirths`.
+**Sauvegarde (version 4).**
+- `PlayerData` ajoute `rebirths` aux champs de la version 3 ; `sanitize` : entier 0 .. `Config.MAX_REBIRTHS` (défaut 0) ; `version = 4` ; `sameData` compare aussi `rebirths`. Une fiche version 3 (rétention) est migrée avec `rebirths = 0` ; les champs `revenue`, `rating`, `daily`, `quests` et `reviewsGiven` sont conservés.
+- `buildSnapshot` inclut `rebirths` (instantané version 4 complet, avec les champs de la version 3).
 
 **Messages et projet.** Ajouter le `RemoteEvent` `RequestRebirth` dans `ReplicatedStorage.Shared.Remotes` (`default.project.json`).
 
 **PlotBuilder.** `buildPlot(ownerName, plotName, center, upgrades, rebirths)` et `makeSignText(ownerName, upgrades, rebirths)` : la valeur affichée tient compte des renaissances.
 
 **HUD.**
-- `HudGui.model.json` : ajouter `RebirthLabel` (une ligne, 18 px, `TextSize = 13`, cachée par défaut) et `ActionRow` (Frame largeur 100 %, hauteur 48 px) contenant `RebirthButton` (`Size = UDim2.new(1, 0, 0, 48)`, même style que les autres boutons). Renuméroter `LayoutOrder` sans trou selon la section 4.10 : `MoneyCaption` 1, `MoneyLabel` 2, `Divider` 3, `ReadyLabel` 4, `RebirthLabel` 5, `UpgradeOvenButton` 6, `UpgradeCounterButton` 7, `UpgradeDisplayButton` 8, `ActionRow` 9.
+- `HudGui.model.json` : ajouter `RebirthLabel` (une ligne, 18 px, `TextSize = 13`, cachée par défaut) et `ActionRow` (Frame largeur 100 %, hauteur 48 px) contenant `RebirthButton` (`Size = UDim2.new(1, 0, 0, 48)`, même style que les autres boutons). Renuméroter `LayoutOrder` sans trou selon la section 4.10 : `MoneyCaption` 1, `MoneyLabel` 2, `Divider` 3, `ReadyLabel` 4, `RebirthLabel` 5, `UpgradeOvenButton` 6, `UpgradeCounterButton` 7, `UpgradeDisplayButton` 8, `ActionRow` 9, `MenuRow` 10 (rétention, inchangé), `SaveWarningLabel` 11.
 - `Hud.client.luau` :
   - Lire l'attribut `Rebirths` ; afficher `RebirthLabel` si `Rebirths > 0` (et hors mode compact) : `"Renaissances : %d · bonus +%d %%"` (bonus = `math.floor(Config.PRESTIGE_BONUS * 100 * Rebirths + 0.5)`).
   - `RebirthButton` : états « requis », « prêt », « confirmation » ; en chargement ou en attente (`OvenLevel` nil ou 0) : désactivé, même style inactif que les autres boutons, texte « Renaître » ; en mode compact, `RebirthLabel.Visible = false`.
@@ -500,7 +603,7 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 2. Confirmer : argent 0 €, niveaux 1/1/1, 0 pizza, valeur 5 € → passer le four niveau 2 : pizza à 11 € (10 × 1,1 arrondi).
 3. Deux renaissances : +20 % (niveau 1 : 6 € ; `floor(5 × 1,2)`).
 4. Quitter / revenir : `rebirths` conservé, HUD « Renaissances : 2 · bonus +20 % ».
-5. Ancienne fiche version 2 : chargée avec `rebirths = 0`, aucun autre changement.
+5. Ancienne fiche version 2 ou version 3 : chargée et migrée en version 4 avec `rebirths = 0` ; pour une fiche version 3, la rétention, les avis et le chiffre d'affaires sont conservés.
 6. Téléphone : la carte avec 4 boutons tient à l'écran, `RebirthLabel` masquée en compact.
 
 ### Étape 7 — Les missions de départ
@@ -508,10 +611,10 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 **But.** Guider un nouveau joueur avec cinq missions simples, faites dans l'ordre, qui rapportent de l'argent une seule fois chacune.
 
 **Ce que voit le joueur.**
-- Une ligne `QuestLabel` (2 lignes au maximum) : « Mission 2/5 : Améliore ton four au niveau 2 (1/2) · +25 € ». Quand tout est fini : « Missions terminées ! ».
+- Une ligne `MissionLabel` (2 lignes au maximum) : « Mission 2/5 : Améliore ton four au niveau 2 (1/2) · +25 € ». Quand tout est fini : « Missions terminées ! ».
 - Quand une mission se termine, l'argent de la récompense arrive (popup vert et son de pièce de l'étape 4) et la ligne passe à la mission suivante. Un son de mission est joué quand le texte change.
 
-**Config.** Ajouter `QUESTS`, liste ordonnée :
+**Config.** Ajouter `MISSIONS`, liste ordonnée (système distinct des quêtes quotidiennes de `RetentionService`, qui gardent le champ `quests` et `Config.DAILY_QUEST_TIERS`) :
 
 | # | `id` | `text` | `kind` | `target` | `reward` |
 | --- | --- | --- | --- | --- | --- |
@@ -522,53 +625,53 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 | 5 | `money_500` | « Atteins 500 € » | `money` | 500 | 150 |
 
 **Règles serveur (exactes).**
-- État par joueur : `questsByPlayer[player] = { index = 1, progress = 0 }` (`index` = mission en cours, `1 .. #QUESTS` ; `#QUESTS + 1` = toutes terminées ; `progress` = nombre de pizzas servies pour la mission `serve` en cours).
-- `isQuestDone(quest, player)` : `serve` → `progress >= target` ; `oven` → `upgrades.oven >= target` ; `counter` → `upgrades.counter >= target` ; `money` → `money.Value >= target`.
-- `refreshQuests(player)` (sans attente) :
+- État par joueur : `missionsByPlayer[player] = { index = 1, progress = 0 }` (`index` = mission en cours, `1 .. #Config.MISSIONS` ; `#Config.MISSIONS + 1` = toutes terminées ; `progress` = nombre de pizzas servies pour la mission `serve` en cours).
+- `isMissionDone(mission, player)` : `serve` → `progress >= target` ; `oven` → `upgrades.oven >= target` ; `counter` → `upgrades.counter >= target` ; `money` → `money.Value >= target`.
+- `refreshMissions(player)` (sans attente) :
   ```lua
-  local quests = questsByPlayer[player]
-  if not quests then return end
+  local missions = missionsByPlayer[player]
+  if not missions then return end
   local safety = 0
-  while quests.index <= #Config.QUESTS and safety < #Config.QUESTS do
+  while missions.index <= #Config.MISSIONS and safety < #Config.MISSIONS do
       safety += 1
-      local quest = Config.QUESTS[quests.index]
-      if not isQuestDone(quest, player) then break end
-      addMoney(player, quest.reward)   -- plafonné par addMoney
-      quests.index += 1
-      quests.progress = 0
+      local mission = Config.MISSIONS[missions.index]
+      if not isMissionDone(mission, player) then break end
+      addMoney(player, mission.reward)   -- plafonné par addMoney
+      missions.index += 1
+      missions.progress = 0
   end
   ```
-  La boucle s'arrête toute seule au bout de `#QUESTS` tours, même si une récompense satisfait la mission suivante (mission `money`).
-- Endroits où `refreshQuests(player)` est appelé (toujours avant `refreshPlayer(player)`) :
+  La boucle s'arrête toute seule au bout de `#Config.MISSIONS` tours, même si une récompense satisfait la mission suivante (mission `money`).
+- Endroits où `refreshMissions(player)` est appelé (toujours avant `refreshPlayer(player)`) :
   - `givePlot` (joueur qui reçoit une parcelle, y compris depuis la file d'attente) ;
-  - après avoir servi une pizza : d'abord `if quête en cours de kind == "serve" then progress += 1 end`, puis `refreshQuests` ;
+  - après avoir servi une pizza : d'abord `if mission en cours de kind == "serve" then progress += 1 end`, puis `refreshMissions` ;
   - après un achat d'amélioration ;
   - après une renaissance (avant et après la remise à zéro, sans effet de bord) ;
   - au chargement, une fois la parcelle donnée (ainsi, si la sauvegarde avait du retard, les missions déjà satisfaites se terminent une seule fois).
-- Les pizzas servies ne comptent pour une mission `serve` que si c'est la mission **en cours** (le compteur repart de 0 quand une nouvelle mission `serve` commence).
+- Les pizzas servies ne comptent pour une mission `serve` que si c'est la mission **en cours** (le compteur repart de 0 quand une nouvelle mission `serve` commence). Les appels dans `givePlot`, le service d'une pizza et l'achat d'amélioration s'ajoutent aux hooks `RetentionService.onPizzaServed` et `RetentionService.onUpgradeBought` déjà en place ; les missions de départ ne modifient ni `quests`, ni `RetentionState`, ni `ClaimQuest`.
 - La renaissance ne réinitialise ni `index` ni `progress`.
-- `makeQuestText(player)` (utilisé par `refreshPlayer`) :
-  - `index > #QUESTS` → `"Missions terminées !"` ;
+- `makeMissionText(player)` (utilisé par `refreshPlayer`) :
+  - `index > #Config.MISSIONS` → `"Missions terminées !"` ;
   - sinon `"Mission %d/%d : %s (%d/%d) · +%s €"` avec : `serve` → `progress` / `target` ; `oven` → `min(oven, target)` / `target` ; `counter` → `min(counter, target)` / `target` ; `money` → `min(money.Value, target)` / `target` ; récompense formatée avec `Config.formatMoney`.
-- `refreshPlayer` pose l'attribut `QuestText` (section 4.3) : `""` sans parcelle.
+- `refreshPlayer` pose l'attribut `MissionText` (section 4.3) : `""` sans parcelle.
 
-**Sauvegarde (version 4).**
-- `PlayerData` ajoute `quests = { index, progress }` ; `sanitize` : `index` entier borné 1 .. `#Config.QUESTS + 1` (défaut 1), `progress` entier borné 0 .. 1 000 000 (défaut 0) ; `version = 4` ; `sameData` compare aussi `index` et `progress`. Une fiche version 3 est migrée avec `{ index = 1, progress = 0 }`.
-- `buildSnapshot` inclut `quests` (table neuve).
+**Sauvegarde (version 5).**
+- `PlayerData` ajoute `missions = { index, progress }` ; `sanitize` : `index` entier borné 1 .. `#Config.MISSIONS + 1` (défaut 1), `progress` entier borné 0 .. 1 000 000 (défaut 0) ; `version = 5` ; `sameData` compare aussi `index` et `progress`. Une fiche version 4 est migrée avec `{ index = 1, progress = 0 }` ; les champs des versions précédentes (dont `quests` pour les quêtes quotidiennes) sont conservés.
+- `buildSnapshot` inclut `missions` (table neuve), avec les champs de la version 4.
 - Session sans sauvegarde (chargement échoué) : les missions fonctionnent mais ne sont pas enregistrées, comme l'argent.
 
 **HUD.**
-- `HudGui.model.json` : ajouter `QuestLabel` (`TextLabel`, hauteur 32 px, deux lignes, `TextWrapped = true`, `TextSize = 12`, couleur claire) et renuméroter `LayoutOrder` sans trou selon la section 4.10 : `MoneyCaption` 1, `MoneyLabel` 2, `Divider` 3, `ReadyLabel` 4, `QuestLabel` 5, `RebirthLabel` 6, `UpgradeOvenButton` 7, `UpgradeCounterButton` 8, `UpgradeDisplayButton` 9, `ActionRow` 10.
-- `Hud.client.luau` : lire l'attribut `QuestText` (abonnement `GetAttributeChangedSignal("QuestText")`) ; `QuestLabel.Text = texte` ; si le texte est `""`, `QuestLabel.Visible = false` (et inversement). Jouer `Config.SOUND_MISSION` quand le texte change entre deux textes non vides différents, sauf au premier affichage après l'arrivée.
+- `HudGui.model.json` : ajouter `MissionLabel` (`TextLabel`, hauteur 32 px, deux lignes, `TextWrapped = true`, `TextSize = 12`, couleur claire) et renuméroter `LayoutOrder` sans trou selon la section 4.10 : `MoneyCaption` 1, `MoneyLabel` 2, `Divider` 3, `ReadyLabel` 4, `MissionLabel` 5, `RebirthLabel` 6, `UpgradeOvenButton` 7, `UpgradeCounterButton` 8, `UpgradeDisplayButton` 9, `ActionRow` 10, `MenuRow` 11 (rétention, inchangé), `SaveWarningLabel` 12.
+- `Hud.client.luau` : lire l'attribut `MissionText` (abonnement `GetAttributeChangedSignal("MissionText")`) ; `MissionLabel.Text = texte` ; si le texte est `""`, `MissionLabel.Visible = false` (et inversement). Jouer `Config.SOUND_MISSION` quand le texte change entre deux textes non vides différents, sauf au premier affichage après l'arrivée.
 - `Config.SOUND_MISSION` : identifiant `rbxassetid://...` ou `""` (même règle que l'étape 4).
-- Mode compact : `QuestLabel` sur une seule ligne de 16 px (`TextSize = 11`, `TextTruncate = AtEnd`), selon la section 4.10.
+- Mode compact : `MissionLabel` sur une seule ligne de 16 px (`TextSize = 11`, `TextTruncate = AtEnd`), selon la section 4.10.
 
 **Cas limites et anti-triche.**
 - Rejoindre plusieurs fois ne redonne jamais une récompense : `index` et `progress` sont sauvegardés.
 - Un tricheur ne peut pas déclencher une mission : il n'existe aucun message client pour les missions ; tout est évalué côté serveur.
 - Mission `money` : l'argent peut redescendre après un achat, la condition est simplement vérifiée à chaque événement ; aucune récompense n'est retirée.
 - Récompense qui dépasse `MAX_MONEY` : plafonnée par `addMoney`.
-- Joueur en attente de parcelle : `QuestText = ""`, aucune progression.
+- Joueur en attente de parcelle : `MissionText = ""`, aucune progression.
 
 **Fichiers touchés.** `Config.luau`, `PlayerStore.luau`, `TycoonServer.server.luau`, `HudGui.model.json`, `Hud.client.luau`, `README.md`, `PizzeriaTycoon.rbxlx`.
 
@@ -578,40 +681,19 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 3. Servir 10 pizzas → +50 € → mission 4 ; améliorer le comptoir → +75 € → mission 5 ; atteindre 500 € → +150 € → « Missions terminées ! ».
 4. Quitter / revenir à la mission 3 avec 4/10 : la mission reprend à 4/10, aucune récompense rejouée.
 5. Après renaissance : si une mission « Améliore le comptoir au niveau 2 » était en cours, le comptoir revenu à 1 laisse la mission en cours ; elle se termine une seule fois en ré-améliorant.
-6. Téléphone : la carte avec `QuestLabel` tient à l'écran ; textes lisibles.
+6. Téléphone : la carte avec `MissionLabel` tient à l'écran ; textes lisibles.
 
-### Étape 8 — Le classement du serveur
+### Étape 8 — Le classement du serveur (déjà réalisé avec la version 3)
 
-**But.** Un tableau dans le monde qui montre les 5 joueurs les plus riches présents sur le serveur. Aucune sauvegarde, aucun message client.
+**Statut.** Cette étape est **terminée** : elle a été livrée avec les systèmes de rétention, avant les étapes 6 et 7. La fiche joueur est passée directement en version 3 (champs `revenue` et `rating`). Il n'y a aucun nouveau fichier ni nouveau message à créer pour cette étape. L'ancienne idée d'un panneau local « Top 5 du serveur » par argent (`Boards.createLocalBoard` / `Boards.updateLocal`) est abandonnée : elle est remplacée par le classement ci-dessous. Le module `Boards.luau` reste prévu à l'étape 9 pour le panneau mondial (`createGlobalBoard` / `updateGlobal`).
 
-**Ce que voit le joueur.**
-- Près du point d'apparition (à gauche du chemin vers les parcelles), un panneau « Top 5 du serveur » avec : « 1. Max — 1 250 € », « 2. Léa — 800 € »…, mis à jour toutes les 5 s. S'il n'y a personne : « Aucun joueur pour l'instant ».
+**Ce qui existe (section 3.8).**
+- Deux panneaux `SurfaceGui` dans `workspace.World`, créés par `ServerLeaderboard.luau` : `ServerRevenueBoard` à `(-24, 5, 26)` (top 5 par chiffre d'affaires total) et `ServerRatingBoard` à `(24, 5, 26)` (top 5 par note moyenne, parcelles ayant au moins un avis ; à égalité, nombre d'avis, nom puis `UserId`).
+- Rafraîchissement après 1 s puis toutes les `Config.SERVER_LEADERBOARD_REFRESH` (10 s) ; le HUD reçoit le même contenu par `LeaderboardUpdate` (`FireAllClients`) et l'affiche dans `LeaderboardCard`.
+- Le chiffre d'affaires (`revenueByPlayer`, sauvegardé dans `revenue`) compte toutes les ventes et tous les pourboires depuis toujours ; il n'est pas remis à zéro par une renaissance. La note vient de `rating = { sum, count }`, alimenté par `VisitService`.
+- Aucun message client → serveur : le classement est construit par le serveur à partir de son propre état.
 
-**Config.** Ajouter `LOCAL_TOP_COUNT = 5`, `LOCAL_BOARD_REFRESH = 5`.
-
-**Nouveau module `Boards.luau` (serveur).**
-- `Boards.createLocalBoard(): TextLabel` : crée dans `workspace.World` une partie `LocalBoard` (nom, `Anchored = true`, `CanCollide = false`, taille 18 × 10 × 0,6, position (−26, 5, 26), debout sur le sol : bas à y = 0, haut à y = 10), un `SurfaceGui` sur la face tournée vers le point d'apparition (z = 34) et un `TextLabel` qui remplit la face (fond sombre, texte clair, `TextWrapped = true`, `TextScaled = false` avec une taille lisible à ~10 studs ; vérifier la lisibilité dans Studio). Renvoie le `TextLabel`.
-- `Boards.updateLocal(label: TextLabel, lines: { string })` : écrit `table.concat` d'un titre fixe « Top 5 du serveur » et des lignes (ou « Aucun joueur pour l'instant » si la liste est vide).
-- Dès sa création (avant le premier rafraîchissement, 5 s plus tard), le panneau affiche déjà le titre et « Aucun joueur pour l'instant ».
-- Contraintes : le panneau ne bloque personne (`CanCollide = false`), ne chevauche aucune parcelle (les parcelles occupent z de −16 à 16) ni le point d'apparition (x de −6 à 6).
-
-**Serveur (`TycoonServer`).**
-- Au démarrage : `local localBoard = Boards.createLocalBoard()`, puis une boucle `task.spawn` : attend `Config.LOCAL_BOARD_REFRESH` secondes, construit la liste `{ name = player.DisplayName, money = money.Value }` pour chaque joueur de `moneyByPlayer`, trie (argent décroissant ; à égalité, `DisplayName` en minuscules croissant ; puis `UserId` croissant — comparateur strict), garde les `LOCAL_TOP_COUNT` premiers, formate `"%d. %s — %s €"` (argent via `Config.formatMoney`), appelle `Boards.updateLocal`.
-- Aucune table par joueur, aucune sauvegarde, aucun attribut, aucun changement côté client.
-
-**Cas limites et anti-triche.**
-- Le tableau est construit par le serveur à partir de son propre état : rien à falsifier côté client.
-- Joueur qui part : retiré au rafraîchissement suivant (≤ 5 s).
-- Égalité d'argent : ordre stable grâce au nom puis au `UserId`.
-- Aucun joueur : texte « Aucun joueur pour l'instant ».
-
-**Fichiers touchés.** `Config.luau`, `Boards.luau` (nouveau), `TycoonServer.server.luau`, `default.project.json` (ajouter `Boards` dans `ServerScriptService`), `README.md`, `PizzeriaTycoon.rbxlx`.
-
-**Tests d'acceptation (Studio).**
-1. Deux joueurs avec des fortunes différentes : le tableau affiche le plus riche en premier, mise à jour en ≤ 5 s après un gain.
-2. Un joueur part : il disparaît au rafraîchissement suivant.
-3. Le panneau est lisible depuis le point d'apparition et ne gêne pas les déplacements.
-4. Un seul joueur : « 1. … » ; serveur vide : « Aucun joueur pour l'instant ».
+**Tests d'acceptation (Studio).** Ceux de la section 3.8 et du `README.md` : deux joueurs, mise à jour en 10 s maximum, joueur qui part, égalité de chiffre d'affaires ou de note, panneaux lisibles depuis le point d'apparition.
 
 ### Étape 9 — Le classement mondial
 
@@ -628,7 +710,7 @@ Révision économie (branche `feat/economie`) : le prix du four ne suit plus `fl
 - `Leaderboard.fetchTop(count: number): { { userId: number, score: number } }?` : `pcall` autour de `GetSortedAsync(false, count)` puis `pages:GetCurrentPage()` ; renvoie `nil` si erreur ; sinon liste nettoyée : `userId = tonumber(entry.key)` doit être un entier > 0, `score` un entier ≥ 0 (sinon entrée ignorée), au plus `count` entrées.
 - Pourquoi le score ne baisse jamais en jeu normal : une renaissance ajoute 1 aux renaissances, donc au moins `1 000 001` au score, et les niveaux d'amélioration ne font que monter. Le classement est donc un « meilleur score » fiable.
 
-**Boards.** Ajouter `Boards.createGlobalBoard(): TextLabel` : partie `GlobalBoard` dans `workspace.World`, `Anchored = true`, `CanCollide = false`, taille 20 × 12 × 0,6, position (+26, 6, 26) (bas à y = 0), face tournée vers le point d'apparition ; `Boards.updateGlobal(label, lines)` écrit le titre « Top 10 mondial » et les lignes (ou « Aucun score pour l'instant »). Dès sa création, le panneau affiche le titre et « Aucun score pour l'instant » (avant le premier rafraîchissement).
+**Boards.** Ajouter `Boards.createGlobalBoard(): TextLabel` : partie `GlobalBoard` dans `workspace.World`, `Anchored = true`, `CanCollide = false`, taille 20 × 12 × 0,6, position (−52, 6, 26) (bas à y = 0), face `Back` tournée vers le point d'apparition (z = 34). Ne pas utiliser (+26, 6, 26) : `ServerRatingBoard` occupe déjà `(24, 5, 26)` et `ServerRevenueBoard` occupe `(-24, 5, 26)` (section 3.8) ; (−52, 6, 26) laisse un espace libre sur le sol à gauche des deux panneaux existants. `Boards.updateGlobal(label, lines)` écrit le titre « Top 10 mondial » et les lignes (ou « Aucun score pour l'instant »). Dès sa création, le panneau affiche le titre et « Aucun score pour l'instant » (avant le premier rafraîchissement).
 
 **Serveur (`TycoonServer`).**
 - Au démarrage : `local globalBoard = Boards.createGlobalBoard()`.
@@ -684,9 +766,9 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 - `refreshPlayer` pose pour chaque entrée de `Config.DECORATIONS` l'attribut booléen `"Owned_" .. id` (true si possédé, sinon false) — section 4.3.
 - `givePlot` : après `buildPlot`, appeler `PlotBuilder.addDecor(data.model, id, center)` pour chaque décoration possédée (le joueur retrouve son décor à chaque arrivée et après une attente de parcelle).
 
-**Sauvegarde (version 5).**
-- `PlayerData` ajoute `owned` ; `sanitize` : table neuve ne gardant que les `id` de `Config.DECORATIONS` dont la valeur vaut exactement `true` ; `version = 5` ; `sameData` compare `owned` (mêmes clés, mêmes valeurs). Une fiche version 4 est migrée avec `owned = {}`.
-- `buildSnapshot` inclut une copie neuve de `owned`.
+**Sauvegarde (version 6).**
+- `PlayerData` ajoute `owned` aux champs de la version 5 ; `sanitize` : table neuve ne gardant que les `id` de `Config.DECORATIONS` dont la valeur vaut exactement `true` ; `version = 6` ; `sameData` compare `owned` (mêmes clés, mêmes valeurs). Une fiche version 5 est migrée avec `owned = {}` ; les champs des versions précédentes (dont `missions`, `rebirths` et la rétention) sont conservés.
+- `buildSnapshot` inclut une copie neuve de `owned` (instantané version 6 complet).
 - Session sans sauvegarde : achats possibles mais perdus au départ, comme le reste.
 
 **PlotBuilder.**
@@ -699,7 +781,7 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 
 **HUD.**
 - `HudGui.model.json` :
-  - `ActionRow` contient maintenant `RebirthButton` (`Size = UDim2.new(0.5, -2, 0, 48)`, position (0, 0)) et `ShopButton` (« Boutique », `Size = UDim2.new(0.5, 2, 0, 48)`, position (0.5, 0)).
+  - `ActionRow` contient maintenant `RebirthButton` (`Size = UDim2.new(0.5, -2, 0, 48)`, position (0, 0)) et `ShopButton` (« Boutique », `Size = UDim2.new(0.5, 2, 0, 48)`, position (0.5, 0)). `MenuRow` et `SaveWarningLabel` gardent leur place après `ActionRow` (`LayoutOrder` 11 et 12, section 4.10).
   - Ajouter `ShopCard` (Frame, même style que `MainCard`, même largeur max, `Visible = false`, `AutomaticSize = Y`) avec `UICorner`, `UIPadding`, `UIListLayout`, `ShopTitle` (« BOUTIQUE »), puis `Buy_lights`, `Buy_table`, `Buy_parasol`, `Buy_neon` et `ShopCloseButton` (« Fermer »), tous `TextButton` de 48 px, même style que les boutons d'amélioration.
 - `Hud.client.luau` :
   - `ShopButton` : si le joueur a une parcelle et que la carte principale est visible → ouvrir : `MainCard.Visible = false`, `ShopCard.Visible = true`, rafraîchir la boutique ; sinon inactif (même règle que les boutons d'amélioration).
@@ -724,7 +806,7 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 2. Acheter la guirlande : −150 €, popup rouge, la guirlande apparaît, le bouton passe à « possédé » et devient inactif ; un second appui ne débite rien.
 3. Acheter une décoration trop chère → bouton inactif (et refus serveur si forcé).
 4. Quitter / revenir : toutes les décorations achetées sont là, la boutique affiche « possédé ».
-5. Ancienne fiche version 4 : chargée avec `owned = {}`, tout le reste conservé.
+5. Ancienne fiche version 5 : chargée avec `owned = {}`, tout le reste conservé (dont `missions`).
 6. Téléphone : boutique lisible, boutons de 48 px, « Fermer » accessible.
 7. Deux joueurs : les décorations de l'un n'apparaissent pas sur la parcelle de l'autre.
 
@@ -738,7 +820,11 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 | Double achat / double renaissance / double service | Vérification et modification dans le même fil, sans attente entre les deux | Section 2 règle 4 |
 | Servir le four d'un autre joueur | `plotsByPlayer[player] == data` (le joueur qui appuie doit être le propriétaire) | Section 4.5 |
 | Pizzas prêtes dupliquées ou conservées | Non sauvegardées ; retirées avant l'ajout d'argent ; remises à 0 à la renaissance | Étapes 3 et 6 |
-| Rejouer les récompenses de missions en se reconnectant | `index` et `progress` sauvegardés ; aucun message client pour les missions | Étape 7 |
+| Rejouer les récompenses de missions en se reconnectant | `missions.index` et `missions.progress` sauvegardés ; aucun message client pour les missions de départ | Étape 7 |
+| Rejouer la récompense quotidienne ou une quête quotidienne | `daily.lastClaimAt`, `daily.streak` et `quests.entries[].claimed` sauvegardés ; jour UTC, délai de 48 h et état « terminée » vérifiés serveur ; cooldowns 0,2 s ; aucun montant envoyé par le client | Rétention (section 3.8) |
+| Avis falsifié, spam d'avis ou avis à distance | `SubmitReview` n'accepte qu'un entier de 1 à 5 ; position réelle et propriétaire vérifiés toutes les 0,5 s ; un avis par couple toutes les 30 min ; cooldown 0,5 s ; 100 avis donnés conservés au maximum | Visites (section 3.8) |
+| Classement serveur falsifié | Construit par le serveur depuis `revenueByPlayer` et `rating` ; aucun message client → serveur ; diffusion `LeaderboardUpdate` en lecture seule | Classement (section 3.8) |
+| Récompenses de rétention détournées (boost, pourboire) | Montants, durées et multiplicateurs viennent de `Config` ; boosts stockés avec date de fin et bornés par `sanitize` ; pourboire plafonné à 5 % × boost | Rétention / visites |
 | Fiche corrompue ou trafiquée (1e300, NaN, texte, index 999) | `sanitize` par champ : type, bornes, défauts ; `owned` limité aux identifiants connus | Section 4.2 |
 | Échec de chargement qui écrase les vraies données | Aucune sauvegarde de la session si `saveEnabledByPlayer` est faux | Étape 2, conservé |
 | Réponse réseau perdue pendant une sauvegarde | Verrou de session + garde `sameData` | Étape 2, conservé |
@@ -759,7 +845,8 @@ Et `getDecor(id)` qui renvoie l'entrée de `DECORATIONS` correspondante, ou `nil
 ## 8. Vérification finale avant de rendre le projet
 
 - Toutes les étapes 1 à 10 sont cochées (tests Studio de chaque étape).
-- Les fiches de test créées avec les anciennes versions (1 à 4) se chargent et se migrent sans perte.
+- Les fonctionnalités de rétention, quêtes quotidiennes, avis et classement serveur (section 3.8) sont testées dans Studio : récompense quotidienne, changement de jour UTC et remise à zéro après 48 h, progression et réclamation des quêtes, classement à 2 joueurs, avis avec délai de 30 min et pourboires.
+- Les fiches de test créées avec les anciennes versions (1 à 5) se chargent et se migrent sans perte.
 - `README.md` décrit toutes les fonctionnalités, les messages, les attributs et les étapes de test.
 - `PizzeriaTycoon.rbxlx` est reconstruit et à jour ; `stylua --check src/` et `luau-lsp analyze` passent.
 - Aucun fichier temporaire (harnais de test, `sourcemap.json`, `.tmp/`) n'est laissé dans le dépôt.

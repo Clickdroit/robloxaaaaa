@@ -68,7 +68,14 @@
         "Config": { "$path": "src/ReplicatedStorage/Shared/Config.luau" },
         "Remotes": {
           "$className": "Folder",
-          "RequestUpgrade": { "$className": "RemoteEvent" }
+          "RequestUpgrade": { "$className": "RemoteEvent" },
+          "ClaimDailyReward": { "$className": "RemoteEvent" },
+          "ClaimQuest": { "$className": "RemoteEvent" },
+          "SubmitReview": { "$className": "RemoteEvent" },
+          "RetentionState": { "$className": "RemoteEvent" },
+          "LeaderboardUpdate": { "$className": "RemoteEvent" },
+          "ReviewOffer": { "$className": "RemoteEvent" },
+          "Notify": { "$className": "RemoteEvent" }
         }
       }
     },
@@ -77,7 +84,10 @@
       "$className": "ServerScriptService",
       "TycoonServer": { "$path": "src/ServerScriptService/TycoonServer.server.luau" },
       "PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder" },
-      "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" }
+      "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" },
+      "RetentionService": { "$path": "src/ServerScriptService/RetentionService.luau" },
+      "VisitService": { "$path": "src/ServerScriptService/VisitService.luau" },
+      "ServerLeaderboard": { "$path": "src/ServerScriptService/ServerLeaderboard.luau" }
     },
 
     "StarterGui": {
@@ -89,7 +99,9 @@
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "Hud": { "$path": "src/StarterPlayerScripts/Hud.client.luau" }
+        "Hud": { "$path": "src/StarterPlayerScripts/Hud.client.luau" },
+        "NotificationController": { "$path": "src/StarterPlayerScripts/NotificationController.client.luau" },
+        "RetentionController": { "$path": "src/StarterPlayerScripts/RetentionController.client.luau" }
       }
     }
   }

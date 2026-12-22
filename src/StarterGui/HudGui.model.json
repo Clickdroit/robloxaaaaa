@@ -166,10 +166,88 @@
           ]
         },
         {
+          "name": "MenuRow",
+          "className": "Frame",
+          "properties": {
+            "LayoutOrder": 8,
+            "Size": { "UDim2": [[1, 0], [0, 36]] },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0
+          },
+          "children": [
+            {
+              "name": "DailyButton",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.3333, -2], [1, 0]] },
+                "BackgroundColor3": [0.769, 0.298, 0.149],
+                "BorderSizePixel": 0,
+                "Text": "Quotidien",
+                "TextColor3": [1, 1, 1],
+                "TextSize": 13,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "QuestsButton",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.3333, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.3333, -2], [1, 0]] },
+                "BackgroundColor3": [0.769, 0.298, 0.149],
+                "BorderSizePixel": 0,
+                "Text": "Quêtes",
+                "TextColor3": [1, 1, 1],
+                "TextSize": 13,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "LeaderboardButton",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.6666, 2], [0, 0]] },
+                "Size": { "UDim2": [[0.3334, -2], [1, 0]] },
+                "BackgroundColor3": [0.769, 0.298, 0.149],
+                "BorderSizePixel": 0,
+                "Text": "Classement",
+                "TextColor3": [1, 1, 1],
+                "TextSize": 13,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
           "name": "SaveWarningLabel",
           "className": "TextLabel",
           "properties": {
-            "LayoutOrder": 8,
+            "LayoutOrder": 9,
             "Size": { "UDim2": [[1, 0], [0, 32]] },
             "BackgroundTransparency": 1,
             "Visible": false,
@@ -181,6 +259,590 @@
             "TextXAlignment": "Left",
             "TextYAlignment": "Center"
           }
+        }
+      ]
+    },
+    {
+      "name": "DailyCard",
+      "className": "Frame",
+      "properties": {
+        "Position": { "UDim2": [[0, 16], [0, 12]] },
+        "Size": { "UDim2": [[0, 280], [0, 0]] },
+        "AutomaticSize": "Y",
+        "Visible": false,
+        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "BackgroundTransparency": 0.06,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": { "UDim": [0, 14] }
+          }
+        },
+        {
+          "className": "UIPadding",
+          "properties": {
+            "PaddingTop": { "UDim": [0, 12] },
+            "PaddingBottom": { "UDim": [0, 12] },
+            "PaddingLeft": { "UDim": [0, 12] },
+            "PaddingRight": { "UDim": [0, 12] }
+          }
+        },
+        {
+          "className": "UIListLayout",
+          "properties": {
+            "Padding": { "UDim": [0, 6] },
+            "SortOrder": "LayoutOrder"
+          }
+        },
+        {
+          "name": "DailyTitle",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 1,
+            "Size": { "UDim2": [[1, 0], [0, 16]] },
+            "BackgroundTransparency": 1,
+            "Text": "RÉCOMPENSE QUOTIDIENNE",
+            "TextColor3": [0.839, 0.745, 0.627],
+            "TextSize": 11,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "DailyInfoLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 2,
+            "Size": { "UDim2": [[1, 0], [0, 64]] },
+            "BackgroundTransparency": 1,
+            "Text": "Chargement…",
+            "TextColor3": [0.859, 0.816, 0.745],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSans",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "ClaimDailyButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 3,
+            "Size": { "UDim2": [[1, 0], [0, 44]] },
+            "BackgroundColor3": [0.322, 0.275, 0.251],
+            "BorderSizePixel": 0,
+            "Active": false,
+            "Text": "Chargement…",
+            "TextColor3": [0.804, 0.769, 0.737],
+            "TextSize": 15,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "DailyCloseButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 4,
+            "Size": { "UDim2": [[1, 0], [0, 36]] },
+            "BackgroundColor3": [0.247, 0.196, 0.169],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [0.933, 0.898, 0.855],
+            "TextSize": 14,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "QuestsCard",
+      "className": "Frame",
+      "properties": {
+        "Position": { "UDim2": [[0, 16], [0, 12]] },
+        "Size": { "UDim2": [[0, 280], [0, 0]] },
+        "AutomaticSize": "Y",
+        "Visible": false,
+        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "BackgroundTransparency": 0.06,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": { "UDim": [0, 14] }
+          }
+        },
+        {
+          "className": "UIPadding",
+          "properties": {
+            "PaddingTop": { "UDim": [0, 12] },
+            "PaddingBottom": { "UDim": [0, 12] },
+            "PaddingLeft": { "UDim": [0, 12] },
+            "PaddingRight": { "UDim": [0, 12] }
+          }
+        },
+        {
+          "className": "UIListLayout",
+          "properties": {
+            "Padding": { "UDim": [0, 6] },
+            "SortOrder": "LayoutOrder"
+          }
+        },
+        {
+          "name": "QuestsTitle",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 1,
+            "Size": { "UDim2": [[1, 0], [0, 16]] },
+            "BackgroundTransparency": 1,
+            "Text": "QUÊTES DU JOUR",
+            "TextColor3": [0.839, 0.745, 0.627],
+            "TextSize": 11,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "Quest1Button",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 2,
+            "Size": { "UDim2": [[1, 0], [0, 46]] },
+            "BackgroundColor3": [0.322, 0.275, 0.251],
+            "BorderSizePixel": 0,
+            "Active": false,
+            "Text": "Chargement des quêtes…",
+            "TextColor3": [0.804, 0.769, 0.737],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quest2Button",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 3,
+            "Size": { "UDim2": [[1, 0], [0, 46]] },
+            "BackgroundColor3": [0.322, 0.275, 0.251],
+            "BorderSizePixel": 0,
+            "Active": false,
+            "Text": "Chargement des quêtes…",
+            "TextColor3": [0.804, 0.769, 0.737],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "Quest3Button",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 4,
+            "Size": { "UDim2": [[1, 0], [0, 46]] },
+            "BackgroundColor3": [0.322, 0.275, 0.251],
+            "BorderSizePixel": 0,
+            "Active": false,
+            "Text": "Chargement des quêtes…",
+            "TextColor3": [0.804, 0.769, 0.737],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        },
+        {
+          "name": "QuestsCloseButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 5,
+            "Size": { "UDim2": [[1, 0], [0, 36]] },
+            "BackgroundColor3": [0.247, 0.196, 0.169],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [0.933, 0.898, 0.855],
+            "TextSize": 14,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "LeaderboardCard",
+      "className": "Frame",
+      "properties": {
+        "Position": { "UDim2": [[0, 16], [0, 12]] },
+        "Size": { "UDim2": [[0, 280], [0, 0]] },
+        "AutomaticSize": "Y",
+        "Visible": false,
+        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "BackgroundTransparency": 0.06,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": { "UDim": [0, 14] }
+          }
+        },
+        {
+          "className": "UIPadding",
+          "properties": {
+            "PaddingTop": { "UDim": [0, 12] },
+            "PaddingBottom": { "UDim": [0, 12] },
+            "PaddingLeft": { "UDim": [0, 12] },
+            "PaddingRight": { "UDim": [0, 12] }
+          }
+        },
+        {
+          "className": "UIListLayout",
+          "properties": {
+            "Padding": { "UDim": [0, 6] },
+            "SortOrder": "LayoutOrder"
+          }
+        },
+        {
+          "name": "LeaderboardTitle",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 1,
+            "Size": { "UDim2": [[1, 0], [0, 16]] },
+            "BackgroundTransparency": 1,
+            "Text": "CLASSEMENT DU SERVEUR",
+            "TextColor3": [0.839, 0.745, 0.627],
+            "TextSize": 11,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "TopRevenueLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 2,
+            "Size": { "UDim2": [[1, 0], [0, 92]] },
+            "BackgroundTransparency": 1,
+            "Text": "Chiffre d'affaires\nEn attente du classement…",
+            "TextColor3": [0.859, 0.816, 0.745],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSans",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Top"
+          }
+        },
+        {
+          "name": "TopRatingLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 3,
+            "Size": { "UDim2": [[1, 0], [0, 84]] },
+            "BackgroundTransparency": 1,
+            "Text": "Note moyenne\nEn attente des avis…",
+            "TextColor3": [0.859, 0.816, 0.745],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSans",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Top"
+          }
+        },
+        {
+          "name": "LeaderboardCloseButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 4,
+            "Size": { "UDim2": [[1, 0], [0, 36]] },
+            "BackgroundColor3": [0.247, 0.196, 0.169],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [0.933, 0.898, 0.855],
+            "TextSize": 14,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ReviewPanel",
+      "className": "Frame",
+      "properties": {
+        "AnchorPoint": [1, 0],
+        "Position": { "UDim2": [[1, -12], [0, 12]] },
+        "Size": { "UDim2": [[0, 260], [0, 0]] },
+        "AutomaticSize": "Y",
+        "Visible": false,
+        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "BackgroundTransparency": 0.06,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": { "UDim": [0, 14] }
+          }
+        },
+        {
+          "className": "UIPadding",
+          "properties": {
+            "PaddingTop": { "UDim": [0, 10] },
+            "PaddingBottom": { "UDim": [0, 10] },
+            "PaddingLeft": { "UDim": [0, 10] },
+            "PaddingRight": { "UDim": [0, 10] }
+          }
+        },
+        {
+          "className": "UIListLayout",
+          "properties": {
+            "Padding": { "UDim": [0, 4] },
+            "SortOrder": "LayoutOrder"
+          }
+        },
+        {
+          "name": "ReviewTitle",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 1,
+            "Size": { "UDim2": [[1, 0], [0, 18]] },
+            "BackgroundTransparency": 1,
+            "Text": "Donner votre avis",
+            "TextColor3": [1, 0.808, 0.4],
+            "TextSize": 13,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "ReviewInfoLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 2,
+            "Size": { "UDim2": [[1, 0], [0, 44]] },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [0.859, 0.816, 0.745],
+            "TextSize": 12,
+            "TextWrapped": true,
+            "Font": "BuilderSans",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "StarsRow",
+          "className": "Frame",
+          "properties": {
+            "LayoutOrder": 3,
+            "Size": { "UDim2": [[1, 0], [0, 40]] },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0
+          },
+          "children": [
+            {
+              "name": "Star1",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.2, -2], [1, 0]] },
+                "BackgroundColor3": [0.22, 0.16, 0.13],
+                "BorderSizePixel": 0,
+                "Active": false,
+                "Text": "★",
+                "TextColor3": [0.373, 0.329, 0.306],
+                "TextSize": 22,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star2",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.2, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.2, -2], [1, 0]] },
+                "BackgroundColor3": [0.22, 0.16, 0.13],
+                "BorderSizePixel": 0,
+                "Active": false,
+                "Text": "★",
+                "TextColor3": [0.373, 0.329, 0.306],
+                "TextSize": 22,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star3",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.4, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.2, -2], [1, 0]] },
+                "BackgroundColor3": [0.22, 0.16, 0.13],
+                "BorderSizePixel": 0,
+                "Active": false,
+                "Text": "★",
+                "TextColor3": [0.373, 0.329, 0.306],
+                "TextSize": 22,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star4",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.6, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.2, -2], [1, 0]] },
+                "BackgroundColor3": [0.22, 0.16, 0.13],
+                "BorderSizePixel": 0,
+                "Active": false,
+                "Text": "★",
+                "TextColor3": [0.373, 0.329, 0.306],
+                "TextSize": 22,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star5",
+              "className": "TextButton",
+              "properties": {
+                "Position": { "UDim2": [[0.8, 0], [0, 0]] },
+                "Size": { "UDim2": [[0.2, -2], [1, 0]] },
+                "BackgroundColor3": [0.22, 0.16, 0.13],
+                "BorderSizePixel": 0,
+                "Active": false,
+                "Text": "★",
+                "TextColor3": [0.373, 0.329, 0.306],
+                "TextSize": 22,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": { "UDim": [0, 8] }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "ReviewCloseButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 4,
+            "Size": { "UDim2": [[1, 0], [0, 32]] },
+            "BackgroundColor3": [0.247, 0.196, 0.169],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [0.933, 0.898, 0.855],
+            "TextSize": 13,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": { "UDim": [0, 10] }
+              }
+            }
+          ]
         }
       ]
     },
@@ -202,6 +864,54 @@
         "TextXAlignment": "Left",
         "TextYAlignment": "Center"
       }
+    },
+    {
+      "name": "NotificationToast",
+      "className": "Frame",
+      "properties": {
+        "AnchorPoint": [0.5, 0],
+        "Position": { "UDim2": [[0.5, 0], [0, 16]] },
+        "Size": { "UDim2": [[0, 320], [0, 56]] },
+        "BackgroundColor3": [0.102, 0.067, 0.055],
+        "BackgroundTransparency": 1,
+        "BorderSizePixel": 0,
+        "Visible": false,
+        "ZIndex": 20
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": { "UDim": [0, 12] }
+          }
+        },
+        {
+          "className": "UIPadding",
+          "properties": {
+            "PaddingTop": { "UDim": [0, 6] },
+            "PaddingBottom": { "UDim": [0, 6] },
+            "PaddingLeft": { "UDim": [0, 10] },
+            "PaddingRight": { "UDim": [0, 10] }
+          }
+        },
+        {
+          "name": "NotificationLabel",
+          "className": "TextLabel",
+          "properties": {
+            "Size": { "UDim2": [[1, 0], [1, 0]] },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [1, 0.95, 0.86],
+            "TextSize": 13,
+            "TextWrapped": true,
+            "TextTransparency": 1,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Center",
+            "TextYAlignment": "Center",
+            "ZIndex": 21
+          }
+        }
+      ]
     }
   ]
 }

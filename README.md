@@ -12,6 +12,7 @@ Le projet met l'accent sur une architecture maintenable, une économie contrôl�
 - [Fonctionnalités](#-fonctionnalités)
 - [Progression et économie](#-progression-et-économie)
 - [Multijoueur](#-multijoueur)
+- [Rétention, quêtes et classement](#-rétention-quêtes-et-classement)
 - [Sauvegarde des données](#-sauvegarde-des-données)
 - [Installation et lancement](#-installation-et-lancement)
 - [Tester la sauvegarde](#-tester-la-sauvegarde-dans-roblox-studio)
@@ -41,12 +42,20 @@ L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, un
 - Prix et gains du four équilibrés : chaque niveau demande entre **10 secondes et 10 minutes** d'attente.
 - Apparence du four évolutive selon la progression.
 - Argent affiché dans les statistiques Roblox (leaderstats).
+- **Récompense quotidienne sur 7 jours** : argent croissant, boost temporaire de cuisson et bonus de pourboires (réinitialisation après 48 h sans réclamation).
+- **3 quêtes quotidiennes** générées par jour UTC (servir des pizzas, encaisser de l'argent, acheter des améliorations), avec récompense à réclamer.
+- **Classement du serveur** (top 5 par chiffre d'affaires et top 5 par note moyenne), mis à jour toutes les 10 secondes.
+- **Visites et avis** : noter la pizzeria d'un autre joueur de 1 à 5 étoiles ; la note moyenne augmente légèrement les pourboires du propriétaire.
 
 ### Interface utilisateur
 - Affichage de l'argent, des trois niveaux, des pizzas disponibles et de la vitesse de cuisson.
 - Trois boutons d'amélioration activés uniquement lorsque le joueur dispose des fonds nécessaires et n'est pas au niveau maximal.
 - Textes des boutons et de l'enseigne : four, comptoir et présentoir.
 - Notifications animées lors des gains et des dépenses.
+- Boutons `Quotidien`, `Quêtes` et `Classement` : cartes dédiées pour réclamer les récompenses et consulter le classement.
+- Alertes à l'écran (`NotificationController`) quand une quête est terminée ou qu'une récompense quotidienne est disponible.
+- Panneau d'avis 5 étoiles lorsqu'un joueur entre dans la parcelle d'un autre joueur.
+- Deux panneaux `SurfaceGui` dans le monde affichent le classement du serveur.
 - Sons configurables pour les gains et les améliorations.
 - Mise en page compacte sur les petits écrans.
 - Interaction compatible avec ordinateur, manette et écran tactile.
@@ -137,13 +146,74 @@ Chaque joueur possède une parcelle indépendante et ne peut servir que les pizz
 
 Les tests multijoueurs peuvent être effectués directement dans Roblox Studio avec un serveur local et plusieurs clients.
 
+## 🎯 Rétention, quêtes et classement
+
+### Récompense quotidienne (7 jours)
+
+Le serveur vérifie l'horodatage UTC (`os.time()`) enregistré dans la fiche du joueur.
+
+| Jour | Récompense |
+| ---: | --- |
+| 1 | 50 € |
+| 2 | 100 € |
+| 3 | 150 € + boost cuisson ×1,5 (5 min) |
+| 4 | 250 € + bonus pourboires ×2 (5 min) |
+| 5 | 350 € + boost cuisson ×2 (5 min) |
+| 6 | 500 € + boost cuisson ×2 (10 min) |
+| 7 | 1 000 € + boost cuisson ×2 (10 min) + bonus pourboires ×2 (10 min) |
+
+- Une seule réclamation par jour UTC. La réclamation se fait dans le HUD (`Quotidien`), puis par le message serveur `ClaimDailyReward`.
+- Si le joueur reste plus de **48 h** sans réclamer, la série repart au jour 1.
+- Après le jour 7, la série recommence au jour 1 le lendemain.
+- Les boosts sont enregistrés avec leur heure de fin : ils continuent après une reconnexion et ne s'ajoutent pas si un boost plus fort est déjà actif.
+
+### Quêtes quotidiennes (3 par jour)
+
+Chaque jour UTC, le serveur génère 3 quêtes (une de chaque type : `serve`, `earn`, `upgrade`), avec un palier choisi selon le jour et le `UserId`.
+
+- **Servir des pizzas** : 5, 10 ou 20 pizzas.
+- **Encaisser de l'argent** : 250 €, 500 € ou 1 000 € (ventes + pourboires).
+- **Acheter des améliorations** : 1, 2 ou 3 améliorations.
+
+La progression est tenue par le serveur (`RetentionService`), sans aucun message client. Quand une quête est terminée, le client reçoit une alerte et peut réclamer la récompense avec `ClaimQuest` (argument : numéro de quête 1 à 3, vérifié côté serveur). Les quêtes et leur progression sont sauvegardées ; elles repartent à zéro au changement de jour UTC.
+
+### Classement du serveur
+
+Deux classements sont recalculés toutes les **10 secondes** :
+- **Top 5 par chiffre d'affaires total** (ventes + pourboires depuis toujours).
+- **Top 5 par note moyenne** (parcelles ayant au moins un avis ; à égalité, le nombre d'avis départage).
+
+Ils sont affichés sur deux panneaux `SurfaceGui` dans le monde (`ServerRevenueBoard` et `ServerRatingBoard`, près du point d'apparition) et dans la carte `Classement` du HUD (message `LeaderboardUpdate`).
+
+### Visites et avis (1 à 5 étoiles)
+
+- Toutes les 0,5 seconde, le serveur vérifie si un joueur se trouve dans la parcelle d'un autre joueur.
+- Le client reçoit alors une proposition d'avis (`ReviewOffer`) et affiche 5 étoiles.
+- Le client envoie seulement le nombre d'étoiles (`SubmitReview`) ; le serveur vérifie la position réelle, la propriété de la parcelle et le délai.
+- Un même joueur ne peut noter une même parcelle qu'une fois toutes les **30 minutes** (délai conservé dans la fiche).
+- La note moyenne donne un bonus de pourboire de **+1 % par étoile** (maximum +5 % à 5 étoiles) sur chaque pizza servie, multiplié par le bonus pourboires temporaire de la récompense quotidienne.
+
+### Tester les nouveautés dans Studio
+1. Récompense quotidienne : à l'arrivée, l'alerte « Récompense quotidienne disponible » s'affiche ; `Quotidien` → `Réclamer` ajoute l'argent et/ou active le boost. Un second clic le même jour est refusé.
+2. Pour tester la série : modifier temporairement `lastClaimAt` dans la fiche ou `DAILY_RESET_SECONDS` / l'horloge, puis vérifier le passage au jour suivant et la remise au jour 1 après 48 h.
+3. Quêtes : servir des pizzas, encaisser de l'argent, acheter une amélioration → la progression monte dans `Quêtes` ; une alerte s'affiche quand une quête est terminée ; `Réclamer` crédite la récompense une seule fois.
+4. Classement : avec 2 joueurs, les panneaux dans le monde et la carte `Classement` se mettent à jour en 10 secondes maximum, y compris après un départ.
+5. Avis : avec 2 joueurs, marcher jusqu'à la parcelle de l'autre → le panneau d'avis apparaît ; noter 5 étoiles → l'avis est pris en compte, la note moyenne et le pourboire augmentent, et un second avis est bloqué pendant 30 minutes.
+
 ## 💾 Sauvegarde des données
 
 Les données persistantes sont gérées avec le service **DataStoreService** de Roblox.
 
-Les informations sauvegardées sont :
+Les informations sauvegardées sont (fiche **version 3**) :
 - L'argent du joueur.
-- Les trois niveaux d'amélioration : four, comptoir et présentoir (fiche version 2).
+- Les trois niveaux d'amélioration : four, comptoir et présentoir.
+- Le chiffre d'affaires total (`revenue`).
+- La note de la parcelle (`rating.sum` et `rating.count`).
+- La récompense quotidienne : dernière réclamation, série, boosts de cuisson et de pourboires (`daily`).
+- Les quêtes quotidiennes : jour UTC, progression et réclamation des 3 quêtes (`quests`).
+- Les avis donnés par le joueur, pour respecter le délai entre deux avis (`reviewsGiven`).
+
+Les fiches version 1 et 2 sont migrées automatiquement au chargement : les nouveaux champs prennent leur valeur par défaut, l'argent et les niveaux sont conservés.
 
 Chaque joueur possède une fiche identifiée par son **UserId**, avec une clé de la forme **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant.
 
@@ -228,9 +298,19 @@ robloxaaaaa/
     │   └── Shared/
     │       ├── Config.luau
     │       └── Remotes/
-    │           └── RequestUpgrade
+    │           ├── RequestUpgrade
+    │           ├── ClaimDailyReward
+    │           ├── ClaimQuest
+    │           ├── SubmitReview
+    │           ├── RetentionState
+    │           ├── LeaderboardUpdate
+    │           ├── ReviewOffer
+    │           └── Notify
     ├── ServerScriptService/
     │   ├── TycoonServer.server.luau
+    │   ├── RetentionService.luau
+    │   ├── VisitService.luau
+    │   ├── ServerLeaderboard.luau
     │   ├── PlotBuilder/
     │   │   ├── init.luau
     │   │   ├── Common.luau
@@ -248,7 +328,9 @@ robloxaaaaa/
     ├── StarterGui/
     │   └── HudGui.model.json
     ├── StarterPlayerScripts/
-    │   └── Hud.client.luau
+    │   ├── Hud.client.luau
+    │   ├── NotificationController.client.luau
+    │   └── RetentionController.client.luau
     └── Workspace/
         └── World.model.json
 ~~~
@@ -264,9 +346,14 @@ robloxaaaaa/
 | **PlotBuilder/Decor/*.luau** | Un module par élément : `Ground` (sol), `Facade` (façade et toit), `Walls` (piliers et murs), `Pergolas`, `Entrance` (arche, auvent, jardinières), `Counter` (comptoir). |
 | **PlotBuilder/Terrace.luau** | Terrasse repas : tables bistrot et chaises. |
 | **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne et paliers visuels. |
-| **PlayerStore.luau** | Charge, valide et sauvegarde les données des joueurs avec DataStoreService. |
-| **HudGui.model.json** | Définit les éléments de l'interface utilisateur. |
+| **PlayerStore.luau** | Charge, valide, migre et sauvegarde les données des joueurs avec DataStoreService (version 3). |
+| **RetentionService.luau** | Récompense quotidienne sur 7 jours, boosts temporaires et 3 quêtes quotidiennes (progression et réclamations côté serveur). |
+| **VisitService.luau** | Détecte les visiteurs dans les parcelles, gère les avis 1 à 5 étoiles, leur délai et le bonus de pourboires. |
+| **ServerLeaderboard.luau** | Classement du serveur (chiffre d'affaires et note moyenne), panneaux `SurfaceGui` et envoi au HUD toutes les 10 secondes. |
+| **HudGui.model.json** | Définit les éléments de l'interface utilisateur (cartes Quotidien, Quêtes, Classement, panneau d'avis, alerte). |
 | **Hud.client.luau** | Met à jour le HUD, les animations, les sons et transmet les demandes d'amélioration. |
+| **RetentionController.client.luau** | Affiche les cartes Quotidien, Quêtes et Classement, le panneau d'avis et envoie les demandes de réclamation. |
+| **NotificationController.client.luau** | Affiche les alertes (quête terminée, récompense quotidienne disponible, messages du serveur). |
 | **World.model.json** | Contient l'environnement et le point d'apparition du monde. |
 
 Le décor d'une parcelle est découpé en modules dans `src/ServerScriptService/PlotBuilder/`, et le décor architectural en sous-modules dans `PlotBuilder/Decor/`. Le serveur continue d'appeler les mêmes fonctions de `PlotBuilder` ; seul le rangement interne change, sans effet sur le rendu ni sur le gameplay.
@@ -299,6 +386,15 @@ Quelques valeurs modifiables :
 | **DISPLAY_BASE_PRICE** | 50 | Prix de base du présentoir. |
 | **SOUND_COIN** | chaîne vide | Identifiant audio du son de gain. |
 | **SOUND_UPGRADE** | chaîne vide | Identifiant audio du son d'amélioration. |
+| **DAILY_RESET_SECONDS** | 172800 (48 h) | Délai sans réclamation avant de repartir au jour 1. |
+| **DAILY_REWARDS** | 7 entrées | Récompenses des jours 1 à 7 (argent, boost cuisson, bonus pourboires). |
+| **DAILY_QUEST_COUNT** | 3 | Nombre de quêtes quotidiennes actives. |
+| **DAILY_QUEST_TIERS** | 3 paliers par type | Objectifs et récompenses des quêtes `serve`, `earn`, `upgrade`. |
+| **SERVER_LEADERBOARD_REFRESH** | 10 | Intervalle de mise à jour du classement serveur (secondes). |
+| **SERVER_LEADERBOARD_SIZE** | 5 | Nombre de pizzerias affichées dans chaque top. |
+| **REVIEW_COOLDOWN_SECONDS** | 1800 (30 min) | Délai entre deux avis d'un même joueur sur une même parcelle. |
+| **REVIEW_TIP_BONUS_PER_STAR** | 0,01 | Bonus de pourboire par étoile de note moyenne (+1 % par étoile). |
+| **VISIT_CHECK_INTERVAL** | 0,5 | Intervalle de détection des visiteurs dans les parcelles (secondes). |
 
 Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
 
@@ -314,6 +410,13 @@ Le client :
 - Envoie une simple demande lorsqu'un joueur clique sur le bouton d'amélioration.
 
 Le serveur vérifie ensuite que le joueur possède une parcelle, que l'argument est bien `"oven"`, `"counter"` ou `"display"`, que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Des délais anti-spam limitent également les demandes répétées.
+
+Les messages de rétention et de social suivent la même règle :
+- `ClaimDailyReward` n'accepte aucun argument et le serveur vérifie lui-même le jour UTC et le délai de 48 h.
+- `ClaimQuest` n'accepte qu'un numéro de quête (1 à 3) ; le serveur vérifie que la quête est terminée et non réclamée.
+- `SubmitReview` n'accepte qu'un nombre entier d'étoiles (1 à 5) ; le serveur vérifie la position réelle du personnage dans la parcelle, la propriété et le délai de 30 minutes.
+- `RetentionState` accepte une demande d'état sans argument (lecture seule, limitée en fréquence).
+- Rien de ce qui est affiché (quêtes, classement, avis) ne vient d'une valeur calculée par le client.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.
 

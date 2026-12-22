@@ -19,16 +19,45 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 2 -- version de la fiche (utile pour la modifier plus tard)
+local DATA_VERSION = 3 -- version de la fiche (utile pour la modifier plus tard)
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
+local MAX_TIMESTAMP = 10_000_000_000 -- plafond de sécurité pour un horodatage (os.time())
+local MAX_QUEST_DAY = 1_000_000_000
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
 -- Pour chaque joueur connecté : l'identifiant de sa session (le propriétaire du verrou).
 local sessionByPlayer: { [Player]: string } = {}
 
--- Les données d'un joueur.
+-- Récompense quotidienne et boosts temporaires.
+export type DailyData = {
+	lastClaimAt: number, -- horodatage UTC de la dernière réclamation (0 = jamais)
+	streak: number, -- jour de la série (1 à 7, 0 = aucune série)
+	cookBoost: number, -- multiplicateur de cuisson actif (1 = aucun)
+	cookBoostUntil: number, -- fin du boost de cuisson (horodatage UTC)
+	tipBoost: number, -- multiplicateur de pourboires actif (1 = aucun)
+	tipBoostUntil: number, -- fin du bonus de pourboires (horodatage UTC)
+}
+
+-- Une quête quotidienne (progression et récompense réclamée).
+export type QuestEntry = {
+	progress: number,
+	claimed: boolean,
+}
+
+export type QuestsData = {
+	day: number, -- jour UTC des quêtes (0 = jamais générées)
+	entries: { QuestEntry }, -- toujours 3 entrées
+}
+
+-- Note moyenne d'une parcelle.
+export type RatingData = {
+	sum: number,
+	count: number,
+}
+
+-- Les données d'un joueur (version 3).
 export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
@@ -37,6 +66,11 @@ export type PlayerData = {
 		counter: number, -- niveau du comptoir (entier >= 1)
 		display: number, -- niveau du présentoir (entier >= 1)
 	},
+	revenue: number, -- chiffre d'affaires total (ventes + pourboires)
+	rating: RatingData, -- somme des étoiles et nombre d'avis
+	daily: DailyData,
+	quests: QuestsData,
+	reviewsGiven: { [string]: number }, -- UserId du propriétaire -> horodatage du dernier avis
 }
 
 local PlayerStore = {}
@@ -50,47 +84,213 @@ local function getKey(player: Player): string
 	return "Player_" .. player.UserId
 end
 
--- Lit un niveau entier borné ; sinon renvoie le défaut.
-local function sanitizeLevel(raw: any, default: number, max: number): number
-	if type(raw) == "number" and raw >= 1 and raw < math.huge then
+-- Lit un entier borné ; sinon renvoie le défaut.
+local function sanitizeInt(raw: any, default: number, min: number, max: number): number
+	if type(raw) == "number" and raw >= min and raw < math.huge then
 		return math.min(math.floor(raw), max)
 	end
 	return default
 end
 
--- Vérifie les données chargées et renvoie une fiche complète et sûre (version 2).
+-- Lit un nombre borné (sans arrondi) ; sinon renvoie le défaut.
+local function sanitizeNumber(raw: any, default: number, min: number, max: number): number
+	if type(raw) == "number" and raw >= min and raw < math.huge then
+		return math.min(raw, max)
+	end
+	return default
+end
+
+local function sanitizeDaily(raw: any): DailyData
+	local lastClaimAt = 0
+	local streak = 0
+	local cookBoost = 1
+	local cookBoostUntil = 0
+	local tipBoost = 1
+	local tipBoostUntil = 0
+	if type(raw) == "table" then
+		lastClaimAt = sanitizeInt(raw.lastClaimAt, 0, 0, MAX_TIMESTAMP)
+		streak = sanitizeInt(raw.streak, 0, 0, #Config.DAILY_REWARDS)
+		cookBoost = sanitizeNumber(raw.cookBoost, 1, 1, Config.DAILY_BOOST_MAX)
+		cookBoostUntil = sanitizeInt(raw.cookBoostUntil, 0, 0, MAX_TIMESTAMP)
+		tipBoost = sanitizeNumber(raw.tipBoost, 1, 1, Config.DAILY_BOOST_MAX)
+		tipBoostUntil = sanitizeInt(raw.tipBoostUntil, 0, 0, MAX_TIMESTAMP)
+	end
+	if cookBoostUntil <= 0 then
+		cookBoost = 1
+	end
+	if tipBoostUntil <= 0 then
+		tipBoost = 1
+	end
+	return {
+		lastClaimAt = lastClaimAt,
+		streak = streak,
+		cookBoost = cookBoost,
+		cookBoostUntil = cookBoostUntil,
+		tipBoost = tipBoost,
+		tipBoostUntil = tipBoostUntil,
+	}
+end
+
+local function sanitizeQuests(raw: any): QuestsData
+	local day = 0
+	local rawEntries: any = nil
+	if type(raw) == "table" then
+		day = sanitizeInt(raw.day, 0, 0, MAX_QUEST_DAY)
+		rawEntries = if type(raw.entries) == "table" then raw.entries else nil
+	end
+	local entries: { QuestEntry } = {}
+	for index = 1, Config.DAILY_QUEST_COUNT do
+		local entry: QuestEntry = { progress = 0, claimed = false }
+		if rawEntries then
+			local rawEntry = rawEntries[index]
+			if type(rawEntry) == "table" then
+				entry.progress = sanitizeInt(rawEntry.progress, 0, 0, Config.DAILY_QUEST_MAX_PROGRESS)
+				entry.claimed = rawEntry.claimed == true
+			end
+		end
+		entries[index] = entry
+	end
+	return { day = day, entries = entries }
+end
+
+local function sanitizeRating(raw: any): RatingData
+	local count = 0
+	local sum = 0
+	if type(raw) == "table" then
+		count = sanitizeInt(raw.count, 0, 0, Config.REVIEW_MAX_COUNT)
+		sum = sanitizeInt(raw.sum, 0, 0, Config.REVIEW_MAX_STARS * Config.REVIEW_MAX_COUNT)
+		if count <= 0 then
+			sum = 0
+		else
+			sum = math.min(sum, count * Config.REVIEW_MAX_STARS)
+		end
+	end
+	return { sum = sum, count = count }
+end
+
+local function sanitizeReviewsGiven(raw: any): { [string]: number }
+	local result: { [string]: number } = {}
+	if type(raw) ~= "table" then
+		return result
+	end
+	type ReviewItem = { key: string, at: number }
+	local items: { ReviewItem } = {}
+	for key, value in pairs(raw) do
+		local keyText: any = key
+		local entryValue: any = value
+		if type(keyText) == "string" and #keyText > 0 and #keyText <= 20 and string.match(keyText, "^%d+$") ~= nil then
+			local ownerId: any = tonumber(keyText)
+			if
+				ownerId ~= nil
+				and ownerId >= 1
+				and ownerId < math.huge
+				and ownerId == math.floor(ownerId)
+				and type(entryValue) == "number"
+				and entryValue >= 0
+				and entryValue < math.huge
+			then
+				table.insert(items, {
+					key = tostring(math.floor(ownerId)),
+					at = sanitizeInt(entryValue, 0, 0, MAX_TIMESTAMP),
+				})
+			end
+		end
+	end
+	table.sort(items, function(a: ReviewItem, b: ReviewItem): boolean
+		if a.at ~= b.at then
+			return a.at > b.at
+		end
+		return a.key < b.key
+	end)
+	for index, item in items do
+		if index > Config.REVIEW_GIVEN_MAX_ENTRIES then
+			break
+		end
+		if result[item.key] == nil then
+			result[item.key] = item.at
+		end
+	end
+	return result
+end
+
+-- Vérifie les données chargées et renvoie une fiche complète et sûre (version 3).
 -- Une fiche version 1 (sans "upgrades") garde son niveau de four dans upgrades.oven,
--- avec counter = 1 et display = 1.
+-- avec counter = 1 et display = 1. Une fiche version 2 reçoit les valeurs par défaut
+-- des nouveaux champs (revenus, note, récompense quotidienne, quêtes, avis donnés).
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local oven = 1
 	local counter = 1
 	local display = 1
+	local revenue = 0
+	local ratingRaw: any = nil
+	local dailyRaw: any = nil
+	local questsRaw: any = nil
+	local reviewsRaw: any = nil
 
 	if type(raw) == "table" then
-		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
-		if type(raw.money) == "number" and raw.money >= 0 and raw.money < math.huge then
-			money = math.min(math.floor(raw.money), Config.MAX_MONEY)
-		end
+		money = sanitizeInt(raw.money, 0, 0, Config.MAX_MONEY)
 
 		if type(raw.upgrades) == "table" and raw.upgrades.oven ~= nil then
-			oven = sanitizeLevel(raw.upgrades.oven, 1, Config.MAX_OVEN_LEVEL)
+			oven = sanitizeInt(raw.upgrades.oven, 1, 1, Config.MAX_OVEN_LEVEL)
 		else
 			-- Ancienne fiche version 1 : le niveau du four était dans "level".
-			oven = sanitizeLevel(raw.level, 1, Config.MAX_OVEN_LEVEL)
+			oven = sanitizeInt(raw.level, 1, 1, Config.MAX_OVEN_LEVEL)
 		end
 
 		if type(raw.upgrades) == "table" then
-			counter = sanitizeLevel(raw.upgrades.counter, 1, Config.COUNTER_MAX_LEVEL)
-			display = sanitizeLevel(raw.upgrades.display, 1, Config.DISPLAY_MAX_LEVEL)
+			counter = sanitizeInt(raw.upgrades.counter, 1, 1, Config.COUNTER_MAX_LEVEL)
+			display = sanitizeInt(raw.upgrades.display, 1, 1, Config.DISPLAY_MAX_LEVEL)
 		end
+
+		revenue = sanitizeInt(raw.revenue, 0, 0, Config.MAX_MONEY)
+		ratingRaw = raw.rating
+		dailyRaw = raw.daily
+		questsRaw = raw.quests
+		reviewsRaw = raw.reviewsGiven
 	end
 
 	return {
 		version = DATA_VERSION,
 		money = money,
 		upgrades = { oven = oven, counter = counter, display = display },
+		revenue = revenue,
+		rating = sanitizeRating(ratingRaw),
+		daily = sanitizeDaily(dailyRaw),
+		quests = sanitizeQuests(questsRaw),
+		reviewsGiven = sanitizeReviewsGiven(reviewsRaw),
 	}
+end
+
+local function sameQuests(a: any, b: QuestsData): boolean
+	if type(a) ~= "table" or a.day ~= b.day or type(a.entries) ~= "table" then
+		return false
+	end
+	for index = 1, Config.DAILY_QUEST_COUNT do
+		local entryA = a.entries[index]
+		local entryB = b.entries[index]
+		if type(entryA) ~= "table" or entryA.progress ~= entryB.progress or entryA.claimed ~= entryB.claimed then
+			return false
+		end
+	end
+	return true
+end
+
+local function sameReviewsGiven(a: any, b: { [string]: number }): boolean
+	if type(a) ~= "table" then
+		return false
+	end
+	for key, value in b do
+		if a[key] ~= value then
+			return false
+		end
+	end
+	for key in a do
+		if b[key] == nil then
+			return false
+		end
+	end
+	return true
 end
 
 -- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
@@ -102,6 +302,19 @@ local function sameData(a: any, b: PlayerData): boolean
 		and a.upgrades.oven == b.upgrades.oven
 		and a.upgrades.counter == b.upgrades.counter
 		and a.upgrades.display == b.upgrades.display
+		and a.revenue == b.revenue
+		and type(a.rating) == "table"
+		and a.rating.sum == b.rating.sum
+		and a.rating.count == b.rating.count
+		and type(a.daily) == "table"
+		and a.daily.lastClaimAt == b.daily.lastClaimAt
+		and a.daily.streak == b.daily.streak
+		and a.daily.cookBoost == b.daily.cookBoost
+		and a.daily.cookBoostUntil == b.daily.cookBoostUntil
+		and a.daily.tipBoost == b.daily.tipBoost
+		and a.daily.tipBoostUntil == b.daily.tipBoostUntil
+		and sameQuests(a.quests, b.quests)
+		and sameReviewsGiven(a.reviewsGiven, b.reviewsGiven)
 end
 
 -- Attend un peu avant de réessayer (1 s après l'essai 1, 2 s après l'essai 2).
