@@ -26,6 +26,7 @@ local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
 local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
+local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
 
 local ShopController = {}
 
@@ -52,7 +53,6 @@ local COLOR_BUTTON_OFF = Color3.fromRGB(82, 70, 64) -- gris : argent insuffisant
 local COLOR_BUTTON_OWNED = Color3.fromRGB(42, 92, 58) -- vert : déjà débloqué / niveau max
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
-local COLOR_SECTION = Color3.fromRGB(255, 206, 100)
 
 -- Initialise la boutique : bouton d'ouverture, panneau, lignes d'achat et surveillance.
 function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
@@ -62,49 +62,19 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 	local content = panel:WaitForChild("Content") :: ScrollingFrame
 
 	local items: { ShopItem } = {}
-	local nextOrder = 0
+
+	-- Fabriques partagées (UiFactory) : mêmes styles et mêmes nœuds que les autres panneaux.
+	local nextOrder = UiFactory.orderCounter()
 
 	local function addSection(title: string)
-		nextOrder += 1
-		local label = Instance.new("TextLabel")
-		label.Name = "Section_" .. title
-		label.LayoutOrder = nextOrder
-		label.Size = UDim2.new(1, 0, 0, 24)
-		label.BackgroundTransparency = 1
-		label.Text = title
-		label.TextColor3 = COLOR_SECTION
-		label.Font = Enum.Font.BuilderSansBold
-		label.TextSize = 14
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.TextYAlignment = Enum.TextYAlignment.Bottom
-		label.Parent = content
+		local order = nextOrder()
+		-- Titre doré un peu plus haut que dans les autres panneaux (24 px), comme avant.
+		UiFactory.section(content, "Section_" .. title, order, title, 14, 24)
 	end
 
 	local function addItem(kind: ItemKind, id: string)
-		nextOrder += 1
-		local button = Instance.new("TextButton")
-		button.Name = "Shop_" .. kind .. "_" .. id
-		button.LayoutOrder = nextOrder
-		button.Size = UDim2.new(1, 0, 0, 46)
-		button.BackgroundColor3 = COLOR_BUTTON_OFF
-		button.BorderSizePixel = 0
-		button.Text = ""
-		button.TextColor3 = COLOR_TEXT_ON
-		button.Font = Enum.Font.BuilderSansBold
-		button.TextScaled = true
-		button.TextWrapped = true
-		button.AutoButtonColor = true
-
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
-		corner.Parent = button
-
-		local sizeLimit = Instance.new("UITextSizeConstraint")
-		sizeLimit.MinTextSize = 9
-		sizeLimit.MaxTextSize = 13
-		sizeLimit.Parent = button
-
-		button.Parent = content
+		local order = nextOrder()
+		local button = UiFactory.rowButton(content, "Shop_" .. kind .. "_" .. id, order, 56, "")
 		table.insert(items, { kind = kind, id = id, button = button })
 	end
 
@@ -155,11 +125,17 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 	-- Affichage des boutons
 	--------------------------------------------------------------------------
 
+	-- Formatage des nombres (partagé avec les autres panneaux).
+	local formatDecimal = UiFactory.formatDecimal
+
 	local function refreshRecipeButton(id: string, button: TextButton, available: number, ready: boolean)
 		local recipe = Config.Recipes[id]
 		if not recipe then
 			return
 		end
+		-- Prix de vente réel au niveau de four actuel (le four augmente la valeur des pizzas).
+		local ovenLevel = math.max(1, readLevel("OvenLevel"))
+		local salePrice = Config.getOrderPrice(recipe, ovenLevel)
 		if isRecipeUnlocked(id) then
 			-- Déjà débloquée : rappel de ses caractéristiques.
 			button.BackgroundColor3 = COLOR_BUTTON_OWNED
@@ -168,7 +144,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				"%s · %s — débloquée\n+%s € · %d s · %s",
 				recipe.name,
 				recipe.rarity,
-				Config.formatMoney(recipe.price),
+				Config.formatMoney(salePrice),
 				recipe.cookTime,
 				recipe.description
 			)
@@ -181,7 +157,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				recipe.name,
 				recipe.rarity,
 				Config.formatMoney(recipe.unlockCost),
-				Config.formatMoney(recipe.price),
+				Config.formatMoney(salePrice),
 				recipe.cookTime,
 				recipe.description
 			)
@@ -206,19 +182,53 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local canAfford = ready and available >= price
 		button.BackgroundColor3 = if canAfford then COLOR_BUTTON_ON else COLOR_BUTTON_OFF
 		button.TextColor3 = if canAfford then COLOR_TEXT_ON else COLOR_TEXT_OFF
+		local nextLevel = level + 1
 		if level <= 0 then
-			button.Text =
-				string.format("Recruter un %s — %s €\n%s", def.name, Config.formatMoney(price), def.description)
+			button.Text = string.format(
+				"Recruter un %s — %s €\n%s\nVitesse %s studs/s · pause %s s",
+				def.name,
+				Config.formatMoney(price),
+				def.description,
+				formatDecimal(Config.getEmployeeSpeed(kind, nextLevel)),
+				formatDecimal(Config.getEmployeeCooldown(kind, nextLevel))
+			)
 		else
 			button.Text = string.format(
-				"%s niv. %d → %d · %s €\n%s",
+				"%s niv. %d → %d · %s €\n%s\nVitesse %s → %s · pause %s → %s s",
 				def.name,
 				level,
-				level + 1,
+				nextLevel,
 				Config.formatMoney(price),
-				def.description
+				def.description,
+				formatDecimal(Config.getEmployeeSpeed(kind, level)),
+				formatDecimal(Config.getEmployeeSpeed(kind, nextLevel)),
+				formatDecimal(Config.getEmployeeCooldown(kind, level)),
+				formatDecimal(Config.getEmployeeCooldown(kind, nextLevel))
 			)
 		end
+	end
+
+	-- Impact lisible d'une amélioration du restaurant (affiché sous sa description).
+	local function getUpgradeImpact(id: string, level: number): string
+		local nextLevel = level + 1
+		if id == "ovenSpeed" then
+			local before = math.floor((1 - Config.getOvenSpeedFactor(level)) * 100 + 0.5)
+			local after = math.floor((1 - Config.getOvenSpeedFactor(nextLevel)) * 100 + 0.5)
+			return string.format("Cuisson : −%d %% → −%d %% de temps", before, after)
+		elseif id == "terrace" then
+			return string.format(
+				"Tables : %d → %d · clients max : %d → %d",
+				Config.getTerraceTables(level),
+				Config.getTerraceTables(nextLevel),
+				Config.getMaxCustomers(level),
+				Config.getMaxCustomers(nextLevel)
+			)
+		elseif id == "tips" then
+			local before = math.floor((Config.getTipMultiplier(level) - 1) * 100 + 0.5)
+			local after = math.floor((Config.getTipMultiplier(nextLevel) - 1) * 100 + 0.5)
+			return string.format("Pourboires : +%d %% → +%d %%", before, after)
+		end
+		return ""
 	end
 
 	local function refreshUpgradeButton(id: string, button: TextButton, available: number, ready: boolean)
@@ -238,13 +248,15 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local canAfford = ready and available >= price
 		button.BackgroundColor3 = if canAfford then COLOR_BUTTON_ON else COLOR_BUTTON_OFF
 		button.TextColor3 = if canAfford then COLOR_TEXT_ON else COLOR_TEXT_OFF
+		local impact = getUpgradeImpact(id, level)
 		button.Text = string.format(
-			"%s niv. %d → %d · %s €\n%s",
+			"%s niv. %d → %d · %s €\n%s\n%s",
 			def.name,
 			level,
 			level + 1,
 			Config.formatMoney(price),
-			def.description
+			def.description,
+			impact
 		)
 	end
 
@@ -291,11 +303,14 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		for _, id in Config.RECIPE_IDS do
 			local unlocked = player:GetAttribute("Recipe_" .. id) == true
 			if check and lastRecipes[id] == false and unlocked then
-				AudioController.play("upgrade")
-				NotificationController.show(
-					string.format("Nouvelle recette débloquée : %s !", Config.Recipes[id].name),
-					"success"
+				AudioController.play("reward")
+				NotificationController.showWithTitle(
+					string.format("Nouvelle recette : %s !", Config.Recipes[id].name),
+					"Les clients peuvent désormais la commander.",
+					"reward",
+					4
 				)
+				EffectsController.burstAtPlayer("upgrade")
 			end
 			lastRecipes[id] = unlocked
 		end
@@ -312,10 +327,21 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			local previous = lastEmployees[kind]
 			if check and previous ~= nil and level > previous then
 				AudioController.play("upgrade")
+				EffectsController.burstAtPlayer("upgrade")
 				if previous <= 0 then
-					NotificationController.show(string.format("%s recruté !", def.name), "success")
+					NotificationController.showWithTitle(
+						string.format("%s recruté !", def.name),
+						def.description,
+						"success",
+						4
+					)
 				else
-					NotificationController.show(string.format("%s niveau %d !", def.name, level), "success")
+					NotificationController.showWithTitle(
+						string.format("%s niveau %d !", def.name, level),
+						def.description,
+						"success",
+						4
+					)
 				end
 			end
 			lastEmployees[kind] = level
@@ -330,9 +356,17 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				local previous = lastUpgrades[id]
 				if check and previous ~= nil and level > previous and level >= 2 then
 					AudioController.play("upgrade")
-					NotificationController.show(
-						string.format("Amélioration achetée : %s niveau %d !", def.name, level),
-						"success"
+					EffectsController.burstAtPlayer("upgrade")
+					local impactText = if id == "terrace"
+						then string.format("+1 table et %d clients max au total.", Config.getMaxCustomers(level))
+						elseif id == "ovenSpeed" then "Cuisson accélérée pour toutes les commandes."
+						elseif id == "tips" then "Bonus de pourboires augmenté pour chaque client servi."
+						else def.description
+					NotificationController.showWithTitle(
+						string.format("%s niveau %d !", def.name, level),
+						impactText,
+						"success",
+						4
 					)
 				end
 				lastUpgrades[id] = level

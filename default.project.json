@@ -79,7 +79,11 @@
           "RetentionUpdate": { "$className": "RemoteEvent" },
           "RetentionNotice": { "$className": "RemoteEvent" },
           "ReviewState": { "$className": "RemoteEvent" },
-          "LeaderboardUpdate": { "$className": "RemoteEvent" }
+          "LeaderboardUpdate": { "$className": "RemoteEvent" },
+          "RequestPrestige": { "$className": "RemoteEvent" },
+          "RequestPrestigePerk": { "$className": "RemoteEvent" },
+          "PrestigeUpdate": { "$className": "RemoteEvent" },
+          "PrestigeCelebration": { "$className": "RemoteEvent" }
         }
       }
     },

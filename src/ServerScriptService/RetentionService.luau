@@ -16,6 +16,9 @@
 	- Le client ne fait qu'afficher l'état envoyé par RetentionUpdate et demander
 	  ClaimDailyReward / ClaimQuestReward. Aucune attente entre la vérification et la
 	  modification de l'état ; la sauvegarde vient après.
+	- Le prestige (Rebirth) ne touche pas à ces données : la série quotidienne, les quêtes
+	  du jour et les boosts temporaires sont conservés quand le joueur ouvre une nouvelle
+	  franchise (voir TycoonServer et PlayerStore).
 ]]
 
 local Players = game:GetService("Players")
@@ -196,6 +199,7 @@ local function buildView(state: RetentionState, now: number): { [string]: any }
 			claimedDay = offer.claimedDay,
 			nextDay = offer.nextDay,
 			maxDay = #Config.DAILY_REWARDS,
+			streak = offer.claimedDay, -- jours consécutifs déjà validés (0 = série à démarrer)
 			reward = {
 				cash = reward.cash,
 				cookBoostPercent = reward.cookBoostPercent,

@@ -97,6 +97,32 @@ Config.STARTING_MONEY = 0
 -- Plafond de sécurité pour l'argent (bien en dessous de la limite exacte des nombres).
 Config.MAX_MONEY = 1_000_000_000_000_000
 
+------------------------------------------------------------------------------
+-- Début de partie (5 premières minutes plus dynamiques)
+------------------------------------------------------------------------------
+
+-- Les premiers paliers coûtent moins cher, puis le prix revient progressivement au prix normal.
+-- Cela évite les temps morts du début : les premiers achats s'enchaînent sans attente.
+Config.EarlyGame = {
+	discountLevels = 6, -- le prix est réduit jusqu'au niveau 5, normal à partir du niveau 6
+	ovenStartFactor = 0.55, -- four niveau 1 : 55 % du prix normal
+	counterStartFactor = 0.7, -- comptoir niveau 1 : 70 % du prix normal
+	displayStartFactor = 0.7, -- présentoir niveau 1 : 70 % du prix normal
+	openingRushSeconds = 150, -- rush d'ouverture : les 2 min 30 après la création d'une parcelle
+	openingRushSpawnFactor = 0.6, -- clients 40 % plus fréquents pendant le rush d'ouverture
+	firstClientDelay = 1.5, -- premier client très vite après l'arrivée
+}
+
+-- Réduction progressive du prix d'un palier de début de partie (1 = prix normal).
+function Config.getEarlyDiscount(currentLevel: number, startFactor: number): number
+	local levels = Config.EarlyGame.discountLevels
+	if currentLevel >= levels or levels <= 1 then
+		return 1
+	end
+	local ratio = math.clamp((currentLevel - 1) / (levels - 1), 0, 1)
+	return startFactor + (1 - startFactor) * ratio
+end
+
 -- Niveau maximal du four.
 Config.MAX_OVEN_LEVEL = 50
 
@@ -129,11 +155,13 @@ end
 -- Prix pour passer au niveau suivant du four.
 -- On vise le temps d'attente ci-dessus, en supposant que le joueur sert chaque pizza
 -- dès qu'elle est prête : prix = revenu par seconde × temps d'attente.
--- Niveau 1 -> 2 = 25 €, niveau 2 -> 3 = 154 €, niveau 10 -> 11 = 9 351 €...
+-- Les premiers niveaux sont réduits (Config.EarlyGame) : niveau 1 -> 2 = 13 €, 2 -> 3 = 98 €,
+-- puis le prix revient au prix normal (niveau 10 -> 11 = 9 351 €...).
 function Config.getOvenPrice(ovenLevel: number): number
 	local intervalSeconds = Config.BASE_PIZZA_INTERVAL_TENTHS / 10
 	local incomePerSecond = Config.getPizzaValue(ovenLevel) / intervalSeconds
-	return math.floor(incomePerSecond * Config.getOvenWaitSeconds(ovenLevel))
+	local earlyFactor = Config.getEarlyDiscount(ovenLevel, Config.EarlyGame.ovenStartFactor)
+	return math.floor(incomePerSecond * Config.getOvenWaitSeconds(ovenLevel) * earlyFactor)
 end
 
 ------------------------------------------------------------------------------
@@ -185,14 +213,16 @@ function Config.getMaxReady(displayLevel: number): number
 	return Config.BASE_MAX_READY + displayLevel
 end
 
--- Prix pour passer au niveau suivant du comptoir.
+-- Prix pour passer au niveau suivant du comptoir (réduit sur les premiers niveaux).
 function Config.getCounterPrice(counterLevel: number): number
-	return Config.COUNTER_BASE_PRICE * counterLevel
+	local earlyFactor = Config.getEarlyDiscount(counterLevel, Config.EarlyGame.counterStartFactor)
+	return math.floor(Config.COUNTER_BASE_PRICE * counterLevel * earlyFactor + 0.5)
 end
 
--- Prix pour passer au niveau suivant du présentoir.
+-- Prix pour passer au niveau suivant du présentoir (réduit sur les premiers niveaux).
 function Config.getDisplayPrice(displayLevel: number): number
-	return Config.DISPLAY_BASE_PRICE * displayLevel
+	local earlyFactor = Config.getEarlyDiscount(displayLevel, Config.EarlyGame.displayStartFactor)
+	return math.floor(Config.DISPLAY_BASE_PRICE * displayLevel * earlyFactor + 0.5)
 end
 
 ------------------------------------------------------------------------------
@@ -215,7 +245,7 @@ Config.Recipes = {
 		id = "Pepperoni",
 		name = "Pepperoni",
 		description = "Tomate, mozzarella, pepperoni épicé.",
-		unlockCost = 120,
+		unlockCost = 60,
 		cookTime = 5,
 		price = 8,
 		rarity = "Commune",
@@ -224,7 +254,7 @@ Config.Recipes = {
 		id = "Diavola",
 		name = "Diavola",
 		description = "Tomate, mozzarella, salami piquant.",
-		unlockCost = 500,
+		unlockCost = 300,
 		cookTime = 6,
 		price = 10,
 		rarity = "Rare",
@@ -233,7 +263,7 @@ Config.Recipes = {
 		id = "QuattroFormaggi",
 		name = "Quattro Formaggi",
 		description = "Quatre fromages fondants.",
-		unlockCost = 1_800,
+		unlockCost = 1_200,
 		cookTime = 7,
 		price = 12,
 		rarity = "Rare",
@@ -242,7 +272,7 @@ Config.Recipes = {
 		id = "Calzone",
 		name = "Calzone",
 		description = "Chausson doré jambon-fromage.",
-		unlockCost = 7_500,
+		unlockCost = 5_000,
 		cookTime = 9,
 		price = 18,
 		rarity = "Épique",
@@ -251,7 +281,7 @@ Config.Recipes = {
 		id = "Tiramisu",
 		name = "Tiramisu",
 		description = "Dessert au café et au mascarpone.",
-		unlockCost = 25_000,
+		unlockCost = 18_000,
 		cookTime = 3,
 		price = 28,
 		rarity = "Légendaire",
@@ -325,7 +355,9 @@ Config.VIP_CHANCE = 0.15 -- probabilité qu'un nouveau client soit VIP (entre 0 
 
 -- Apparition des clients sur une parcelle.
 Config.CUSTOMER_FIRST_SPAWN_DELAY = 2 -- délai avant le premier client (secondes)
-Config.CUSTOMER_SPAWN_INTERVAL = 6 -- délai entre deux clients (secondes)
+-- Intervalle de base entre deux clients (secondes). Il est modulé par l'ambiance de la
+-- pizzeria (Config.getCustomerSpawnInterval) et par le rush d'ouverture (Config.EarlyGame).
+Config.CUSTOMER_SPAWN_INTERVAL = 6
 -- Plafond absolu de clients actifs sur une parcelle : 1 au comptoir + 4 tables (terrasse au niveau max).
 Config.MAX_CUSTOMERS_PER_PLOT = 5
 
@@ -378,9 +410,9 @@ Config.Employees = {
 		name = "Chef",
 		description = "Cuit tout seul les commandes en attente au four.",
 		maxLevel = 5,
-		hireCost = 350,
-		costGrowth = 1.8,
-		baseCooldown = 8, -- secondes entre deux cuissons lancées au niveau 1
+		hireCost = 250,
+		costGrowth = 1.75,
+		baseCooldown = 7, -- secondes entre deux cuissons lancées au niveau 1
 		cooldownStep = 1.25,
 		minCooldown = 3,
 		baseSpeed = 8,
@@ -391,10 +423,10 @@ Config.Employees = {
 		name = "Serveur",
 		description = "Porte les pizzas prêtes jusqu'aux clients qui les attendent.",
 		maxLevel = 5,
-		hireCost = 600,
-		costGrowth = 1.9,
-		baseCooldown = 3, -- secondes de pause entre deux livraisons au niveau 1
-		cooldownStep = 0.5,
+		hireCost = 500,
+		costGrowth = 1.85,
+		baseCooldown = 2.5, -- secondes de pause entre deux livraisons au niveau 1
+		cooldownStep = 0.4,
 		minCooldown = 1,
 		baseSpeed = 9, -- studs par seconde au niveau 1
 		speedStep = 1.5,
@@ -447,24 +479,24 @@ Config.Upgrades = {
 		name = "Four rapide",
 		description = "Réduit le temps de cuisson de toutes les commandes.",
 		maxLevel = 5,
-		baseCost = 180,
-		costGrowth = 2.4,
+		baseCost = 150,
+		costGrowth = 2.3,
 	},
 	terrace = {
 		id = "terrace",
 		name = "Terrasse",
 		description = "Ajoute une table et une place de plus pour les clients.",
 		maxLevel = 3, -- niveau 1 = 2 tables, niveau 2 = 3 tables, niveau 3 = 4 tables
-		baseCost = 450,
-		costGrowth = 3.2,
+		baseCost = 400,
+		costGrowth = 3.0,
 	},
 	tips = {
 		id = "tips",
 		name = "Pourboires",
 		description = "Augmente le pourboire de chaque client.",
 		maxLevel = 5,
-		baseCost = 300,
-		costGrowth = 2.2,
+		baseCost = 250,
+		costGrowth = 2.1,
 	},
 } :: { ovenSpeed: UpgradeDef, terrace: UpgradeDef, tips: UpgradeDef }
 
@@ -552,7 +584,7 @@ Config.RUSH_HOUR = {
 }
 
 ------------------------------------------------------------------------------
--- Événements dynamiques (Rush du Midi, Critique Culinaire)
+-- Événements dynamiques (Rush du Midi, Critique Culinaire, Soirée VIP)
 ------------------------------------------------------------------------------
 
 Config.Events = {
@@ -568,7 +600,329 @@ Config.Events = {
 	criticChance = 0.5, -- probabilité qu'un créneau fasse vraiment venir un critique
 	criticPatienceThreshold = 0.5, -- au-dessus de 50 % de patience restante : paiement ×3
 	criticPayMultiplier = 3,
+	-- Soirée VIP : un événement périodique qui attire les clients VIP et booste les pourboires.
+	vipNightName = "Soirée VIP",
+	vipFirstDelaySeconds = 160, -- délai avant la première Soirée VIP après le démarrage du serveur
+	vipDurationSeconds = 90,
+	vipIntervalSeconds = 210, -- délai entre la fin d'une Soirée VIP et la suivante
+	vipTipMultiplier = 1.5,
+	vipChanceMultiplier = 2.6, -- probabilité de clients VIP multipliée pendant la Soirée VIP
 }
+
+------------------------------------------------------------------------------
+-- Ambiance de la pizzeria : propreté, déco et vitesse de service
+------------------------------------------------------------------------------
+
+-- La note d'ambiance (1 à 5 étoiles) combine trois éléments observés par le serveur :
+-- - la vitesse de service (patience restante des clients servis, clients partis sans payer) ;
+-- - la propreté (tables débarrassées : les assiettes sales font baisser la note) ;
+-- - la déco (améliorations, recettes débloquées, prestige).
+-- Elle agit sur la note globale, les pourboires et la fréquence des clients (et des VIP).
+Config.Ambiance = {
+	serviceWeight = 0.45,
+	cleanWeight = 0.25,
+	decorWeight = 0.30,
+	historySize = 12, -- nombre des derniers clients pris en compte pour la vitesse de service
+	neutralService = 0.55, -- score de service au départ (aucun client servi pour l'instant)
+	dirtyDurationSeconds = 35, -- au bout de ce temps, une table se débarrasse toute seule
+	cleanPromptDistance = 14, -- distance maximale pour débarrasser une table à la main
+	tipFactorMin = 0.85, -- multiplicateur de pourboires minimal (ambiance très basse)
+	tipFactorMax = 1.25, -- multiplicateur de pourboires maximal (ambiance parfaite)
+	spawnSlowFactor = 1.25, -- intervalle entre deux clients × 1,25 quand l'ambiance est très basse
+	spawnFastFactor = 0.65, -- intervalle entre deux clients × 0,65 quand l'ambiance est parfaite
+	vipFactorMin = 0.75,
+	vipFactorMax = 1.4,
+	decorRebirthBonus = 0.02, -- bonus de déco par Rebirth (plafonné à 0,10)
+	decorRebirthBonusMax = 0.10,
+	ovenDecorLevel = 20, -- niveau de four qui compte comme « déco complète »
+}
+
+-- Score de service d'un client servi : 1 = servi avec toute sa patience, 0 = parti sans payer.
+function Config.getServiceOutcomeScore(remainingPatience: number, patienceSeconds: number): number
+	if patienceSeconds <= 0 then
+		return 0
+	end
+	return math.clamp(remainingPatience / patienceSeconds, 0, 1)
+end
+
+-- Note d'ambiance (1 à 5 étoiles, décimales) à partir du score global 0..1.
+function Config.getAmbianceStars(score: number): number
+	return 1 + 4 * math.clamp(score, 0, 1)
+end
+
+-- Score global d'ambiance à partir des trois composantes (chacune entre 0 et 1).
+function Config.getAmbianceScore(serviceScore: number, cleanliness: number, decorScore: number): number
+	local a = Config.Ambiance
+	return math.clamp(
+		a.serviceWeight * math.clamp(serviceScore, 0, 1)
+			+ a.cleanWeight * math.clamp(cleanliness, 0, 1)
+			+ a.decorWeight * math.clamp(decorScore, 0, 1),
+		0,
+		1
+	)
+end
+
+-- Multiplicateur de pourboires de l'ambiance (0,85 à 1,25 ; 1 pour une ambiance moyenne).
+function Config.getAmbianceTipMultiplier(score: number): number
+	local a = Config.Ambiance
+	return math.clamp(1 + 0.5 * (math.clamp(score, 0, 1) - 0.5), a.tipFactorMin, a.tipFactorMax)
+end
+
+-- Multiplicateur de l'intervalle entre deux clients selon l'ambiance.
+function Config.getAmbianceSpawnMultiplier(score: number): number
+	local a = Config.Ambiance
+	local t = math.clamp(score, 0, 1)
+	return a.spawnSlowFactor + (a.spawnFastFactor - a.spawnSlowFactor) * t
+end
+
+-- Intervalle réel entre deux clients : base × ambiance × rush d'ouverture éventuel.
+function Config.getCustomerSpawnInterval(ambianceScore: number, openingRush: boolean): number
+	local interval = Config.CUSTOMER_SPAWN_INTERVAL * Config.getAmbianceSpawnMultiplier(ambianceScore)
+	if openingRush then
+		interval *= Config.EarlyGame.openingRushSpawnFactor
+	end
+	return math.clamp(interval, 1.5, 15)
+end
+
+-- Probabilité qu'un nouveau client soit VIP : base × ambiance × événement (Soirée VIP).
+function Config.getVipChance(ambianceScore: number, eventFactor: number?): number
+	local a = Config.Ambiance
+	local t = math.clamp(ambianceScore, 0, 1)
+	local factor = a.vipFactorMin + (a.vipFactorMax - a.vipFactorMin) * t
+	local eventMult = if eventFactor and eventFactor > 0 then eventFactor else 1
+	return math.clamp(Config.VIP_CHANCE * factor * eventMult, 0, 0.75)
+end
+
+-- Score de déco (0..1) : améliorations, recettes débloquées et Rebirths.
+function Config.getDecorScore(upgrades: { [string]: number }, unlockedRecipes: number, rebirths: number): number
+	local a = Config.Ambiance
+	local function progress(value: number?, minValue: number, maxValue: number): number
+		if maxValue <= minValue then
+			return 1
+		end
+		local v = if type(value) == "number" then value else minValue
+		return math.clamp((v - minValue) / (maxValue - minValue), 0, 1)
+	end
+	local oven = progress(upgrades.oven, 1, a.ovenDecorLevel)
+	local counter = progress(upgrades.counter, 1, Config.COUNTER_MAX_LEVEL)
+	local display = progress(upgrades.display, 1, Config.DISPLAY_MAX_LEVEL)
+	local ovenSpeed = progress(upgrades.ovenSpeed, 1, Config.Upgrades.ovenSpeed.maxLevel)
+	local terrace = progress(upgrades.terrace, 1, Config.Upgrades.terrace.maxLevel)
+	local tips = progress(upgrades.tips, 1, Config.Upgrades.tips.maxLevel)
+	local extraRecipes = math.max(0, #Config.RECIPE_IDS - 1)
+	local recipes = if extraRecipes > 0 then math.clamp(unlockedRecipes / extraRecipes, 0, 1) else 1
+	local base = 0.25 * oven
+		+ 0.10 * counter
+		+ 0.10 * display
+		+ 0.10 * ovenSpeed
+		+ 0.15 * terrace
+		+ 0.10 * tips
+		+ 0.20 * recipes
+	local rebirthBonus = math.min(a.decorRebirthBonusMax, math.max(0, rebirths) * a.decorRebirthBonus)
+	return math.clamp(base + rebirthBonus, 0, 1)
+end
+
+------------------------------------------------------------------------------
+-- Prestige / Rebirth : « Ouvrir une nouvelle franchise »
+------------------------------------------------------------------------------
+
+-- Une fois les améliorations clés terminées et le seuil de cash atteint, le joueur peut
+-- ouvrir une nouvelle franchise : sa pizzeria actuelle repart de zéro (cash, améliorations,
+-- recettes, employés, décor) mais il garde ses Rebirths, ses multiplicateurs permanents,
+-- ses Jetons Étoile, ses perks, ses cosmétiques, ses gamepasses, ses quêtes, sa série
+-- quotidienne, ses statistiques et son classement.
+export type PrestigePerkDef = {
+	id: string,
+	name: string,
+	description: string,
+	kind: string, -- "bonus" ou "cosmetic"
+	maxLevel: number,
+	costs: { number }, -- coût en Jetons Étoile de chaque niveau (costs[niveau + 1])
+	step: number?, -- gain par niveau (bonus)
+	unit: string?, -- "%" ou "€"
+}
+
+Config.Prestige = {
+	BASE_COST = 75_000, -- cash à avoir pour le premier prestige
+	COST_GROWTH = 1.65, -- courbe exponentielle douce du coût à chaque Rebirth
+	MAX_REBIRTHS = 20,
+	REVENUE_STEP = 0.25, -- +25 % de revenus par Rebirth jusqu'au palier doux
+	REVENUE_SOFT_CAP = 10, -- au-delà de 10 Rebirths : rendement décroissant
+	REVENUE_HIGH_STEP = 0.10, -- +10 % par Rebirth au-delà du palier doux
+	STAR_BASE = 3, -- Jetons Étoile gagnés au premier Rebirth
+	STAR_PER_REBIRTHS = 2, -- +1 Jeton Étoile tous les 2 Rebirths déjà effectués
+	COOLDOWN_SECONDS = 6, -- anti-spam entre deux demandes de prestige
+	PERK_COOLDOWN_SECONDS = 0.5,
+	REQUEST_DISTANCE = Config.MAX_UPGRADE_DISTANCE,
+	MAX_STARS = 1_000_000,
+	-- Améliorations clés à terminer avant de pouvoir ouvrir une nouvelle franchise.
+	REQUIREMENTS = {
+		oven = 20,
+		counter = Config.COUNTER_MAX_LEVEL,
+		display = Config.DISPLAY_MAX_LEVEL,
+		ovenSpeed = Config.Upgrades.ovenSpeed.maxLevel,
+		terrace = Config.Upgrades.terrace.maxLevel,
+		tips = Config.Upgrades.tips.maxLevel,
+	},
+}
+
+-- Perks permanents achetés avec les Jetons Étoile. Ils survivent à tous les Rebirths.
+Config.PRESTIGE_PERKS = {
+	employeeSpeed = {
+		id = "employeeSpeed",
+		name = "Équipe étoilée",
+		description = "Les employés se déplacent et agissent plus vite.",
+		kind = "bonus",
+		maxLevel = 5,
+		costs = { 2, 3, 4, 5, 6 },
+		step = 0.12, -- +12 % par niveau
+		unit = "%",
+	},
+	vipTips = {
+		id = "vipTips",
+		name = "Pourboires VIP",
+		description = "Augmente tous les pourboires reçus.",
+		kind = "bonus",
+		maxLevel = 5,
+		costs = { 2, 3, 4, 5, 6 },
+		step = 0.15, -- +15 % par niveau
+		unit = "%",
+	},
+	cookSpeed = {
+		id = "cookSpeed",
+		name = "Four de maître",
+		description = "Réduit le temps de cuisson de toutes les commandes.",
+		kind = "bonus",
+		maxLevel = 4,
+		costs = { 3, 4, 5, 6 },
+		step = 0.06, -- −6 % par niveau
+		unit = "%",
+	},
+	headStart = {
+		id = "headStart",
+		name = "Prime de franchise",
+		description = "Chaque nouvelle franchise démarre avec un capital.",
+		kind = "bonus",
+		maxLevel = 3,
+		costs = { 2, 3, 5 },
+		step = 300, -- +300 € au départ par niveau
+		unit = "€",
+	},
+	goldSign = {
+		id = "goldSign",
+		name = "Enseigne dorée",
+		description = "Une enseigne d'or pour ta pizzeria.",
+		kind = "cosmetic",
+		maxLevel = 1,
+		costs = { 4 },
+	},
+	neonSign = {
+		id = "neonSign",
+		name = "Enseigne néon",
+		description = "Une enseigne néon éclatante pour ta franchise.",
+		kind = "cosmetic",
+		maxLevel = 1,
+		costs = { 8 },
+	},
+} :: { [string]: PrestigePerkDef }
+
+Config.PRESTIGE_PERK_IDS = { "employeeSpeed", "vipTips", "cookSpeed", "headStart", "goldSign", "neonSign" } :: { string }
+
+-- Cash à réunir (en plus des améliorations clés) pour le Rebirth suivant.
+function Config.getPrestigeCost(rebirths: number): number
+	local r = math.clamp(math.floor(rebirths), 0, Config.Prestige.MAX_REBIRTHS)
+	local cost = Config.Prestige.BASE_COST * Config.Prestige.COST_GROWTH ^ r
+	return math.min(math.floor(cost + 0.5), Config.MAX_MONEY)
+end
+
+-- Multiplicateur de revenus permanent (pizzas servies) pour un nombre de Rebirths.
+-- 0 Rebirth = 1 ; 1 = 1,25 ; 10 = 3,5 ; puis +10 % par Rebirth (20 = 4,5).
+function Config.getPrestigeRevenueMultiplier(rebirths: number): number
+	local r = math.clamp(math.floor(rebirths), 0, Config.Prestige.MAX_REBIRTHS)
+	local softCap = Config.Prestige.REVENUE_SOFT_CAP
+	local low = math.min(r, softCap) * Config.Prestige.REVENUE_STEP
+	local high = math.max(0, r - softCap) * Config.Prestige.REVENUE_HIGH_STEP
+	return 1 + low + high
+end
+
+-- Jetons Étoile gagnés en passant du Rebirth `rebirths` au suivant (ex : 3, 3, 4, 4, 5...).
+function Config.getPrestigeStarsReward(rebirths: number): number
+	local r = math.max(0, math.floor(rebirths))
+	local per = math.max(1, Config.Prestige.STAR_PER_REBIRTHS)
+	return Config.Prestige.STAR_BASE + math.floor(r / per)
+end
+
+function Config.getPrestigePerk(id: string): PrestigePerkDef?
+	return Config.PRESTIGE_PERKS[id]
+end
+
+-- Niveau d'un perk dans une table { [id] = niveau } (0 si absent ou invalide).
+function Config.getPrestigePerkLevel(perks: { [string]: number }?, id: string): number
+	if type(perks) ~= "table" then
+		return 0
+	end
+	local def = Config.getPrestigePerk(id)
+	if not def then
+		return 0
+	end
+	local raw = perks[id]
+	if type(raw) ~= "number" or raw ~= raw then
+		return 0
+	end
+	return math.clamp(math.floor(raw), 0, def.maxLevel)
+end
+
+-- Coût du prochain niveau d'un perk (math.huge si inconnu ou déjà au niveau maximal).
+function Config.getPrestigePerkCost(id: string, currentLevel: number): number
+	local def = Config.getPrestigePerk(id)
+	if not def then
+		return math.huge
+	end
+	local level = math.clamp(math.floor(currentLevel), 0, def.maxLevel)
+	if level >= def.maxLevel then
+		return math.huge
+	end
+	local cost = def.costs[level + 1]
+	if type(cost) ~= "number" then
+		return math.huge
+	end
+	return cost
+end
+
+-- Effets cumulés des perks de Prestige.
+function Config.getPrestigeEmployeeSpeedMultiplier(perks: { [string]: number }?): number
+	local def = Config.PRESTIGE_PERKS.employeeSpeed
+	local level = Config.getPrestigePerkLevel(perks, "employeeSpeed")
+	return 1 + level * (def.step or 0)
+end
+
+function Config.getPrestigeTipMultiplier(perks: { [string]: number }?): number
+	local def = Config.PRESTIGE_PERKS.vipTips
+	local level = Config.getPrestigePerkLevel(perks, "vipTips")
+	return 1 + level * (def.step or 0)
+end
+
+function Config.getPrestigeCookTimeMultiplier(perks: { [string]: number }?): number
+	local def = Config.PRESTIGE_PERKS.cookSpeed
+	local level = Config.getPrestigePerkLevel(perks, "cookSpeed")
+	return math.max(0.5, 1 - level * (def.step or 0))
+end
+
+function Config.getPrestigeStartCash(perks: { [string]: number }?): number
+	local def = Config.PRESTIGE_PERKS.headStart
+	local level = Config.getPrestigePerkLevel(perks, "headStart")
+	return math.floor(level * (def.step or 0) + 0.5)
+end
+
+-- Skin d'enseigne choisi (le plus prestigieux d'abord) : "neonSign", "goldSign" ou "".
+function Config.getPrestigeSignSkin(perks: { [string]: number }?): string
+	if Config.getPrestigePerkLevel(perks, "neonSign") >= 1 then
+		return "neonSign"
+	elseif Config.getPrestigePerkLevel(perks, "goldSign") >= 1 then
+		return "goldSign"
+	end
+	return ""
+end
 
 ------------------------------------------------------------------------------
 -- Rétention : récompenses quotidiennes (7 jours) et quêtes du jour
@@ -742,6 +1096,7 @@ Config.Reviews = {
 	tipBaseStars = 3, -- en dessous de 3 étoiles de moyenne : aucun bonus
 	maxRatings = 1_000_000, -- plafond du nombre d'avis comptés par pizzeria
 	maxHistory = 50, -- nombre maximal d'avis récents gardés par joueur (anti-spam)
+	ambianceWeight = 2, -- poids de la note d'ambiance (en « avis virtuels ») dans la note globale
 }
 
 Config.Leaderboard = {
@@ -750,12 +1105,27 @@ Config.Leaderboard = {
 	maxNameLength = 20, -- longueur maximale d'un pseudo affiché
 }
 
--- Note moyenne d'une pizzeria (0 si aucun avis).
+-- Note moyenne des avis visiteurs d'une pizzeria (0 si aucun avis).
 function Config.getAverageRating(ratingSum: number, ratingCount: number): number
 	if ratingCount <= 0 then
 		return 0
 	end
 	return ratingSum / ratingCount
+end
+
+-- Note globale (0 à 5) : avis des visiteurs + note d'ambiance (propreté, déco, vitesse).
+-- Sans avis visiteur, la note globale est simplement la note d'ambiance.
+function Config.getCombinedRating(ratingSum: number, ratingCount: number, ambianceStars: number): number
+	local ambiance = math.clamp(ambianceStars, 0, 5)
+	local count = math.max(0, ratingCount)
+	if count <= 0 then
+		return ambiance
+	end
+	local weight = math.max(0, Config.Reviews.ambianceWeight)
+	if weight <= 0 then
+		return math.clamp(ratingSum / count, 0, 5)
+	end
+	return math.clamp((ratingSum + ambiance * weight) / (count + weight), 0, 5)
 end
 
 -- Bonus de pourboires (entre 0 et Reviews.tipBonusMax) selon la note moyenne.

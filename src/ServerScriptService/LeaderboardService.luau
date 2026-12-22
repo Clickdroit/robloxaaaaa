@@ -46,6 +46,8 @@ export type Entry = {
 	revenue: number,
 	ratingSum: number,
 	ratingCount: number,
+	rebirths: number, -- nombre de Rebirths / Prestige
+	ambianceScore: number, -- score d'ambiance 0..1 (propreté, déco, vitesse de service)
 }
 
 export type Hooks = {
@@ -55,20 +57,28 @@ export type Hooks = {
 type EntryView = {
 	name: string,
 	revenue: number,
-	average: number, -- note moyenne arrondie au centième (0 si aucun avis)
+	average: number, -- note globale (avis + ambiance) arrondie au centième
 	ratingCount: number,
+	rebirths: number,
+	ambianceStars: number, -- note d'ambiance seule (1 à 5)
 }
 
 export type BoardPayload = {
 	byRevenue: { EntryView },
 	byRating: { EntryView },
+	byPrestige: { EntryView },
 	refreshedAt: number, -- os.time() du calcul
 }
 
 local statsByPlayer: { [Player]: Stats } = {}
+-- Score d'ambiance courant de chaque joueur (0..1), poussé par TycoonServer.
+local ambianceScoreByPlayer: { [Player]: number } = {}
 local hooks: Hooks? = nil
 local started = false
-local lastPayload: BoardPayload = { byRevenue = {}, byRating = {}, refreshedAt = 0 }
+local emptyPayload = function(): BoardPayload
+	return { byRevenue = {}, byRating = {}, byPrestige = {}, refreshedAt = 0 }
+end
+local lastPayload: BoardPayload = emptyPayload()
 local boardLabels: { [string]: TextLabel } = {}
 
 local LeaderboardService = {}
@@ -84,17 +94,35 @@ local function readCount(value: any, max: number): number
 	return 0
 end
 
--- Pose les attributs lus par le client (note moyenne, nombre d'avis, bonus en %).
+-- Score d'ambiance d'un joueur (0,5 par défaut avant le premier calcul du serveur).
+function LeaderboardService.getAmbianceScore(player: Player): number
+	local score = ambianceScoreByPlayer[player]
+	if type(score) == "number" then
+		return math.clamp(score, 0, 1)
+	end
+	return 0.5
+end
+
+-- Pose les attributs lus par le client : note globale, avis, ambiance et bonus de pourboires.
 local function refreshRatingAttributes(player: Player)
 	local stats = statsByPlayer[player]
 	if not stats then
 		return
 	end
-	local average = Config.getAverageRating(stats.ratingSum, stats.ratingCount)
-	local bonus = Config.getReputationBonus(stats.ratingSum, stats.ratingCount)
-	player:SetAttribute("Rating", math.floor(average * 10 + 0.5) / 10)
+	local score = LeaderboardService.getAmbianceScore(player)
+	local ambianceStars = Config.getAmbianceStars(score)
+	local combined = Config.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
+	-- Bonus total de pourboires (avis × ambiance) : c'est celui affiché au joueur.
+	local totalBonus = Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* Config.getAmbianceTipMultiplier(score)
+		- 1
+	local ambianceTipBonus = Config.getAmbianceTipMultiplier(score) - 1
+	player:SetAttribute("Rating", math.floor(combined * 10 + 0.5) / 10)
 	player:SetAttribute("RatingCount", stats.ratingCount)
-	player:SetAttribute("RatingBonus", math.floor(bonus * 100 + 0.5))
+	player:SetAttribute("RatingBonus", math.max(0, math.floor(totalBonus * 100 + 0.5)))
+	player:SetAttribute("AmbianceStars", math.floor(ambianceStars * 10 + 0.5) / 10)
+	player:SetAttribute("AmbianceScore", math.floor(score * 100 + 0.5))
+	player:SetAttribute("AmbianceTipBonus", math.floor(ambianceTipBonus * 100 + 0.5))
 end
 
 -- Charge les statistiques d'un joueur depuis sa fiche PlayerStore.
@@ -106,12 +134,23 @@ function LeaderboardService.loadPlayer(player: Player, rawStats: any)
 		stats.ratingSum = math.min(readCount(rawStats.ratingSum, Config.Reviews.maxRatings * 5), stats.ratingCount * 5)
 	end
 	statsByPlayer[player] = stats
+	ambianceScoreByPlayer[player] = 0.5
 	refreshRatingAttributes(player)
 end
 
 -- Oublie les statistiques d'un joueur qui quitte la partie.
 function LeaderboardService.unloadPlayer(player: Player)
 	statsByPlayer[player] = nil
+	ambianceScoreByPlayer[player] = nil
+end
+
+-- Met à jour le score d'ambiance (0..1) du joueur : il influence la note globale et la fiche.
+function LeaderboardService.setAmbiance(player: Player, score: number)
+	if type(score) ~= "number" or score ~= score then
+		return
+	end
+	ambianceScoreByPlayer[player] = math.clamp(score, 0, 1)
+	refreshRatingAttributes(player)
 end
 
 -- Copie des statistiques pour la sauvegarde (PlayerStore).
@@ -158,31 +197,50 @@ function LeaderboardService.addRating(player: Player, stars: number): boolean
 	return true
 end
 
--- Multiplicateur de pourboires lié à la réputation de la pizzeria (1 = aucun bonus).
+-- Multiplicateur de pourboires : avis des visiteurs × ambiance (propreté, déco, vitesse).
 function LeaderboardService.getReputationMultiplier(player: Player): number
 	local stats = statsByPlayer[player]
 	if not stats then
 		return 1
 	end
 	return Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* Config.getAmbianceTipMultiplier(LeaderboardService.getAmbianceScore(player))
 end
 
--- Résumé de la réputation d'une pizzeria (note moyenne, nombre d'avis, bonus en %).
-function LeaderboardService.getReputationInfo(player: Player): { average: number, count: number, bonusPercent: number }
+-- Résumé de la réputation d'une pizzeria : note globale, nombre d'avis, note d'ambiance
+-- et bonus de pourboires total (avis + ambiance) en %.
+function LeaderboardService.getReputationInfo(
+	player: Player
+): { average: number, count: number, bonusPercent: number, ambianceStars: number }
 	local stats = statsByPlayer[player]
 	if not stats then
-		return { average = 0, count = 0, bonusPercent = 0 }
+		return { average = 0, count = 0, bonusPercent = 0, ambianceStars = 0 }
 	end
+	local score = LeaderboardService.getAmbianceScore(player)
+	local ambianceStars = Config.getAmbianceStars(score)
+	local combined = Config.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
+	local multiplier = Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* Config.getAmbianceTipMultiplier(score)
 	return {
-		average = math.floor(Config.getAverageRating(stats.ratingSum, stats.ratingCount) * 100 + 0.5) / 100,
+		average = math.floor(combined * 100 + 0.5) / 100,
 		count = stats.ratingCount,
-		bonusPercent = math.floor(Config.getReputationBonus(stats.ratingSum, stats.ratingCount) * 100 + 0.5),
+		bonusPercent = math.max(0, math.floor((multiplier - 1) * 100 + 0.5)),
+		ambianceStars = math.floor(ambianceStars * 10 + 0.5) / 10,
 	}
 end
 
 ------------------------------------------------------------------------------
 -- Calcul du classement
 ------------------------------------------------------------------------------
+
+-- Note globale d'une entrée : avis des visiteurs + note d'ambiance (propreté, déco, vitesse).
+local function entryCombinedRating(entry: Entry): number
+	return Config.getCombinedRating(
+		entry.ratingSum,
+		entry.ratingCount,
+		Config.getAmbianceStars(math.clamp(entry.ambianceScore, 0, 1))
+	)
+end
 
 -- Transforme une liste triée d'entrées en lignes d'affichage (top N).
 local function makeTop(list: { Entry }): { EntryView }
@@ -193,8 +251,10 @@ local function makeTop(list: { Entry }): { EntryView }
 		table.insert(top, {
 			name = Config.shortenName(entry.name),
 			revenue = entry.revenue,
-			average = math.floor(Config.getAverageRating(entry.ratingSum, entry.ratingCount) * 100 + 0.5) / 100,
+			average = math.floor(entryCombinedRating(entry) * 100 + 0.5) / 100,
 			ratingCount = entry.ratingCount,
+			rebirths = entry.rebirths,
+			ambianceStars = math.floor(Config.getAmbianceStars(entry.ambianceScore) * 10 + 0.5) / 10,
 		})
 	end
 	return top
@@ -211,6 +271,8 @@ local function buildPayload(): BoardPayload
 				revenue = entry.revenue,
 				ratingSum = entry.ratingSum,
 				ratingCount = entry.ratingCount,
+				rebirths = math.max(0, math.floor(entry.rebirths or 0)),
+				ambianceScore = math.clamp(entry.ambianceScore or 0.5, 0, 1),
 			})
 		end
 	end
@@ -227,18 +289,13 @@ local function buildPayload(): BoardPayload
 		return a.name < b.name
 	end)
 
-	-- 2. Top note moyenne (pizzerias notées uniquement ; départage : plus d'avis, chiffre d'affaires, pseudo).
-	local byRating: { Entry } = {}
-	for _, entry in entries do
-		if entry.ratingCount > 0 then
-			table.insert(byRating, entry)
-		end
-	end
+	-- 2. Top note globale (avis + ambiance ; départage : plus d'avis, chiffre d'affaires, pseudo).
+	local byRating: { Entry } = table.clone(entries)
 	table.sort(byRating, function(a: Entry, b: Entry)
-		local avgA = a.ratingSum / a.ratingCount
-		local avgB = b.ratingSum / b.ratingCount
-		if avgA ~= avgB then
-			return avgA > avgB
+		local ratingA = entryCombinedRating(a)
+		local ratingB = entryCombinedRating(b)
+		if ratingA ~= ratingB then
+			return ratingA > ratingB
 		end
 		if a.ratingCount ~= b.ratingCount then
 			return a.ratingCount > b.ratingCount
@@ -249,9 +306,22 @@ local function buildPayload(): BoardPayload
 		return a.name < b.name
 	end)
 
+	-- 3. Top Prestige / Rebirths (départage : chiffre d'affaires, puis pseudo).
+	local byPrestige: { Entry } = table.clone(entries)
+	table.sort(byPrestige, function(a: Entry, b: Entry)
+		if a.rebirths ~= b.rebirths then
+			return a.rebirths > b.rebirths
+		end
+		if a.revenue ~= b.revenue then
+			return a.revenue > b.revenue
+		end
+		return a.name < b.name
+	end)
+
 	return {
 		byRevenue = makeTop(byRevenue),
 		byRating = makeTop(byRating),
+		byPrestige = makeTop(byPrestige),
 		refreshedAt = os.time(),
 	}
 end
@@ -262,7 +332,7 @@ local function formatAverage(value: number): string
 	return (string.gsub(text, "%.", ","))
 end
 
--- Remplit les textes du panneau SurfaceGui du Workspace.
+-- Remplit les textes du panneau SurfaceGui du Workspace (3 colonnes : CA, note, prestige).
 local function updateBoard(payload: BoardPayload)
 	for index = 1, Config.Leaderboard.topCount do
 		local revenueLabel = boardLabels["RevenueRow" .. index]
@@ -288,6 +358,16 @@ local function updateBoard(payload: BoardPayload)
 				)
 			else
 				ratingLabel.Text = "—"
+			end
+		end
+		local prestigeLabel = boardLabels["PrestigeRow" .. index]
+		if prestigeLabel then
+			local entry = payload.byPrestige[index]
+			if entry then
+				prestigeLabel.Text =
+					string.format("%d. %s — ★ %d Rebirth", index, entry.name, entry.rebirths)
+			else
+				prestigeLabel.Text = "—"
 			end
 		end
 	end
@@ -391,79 +471,68 @@ local function createBoard()
 	topLine.BorderSizePixel = 0
 	topLine.Parent = background
 
-	local middleLine = Instance.new("Frame")
-	middleLine.Name = "MiddleLine"
-	middleLine.Position = UDim2.fromScale(0.498, 0.19)
-	middleLine.Size = UDim2.fromScale(0.004, 0.71)
-	middleLine.BackgroundColor3 = COLOR_GOLD
-	middleLine.BackgroundTransparency = 0.55
-	middleLine.BorderSizePixel = 0
-	middleLine.Parent = background
+	for _, separatorX in { 0.338, 0.658 } do
+		local separator = Instance.new("Frame")
+		separator.Name = "ColumnSeparator"
+		separator.Position = UDim2.fromScale(separatorX, 0.19)
+		separator.Size = UDim2.fromScale(0.004, 0.66)
+		separator.BackgroundColor3 = COLOR_GOLD
+		separator.BackgroundTransparency = 0.55
+		separator.BorderSizePixel = 0
+		separator.Parent = background
+	end
 
-	-- 4. En-têtes des deux colonnes.
-	local revenueHeader = createBoardLabel(
-		background,
-		"RevenueHeader",
-		UDim2.fromScale(0.04, 0.185),
-		UDim2.fromScale(0.43, 0.065),
-		COLOR_GOLD,
-		22,
-		Enum.TextXAlignment.Left
-	)
-	revenueHeader.Text = "CHIFFRE D'AFFAIRES"
-
-	local ratingHeader = createBoardLabel(
-		background,
-		"RatingHeader",
-		UDim2.fromScale(0.53, 0.185),
-		UDim2.fromScale(0.43, 0.065),
-		COLOR_GOLD,
-		22,
-		Enum.TextXAlignment.Left
-	)
-	ratingHeader.Text = "NOTE MOYENNE"
+	-- 4. En-têtes des trois colonnes : chiffre d'affaires, note globale, prestige.
+	local columns = {
+		{ key = "Revenue", x = 0.03, title = "CHIFFRE D'AFFAIRES" },
+		{ key = "Rating", x = 0.35, title = "NOTE GLOBALE" },
+		{ key = "Prestige", x = 0.67, title = "PRESTIGE" },
+	}
+	local columnWidth = 0.30
+	for _, column in columns do
+		local header = createBoardLabel(
+			background,
+			column.key .. "Header",
+			UDim2.fromScale(column.x, 0.185),
+			UDim2.fromScale(columnWidth, 0.065),
+			COLOR_GOLD,
+			18,
+			Enum.TextXAlignment.Left
+		)
+		header.Text = column.title
+	end
 
 	-- 5. Lignes du classement (top 5 par colonne).
 	local rowHeight = 0.1
 	local rowStep = 0.112
 	for index = 1, Config.Leaderboard.topCount do
 		local y = 0.265 + (index - 1) * rowStep
-		local revenueRow = createBoardLabel(
-			background,
-			"RevenueRow" .. index,
-			UDim2.fromScale(0.04, y),
-			UDim2.fromScale(0.43, rowHeight),
-			COLOR_TEXT,
-			24,
-			Enum.TextXAlignment.Left
-		)
-		revenueRow.Text = "—"
-		boardLabels[revenueRow.Name] = revenueRow
-
-		local ratingRow = createBoardLabel(
-			background,
-			"RatingRow" .. index,
-			UDim2.fromScale(0.53, y),
-			UDim2.fromScale(0.43, rowHeight),
-			COLOR_TEXT,
-			24,
-			Enum.TextXAlignment.Left
-		)
-		ratingRow.Text = "—"
-		boardLabels[ratingRow.Name] = ratingRow
+		for _, column in columns do
+			local row = createBoardLabel(
+				background,
+				column.key .. "Row" .. index,
+				UDim2.fromScale(column.x, y),
+				UDim2.fromScale(columnWidth, rowHeight),
+				COLOR_TEXT,
+				18,
+				Enum.TextXAlignment.Left
+			)
+			row.Text = "—"
+			boardLabels[row.Name] = row
+		end
 	end
 
 	-- 6. Note de bas de panneau.
 	local footer = createBoardLabel(
 		background,
 		"Footer",
-		UDim2.fromScale(0.03, 0.885),
-		UDim2.fromScale(0.94, 0.075),
+		UDim2.fromScale(0.03, 0.87),
+		UDim2.fromScale(0.94, 0.095),
 		COLOR_MUTED,
-		16,
+		14,
 		Enum.TextXAlignment.Center
 	)
-	footer.Text = "Mise à jour toutes les 10 secondes · Les avis des visiteurs donnent un bonus de pourboires"
+	footer.Text = "Note globale = avis des visiteurs + propreté, déco et vitesse de service · mis à jour toutes les 10 s"
 end
 
 ------------------------------------------------------------------------------

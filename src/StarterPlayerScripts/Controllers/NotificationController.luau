@@ -238,6 +238,16 @@ function NotificationController.show(message: string, kind: NotificationKind?, d
 	Debris:AddItem(toast, lifeTime + FADE_TIME + 1)
 end
 
+-- Bannière avec un titre mis en avant au-dessus du message (achats, prestige, événements).
+function NotificationController.showWithTitle(
+	title: string,
+	body: string,
+	kind: NotificationKind?,
+	duration: number?
+)
+	NotificationController.show(title .. "\n" .. body, kind, duration)
+end
+
 -- Alerte : une quête du jour vient d'être terminée, sa récompense attend d'être réclamée.
 function NotificationController.showQuestComplete(questText: string, reward: number)
 	NotificationController.show(

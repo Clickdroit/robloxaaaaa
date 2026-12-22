@@ -24,6 +24,8 @@ local COLOR_FOLIAGE_A = Common.COLOR_FOLIAGE_A
 local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
 local COLOR_LEMON = Common.COLOR_LEMON
 local COLOR_FLOWER_RED = Common.COLOR_FLOWER_RED
+local COLOR_FLOWER_WHITE = Common.COLOR_FLOWER_WHITE
+local COLOR_NEON_RED = Common.COLOR_NEON_RED
 local PLOT_TOP = Common.PLOT_TOP
 
 -- Construit l'arche d'entrée italienne avec auvent rayé incliné et jardinières intérieures.
@@ -68,6 +70,58 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
 		)
+		-- Collier de pierre à la base du pilier et boule de couronnement.
+		Common.createPart(
+			gate,
+			"GateCollar" .. tag,
+			Vector3.new(1.44, 0.24, 1.44),
+			center + Vector3.new(px, PLOT_TOP + 1.05, pierZ),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete
+		)
+		Common.createPart(
+			gate,
+			"GateFinial" .. tag,
+			Vector3.new(0.5, 0.5, 0.5),
+			center + Vector3.new(px, PLOT_TOP + 7.85, pierZ),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete,
+			Enum.PartType.Ball,
+			false
+		)
+
+		-- Enseigne néon « OUVERT » sur la face avant du pilier (lisible depuis la rue).
+		local openBoard = Common.createPart(
+			gate,
+			"OpenNeonBoard" .. tag,
+			Vector3.new(1.12, 0.62, 0.1),
+			center + Vector3.new(px, PLOT_TOP + 3.65, pierZ + 0.68),
+			COLOR_SIGN,
+			Enum.Material.SmoothPlastic,
+			nil,
+			false
+		)
+		Common.addSurfaceText(
+			openBoard,
+			Enum.NormalId.Front,
+			"OUVERT",
+			COLOR_SIGN,
+			COLOR_NEON_RED,
+			Enum.Font.GothamBold,
+			0.05
+		)
+		Common.addSurfaceText(
+			openBoard,
+			Enum.NormalId.Back,
+			"OUVERT",
+			COLOR_SIGN,
+			COLOR_NEON_RED,
+			Enum.Font.GothamBold,
+			0.05
+		)
+		if side > 0 then
+			Common.addPointLight(openBoard, "OpenNeonLight", COLOR_NEON_RED, 0.6, 8)
+		end
 
 		-- Applique lanterne côté rue (ne dépasse pas la bordure).
 		Common.createWallLantern(
@@ -105,13 +159,17 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 			COLOR_FOLIAGE_A,
 			Enum.Material.Grass
 		)
-		for f = -1, 1 do
+		for f = -2, 2 do
+			local flowerColor = if f == 0
+				then COLOR_LEMON
+				elseif f % 2 == 0 then COLOR_FLOWER_WHITE
+				else COLOR_FLOWER_RED
 			Common.createPart(
 				gate,
-				"Flower" .. tag .. (f + 2),
-				Vector3.new(0.28, 0.28, 0.28),
-				center + Vector3.new(planterX + f * 0.95, PLOT_TOP + 1.98, 14.4),
-				if f == 0 then COLOR_LEMON else COLOR_FLOWER_RED,
+				"Flower" .. tag .. (f + 3),
+				Vector3.new(0.27, 0.27, 0.27),
+				center + Vector3.new(planterX + f * 0.58, PLOT_TOP + 1.98, 14.4),
+				flowerColor,
 				Enum.Material.SmoothPlastic,
 				Enum.PartType.Ball,
 				false
@@ -171,6 +229,15 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 				false
 			)
 		end
+
+		-- Deuxième plante en pot près du passage (non collisionnable).
+		Common.createPottedPlant(
+			gate,
+			"EntrancePot" .. tag,
+			center + Vector3.new(side * 6.9, PLOT_TOP, 13.9),
+			0.85,
+			side > 0
+		)
 	end
 
 	-- Linteau et enseigne bois « PIZZERIA » double-face au-dessus de l'entrée (hauteur libre > 6 studs).

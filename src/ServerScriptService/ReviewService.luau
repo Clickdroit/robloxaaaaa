@@ -14,6 +14,8 @@
 	- Effet : l'avis augmente la note moyenne du propriétaire (LeaderboardService.addRating),
 	  ce qui lui donne un léger bonus de pourboires (Config.getReputationMultiplier), et fait
 	  avancer une éventuelle quête « Donner un avis » du visiteur.
+	- La note affichée est une note globale : elle combine les avis des visiteurs et la note
+	  d'ambiance de la pizzeria (propreté, déco, vitesse de service — voir Config.Ambiance).
 ]]
 
 local Players = game:GetService("Players")
@@ -51,9 +53,10 @@ type ReviewPayload = {
 	ownerName: string,
 	canReview: boolean,
 	availableAt: number, -- os.time() à partir duquel un nouvel avis est possible (0 si possible tout de suite)
-	average: number,
+	average: number, -- note globale (avis + ambiance)
 	ratingCount: number,
-	reputationPercent: number,
+	reputationPercent: number, -- bonus de pourboires total (avis + ambiance) en %
+	ambianceStars: number, -- note d'ambiance seule (propreté, déco, vitesse de service)
 }
 
 type Presence = {
@@ -134,6 +137,7 @@ local function buildPresence(player: Player): Presence?
 		average = reputation.average,
 		ratingCount = reputation.count,
 		reputationPercent = reputation.bonusPercent,
+		ambianceStars = reputation.ambianceStars or 0,
 	}
 	return { owner = owner, payload = payload }
 end
@@ -145,13 +149,14 @@ local function signatureOf(presence: Presence?): string
 	end
 	local p = presence.payload
 	return string.format(
-		"%d|%s|%d|%d|%.2f|%d",
+		"%d|%s|%d|%d|%.2f|%d|%.1f",
 		p.ownerUserId,
 		tostring(p.canReview),
 		p.availableAt,
 		p.ratingCount,
 		p.average,
-		p.reputationPercent
+		p.reputationPercent,
+		p.ambianceStars
 	)
 end
 
@@ -277,16 +282,18 @@ function ReviewService.submitReview(player: Player, stars: any): boolean
 	local starsText = Config.formatStars(stars)
 	local averageText = (string.gsub(string.format("%.1f", reputation.average), "%.", ","))
 
+	local ambianceText = (string.gsub(string.format("%.1f", reputation.ambianceStars or 0), "%.", ","))
 	RetentionNotice:FireClient(
 		owner,
 		"review",
 		"Nouvel avis !",
 		string.format(
-			"%s vous a donné %s. Note moyenne : ★ %s (%d avis) · bonus de pourboires +%d %%.",
+			"%s vous a donné %s. Note globale : ★ %s (%d avis + ambiance ★ %s) · bonus de pourboires +%d %%.",
 			visitorName,
 			starsText,
 			averageText,
 			reputation.count,
+			ambianceText,
 			reputation.bonusPercent
 		)
 	)

@@ -9,10 +9,36 @@
       "name": "MainCard",
       "className": "Frame",
       "properties": {
-        "Position": { "UDim2": [[0, 12], [0, 12]] },
-        "Size": { "UDim2": [[1, -24], [0, 0]] },
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              0,
+              0
+            ]
+          ]
+        },
         "AutomaticSize": "Y",
-        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
         "BackgroundTransparency": 0.06,
         "BorderSizePixel": 0
       },
@@ -20,29 +46,65 @@
         {
           "className": "UICorner",
           "properties": {
-            "CornerRadius": { "UDim": [0, 14] }
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
           }
         },
         {
           "className": "UISizeConstraint",
           "properties": {
-            "MinSize": [0, 0],
-            "MaxSize": [300, 100000]
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              300,
+              100000
+            ]
           }
         },
         {
           "className": "UIPadding",
           "properties": {
-            "PaddingTop": { "UDim": [0, 12] },
-            "PaddingBottom": { "UDim": [0, 12] },
-            "PaddingLeft": { "UDim": [0, 12] },
-            "PaddingRight": { "UDim": [0, 12] }
+            "PaddingTop": {
+              "UDim": [
+                0,
+                12
+              ]
+            },
+            "PaddingBottom": {
+              "UDim": [
+                0,
+                12
+              ]
+            },
+            "PaddingLeft": {
+              "UDim": [
+                0,
+                12
+              ]
+            },
+            "PaddingRight": {
+              "UDim": [
+                0,
+                12
+              ]
+            }
           }
         },
         {
           "className": "UIListLayout",
           "properties": {
-            "Padding": { "UDim": [0, 6] },
+            "Padding": {
+              "UDim": [
+                0,
+                6
+              ]
+            },
             "SortOrder": "LayoutOrder"
           }
         },
@@ -51,10 +113,25 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 1,
-            "Size": { "UDim2": [[1, 0], [0, 14]] },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  14
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "Text": "TON ARGENT",
-            "TextColor3": [0.839, 0.745, 0.627],
+            "TextColor3": [
+              0.839,
+              0.745,
+              0.627
+            ],
             "TextSize": 11,
             "Font": "BuilderSansBold",
             "TextXAlignment": "Left",
@@ -66,10 +143,25 @@
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 2,
-            "Size": { "UDim2": [[1, 0], [0, 38]] },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  38
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "Text": "0 €",
-            "TextColor3": [1, 0.808, 0.4],
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
             "TextSize": 30,
             "Font": "BuilderSansBold",
             "TextXAlignment": "Left",
@@ -80,10 +172,39 @@
               "name": "MoneyBadge",
               "className": "Frame",
               "properties": {
-                "AnchorPoint": [1, 0.5],
-                "Position": { "UDim2": [[1, 0], [0.5, 0]] },
-                "Size": { "UDim2": [[0.14, 0], [0.88, 0]] },
-                "BackgroundColor3": [1, 0.76, 0.32],
+                "AnchorPoint": [
+                  1,
+                  0.5
+                ],
+                "Position": {
+                  "UDim2": [
+                    [
+                      1,
+                      0
+                    ],
+                    [
+                      0.5,
+                      0
+                    ]
+                  ]
+                },
+                "Size": {
+                  "UDim2": [
+                    [
+                      0.14,
+                      0
+                    ],
+                    [
+                      0.88,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  1,
+                  0.76,
+                  0.32
+                ],
                 "BackgroundTransparency": 0.06,
                 "BorderSizePixel": 0
               },
@@ -91,7 +212,12 @@
                 {
                   "className": "UICorner",
                   "properties": {
-                    "CornerRadius": { "UDim": [1, 0] }
+                    "CornerRadius": {
+                      "UDim": [
+                        1,
+                        0
+                      ]
+                    }
                   }
                 },
                 {
@@ -105,7 +231,11 @@
                 {
                   "className": "UIStroke",
                   "properties": {
-                    "Color": [0.55, 0.34, 0.12],
+                    "Color": [
+                      0.55,
+                      0.34,
+                      0.12
+                    ],
                     "Thickness": 2,
                     "Transparency": 0.25
                   }
@@ -114,10 +244,25 @@
                   "name": "Symbol",
                   "className": "TextLabel",
                   "properties": {
-                    "Size": { "UDim2": [[1, 0], [1, 0]] },
+                    "Size": {
+                      "UDim2": [
+                        [
+                          1,
+                          0
+                        ],
+                        [
+                          1,
+                          0
+                        ]
+                      ]
+                    },
                     "BackgroundTransparency": 1,
                     "Text": "€",
-                    "TextColor3": [0.32, 0.18, 0.06],
+                    "TextColor3": [
+                      0.32,
+                      0.18,
+                      0.06
+                    ],
                     "TextScaled": true,
                     "Font": "BuilderSansBold"
                   }
@@ -131,21 +276,126 @@
           "className": "Frame",
           "properties": {
             "LayoutOrder": 3,
-            "Size": { "UDim2": [[1, 0], [0, 1]] },
-            "BackgroundColor3": [1, 1, 1],
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  1
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              1,
+              1,
+              1
+            ],
             "BackgroundTransparency": 0.85,
             "BorderSizePixel": 0
           }
         },
         {
-          "name": "ReadyLabel",
+          "name": "EventLabel",
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 4,
-            "Size": { "UDim2": [[1, 0], [0, 32]] },
+            "Visible": false,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  18
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [
+              1,
+              0.84,
+              0.5
+            ],
+            "TextSize": 12,
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          },
+          "children": []
+        },
+        {
+          "name": "GuideLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 5,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  30
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [
+              1,
+              0.86,
+              0.55
+            ],
+            "TextSize": 13,
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          },
+          "children": [
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 9,
+                "MaxTextSize": 13
+              }
+            }
+          ]
+        },
+        {
+          "name": "ReadyLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 6,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  32
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "Text": "Pizzas prêtes : 0/3 · en attente : 0\nMargherita : 4 s · 5 €",
-            "TextColor3": [0.859, 0.816, 0.745],
+            "TextColor3": [
+              0.859,
+              0.816,
+              0.745
+            ],
             "TextSize": 12,
             "TextScaled": true,
             "TextWrapped": true,
@@ -167,12 +417,31 @@
           "name": "UpgradeOvenButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 5,
-            "Size": { "UDim2": [[1, 0], [0, 52]] },
-            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "LayoutOrder": 7,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  52
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
             "BorderSizePixel": 0,
             "Text": "Four niv. 1 → 2 · 25 €",
-            "TextColor3": [1, 1, 1],
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
             "TextSize": 15,
             "TextScaled": true,
             "TextWrapped": true,
@@ -182,7 +451,12 @@
             {
               "className": "UICorner",
               "properties": {
-                "CornerRadius": { "UDim": [0, 10] }
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
               }
             },
             {
@@ -198,12 +472,31 @@
           "name": "UpgradeCounterButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 6,
-            "Size": { "UDim2": [[1, 0], [0, 52]] },
-            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "LayoutOrder": 8,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  52
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
             "BorderSizePixel": 0,
             "Text": "Comptoir niv. 1 → 2 · 30 €",
-            "TextColor3": [1, 1, 1],
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
             "TextSize": 15,
             "TextScaled": true,
             "TextWrapped": true,
@@ -213,7 +506,12 @@
             {
               "className": "UICorner",
               "properties": {
-                "CornerRadius": { "UDim": [0, 10] }
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
               }
             },
             {
@@ -229,12 +527,31 @@
           "name": "UpgradeDisplayButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 7,
-            "Size": { "UDim2": [[1, 0], [0, 52]] },
-            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "LayoutOrder": 9,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  52
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
             "BorderSizePixel": 0,
             "Text": "Présentoir niv. 1 → 2 · 50 €",
-            "TextColor3": [1, 1, 1],
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
             "TextSize": 15,
             "TextScaled": true,
             "TextWrapped": true,
@@ -244,7 +561,12 @@
             {
               "className": "UICorner",
               "properties": {
-                "CornerRadius": { "UDim": [0, 10] }
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
               }
             },
             {
@@ -260,12 +582,31 @@
           "name": "ShopButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 8,
-            "Size": { "UDim2": [[1, 0], [0, 44]] },
-            "BackgroundColor3": [0.42, 0.3, 0.16],
+            "LayoutOrder": 10,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  44
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.42,
+              0.3,
+              0.16
+            ],
             "BorderSizePixel": 0,
             "Text": "★ Boutique & équipe",
-            "TextColor3": [1, 0.86, 0.55],
+            "TextColor3": [
+              1,
+              0.86,
+              0.55
+            ],
             "TextSize": 15,
             "TextScaled": true,
             "TextWrapped": true,
@@ -275,7 +616,12 @@
             {
               "className": "UICorner",
               "properties": {
-                "CornerRadius": { "UDim": [0, 10] }
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
               }
             },
             {
@@ -288,15 +634,85 @@
           ]
         },
         {
+          "name": "PrestigeButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 11,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  40
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.36,
+              0.25,
+              0.5
+            ],
+            "BorderSizePixel": 0,
+            "Text": "★ Prestige",
+            "TextColor3": [
+              1,
+              0.9,
+              0.62
+            ],
+            "TextSize": 14,
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 10,
+                "MaxTextSize": 14
+              }
+            }
+          ]
+        },
+        {
           "name": "SaveWarningLabel",
           "className": "TextLabel",
           "properties": {
-            "LayoutOrder": 9,
-            "Size": { "UDim2": [[1, 0], [0, 32]] },
+            "LayoutOrder": 12,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  32
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "Visible": false,
             "Text": "Attention : chargement impossible, ta partie ne sera pas sauvegardée.",
-            "TextColor3": [1, 0.45, 0.4],
+            "TextColor3": [
+              1,
+              0.45,
+              0.4
+            ],
             "TextSize": 12,
             "TextWrapped": true,
             "Font": "BuilderSansBold",
@@ -310,14 +726,32 @@
       "name": "PopupLabel",
       "className": "TextLabel",
       "properties": {
-        "AnchorPoint": [0, 0.5],
-        "Size": { "UDim2": [[0, 120], [0, 26]] },
+        "AnchorPoint": [
+          0,
+          0.5
+        ],
+        "Size": {
+          "UDim2": [
+            [
+              0,
+              120
+            ],
+            [
+              0,
+              26
+            ]
+          ]
+        },
         "BackgroundTransparency": 1,
         "BorderSizePixel": 0,
         "ZIndex": 10,
         "Visible": false,
         "Text": "",
-        "TextColor3": [0.4, 0.9, 0.45],
+        "TextColor3": [
+          0.4,
+          0.9,
+          0.45
+        ],
         "Font": "BuilderSansBold",
         "TextSize": 18,
         "TextStrokeTransparency": 0.6,
@@ -330,9 +764,35 @@
       "className": "Frame",
       "properties": {
         "Visible": false,
-        "Position": { "UDim2": [[0, 12], [0, 12]] },
-        "Size": { "UDim2": [[1, -24], [1, -24]] },
-        "BackgroundColor3": [0.149, 0.102, 0.086],
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              1,
+              -24
+            ]
+          ]
+        },
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
         "BackgroundTransparency": 0.04,
         "BorderSizePixel": 0
       },
@@ -340,25 +800,62 @@
         {
           "className": "UICorner",
           "properties": {
-            "CornerRadius": { "UDim": [0, 14] }
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
           }
         },
         {
           "className": "UISizeConstraint",
           "properties": {
-            "MinSize": [0, 0],
-            "MaxSize": [340, 460]
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              340,
+              460
+            ]
           }
         },
         {
           "name": "Title",
           "className": "TextLabel",
           "properties": {
-            "Position": { "UDim2": [[0, 12], [0, 8]] },
-            "Size": { "UDim2": [[1, -100], [0, 26]] },
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -100
+                ],
+                [
+                  0,
+                  26
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "Text": "Boutique & équipe",
-            "TextColor3": [1, 0.808, 0.4],
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
             "TextSize": 18,
             "Font": "BuilderSansBold",
             "TextXAlignment": "Left",
@@ -369,13 +866,46 @@
           "name": "CloseButton",
           "className": "TextButton",
           "properties": {
-            "AnchorPoint": [1, 0],
-            "Position": { "UDim2": [[1, -10], [0, 8]] },
-            "Size": { "UDim2": [[0, 72], [0, 28]] },
-            "BackgroundColor3": [0.769, 0.298, 0.149],
+            "AnchorPoint": [
+              1,
+              0
+            ],
+            "Position": {
+              "UDim2": [
+                [
+                  1,
+                  -10
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  0,
+                  72
+                ],
+                [
+                  0,
+                  28
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
             "BorderSizePixel": 0,
             "Text": "Fermer",
-            "TextColor3": [1, 1, 1],
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
             "TextScaled": true,
             "Font": "BuilderSansBold"
           },
@@ -383,7 +913,12 @@
             {
               "className": "UICorner",
               "properties": {
-                "CornerRadius": { "UDim": [0, 8] }
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
               }
             },
             {
@@ -399,13 +934,50 @@
           "name": "Content",
           "className": "ScrollingFrame",
           "properties": {
-            "Position": { "UDim2": [[0, 10], [0, 42]] },
-            "Size": { "UDim2": [[1, -20], [1, -52]] },
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  0,
+                  42
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -20
+                ],
+                [
+                  1,
+                  -52
+                ]
+              ]
+            },
             "BackgroundTransparency": 1,
             "BorderSizePixel": 0,
             "ScrollBarThickness": 4,
-            "ScrollBarImageColor3": [0.85, 0.6, 0.3],
-            "CanvasSize": { "UDim2": [[0, 0], [0, 0]] },
+            "ScrollBarImageColor3": [
+              0.85,
+              0.6,
+              0.3
+            ],
+            "CanvasSize": {
+              "UDim2": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            },
             "AutomaticCanvasSize": "Y",
             "ScrollingDirection": "Y"
           },
@@ -413,14 +985,24 @@
             {
               "className": "UIListLayout",
               "properties": {
-                "Padding": { "UDim": [0, 6] },
+                "Padding": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                },
                 "SortOrder": "LayoutOrder"
               }
             },
             {
               "className": "UIPadding",
               "properties": {
-                "PaddingRight": { "UDim": [0, 6] }
+                "PaddingRight": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                }
               }
             }
           ]
@@ -1819,6 +2401,256 @@
             "TextXAlignment": "Center",
             "TextYAlignment": "Center"
           }
+        }
+      ]
+    },
+    {
+      "name": "PrestigePanel",
+      "className": "Frame",
+      "properties": {
+        "Visible": false,
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              1,
+              -24
+            ]
+          ]
+        },
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
+        "BackgroundTransparency": 0.04,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
+          }
+        },
+        {
+          "className": "UISizeConstraint",
+          "properties": {
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              340,
+              460
+            ]
+          }
+        },
+        {
+          "name": "Title",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -100
+                ],
+                [
+                  0,
+                  26
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "★ Prestige · Nouvelle franchise",
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
+            "TextSize": 18,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "CloseButton",
+          "className": "TextButton",
+          "properties": {
+            "AnchorPoint": [
+              1,
+              0
+            ],
+            "Position": {
+              "UDim2": [
+                [
+                  1,
+                  -10
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  0,
+                  72
+                ],
+                [
+                  0,
+                  28
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
+            "TextScaled": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 11,
+                "MaxTextSize": 13
+              }
+            }
+          ]
+        },
+        {
+          "name": "Content",
+          "className": "ScrollingFrame",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  0,
+                  42
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -20
+                ],
+                [
+                  1,
+                  -52
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0,
+            "ScrollBarThickness": 4,
+            "ScrollBarImageColor3": [
+              0.85,
+              0.6,
+              0.3
+            ],
+            "CanvasSize": {
+              "UDim2": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            },
+            "AutomaticCanvasSize": "Y",
+            "ScrollingDirection": "Y"
+          },
+          "children": [
+            {
+              "className": "UIListLayout",
+              "properties": {
+                "Padding": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                },
+                "SortOrder": "LayoutOrder"
+              }
+            },
+            {
+              "className": "UIPadding",
+              "properties": {
+                "PaddingRight": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                }
+              }
+            }
+          ]
         }
       ]
     }

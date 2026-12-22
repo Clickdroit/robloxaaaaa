@@ -17,6 +17,8 @@ export type Upgrades = {
 	counter: number,
 	display: number,
 	terrace: number?, -- niveau de l'amélioration « Terrasse » (1 par défaut, facultatif)
+	rebirths: number?, -- nombre de Rebirths (enseigne « Four de … · Prestige N »)
+	signSkin: string?, -- skin d'enseigne débloqué par le Prestige : "goldSign", "neonSign" ou ""
 }
 
 export type PlotVisuals = {
@@ -76,6 +78,17 @@ local COLOR_FOLIAGE_A = Color3.fromRGB(68, 128, 56)
 local COLOR_FOLIAGE_B = Color3.fromRGB(86, 146, 68)
 local COLOR_LEMON = Color3.fromRGB(245, 214, 64)
 local COLOR_FLOWER_RED = Color3.fromRGB(218, 72, 66)
+local COLOR_FLOWER_WHITE = Color3.fromRGB(250, 244, 230)
+
+-- Couleurs d'ambiance (néon, terre cuite, tissus, olives).
+local COLOR_NEON_WARM = Color3.fromRGB(255, 196, 120) -- ampoules de guirlande
+local COLOR_NEON_RED = Color3.fromRGB(255, 96, 80) -- néon « OUVERT »
+local COLOR_NEON_GREEN = Color3.fromRGB(110, 255, 170) -- néon « CAISSE »
+local COLOR_NEON_CYAN = Color3.fromRGB(120, 226, 255) -- néon d'enseigne prestige
+local COLOR_TERRACOTTA = Color3.fromRGB(198, 118, 84) -- pots de fleurs
+local COLOR_CREAM = Color3.fromRGB(248, 238, 218) -- nappes, napperons
+local COLOR_OLIVE = Color3.fromRGB(104, 122, 60) -- feuillage d'olivier
+local COLOR_SOIL = Color3.fromRGB(72, 52, 38) -- terre des pots
 
 ------------------------------------------------------------------------------
 -- Mesures principales (en studs)
@@ -103,6 +116,8 @@ local PIZZA_THICKNESS = 0.4
 ------------------------------------------------------------------------------
 
 -- Crée un bloc ancré via un CFrame complet.
+-- Un petit décor non collisionnable est aussi sans contact, sans requête de clic, sans masse
+-- et sans ombre par défaut : cela garde de bonnes performances.
 local function createPartCF(
 	parent: Instance,
 	name: string,
@@ -111,12 +126,14 @@ local function createPartCF(
 	color: Color3,
 	material: Enum.Material,
 	shape: Enum.PartType?,
-	canCollide: boolean?
+	canCollide: boolean?,
+	castShadow: boolean?
 ): Part
 	local part = Instance.new("Part")
+	local collide = if canCollide == nil then true else canCollide
 	part.Name = name
 	part.Anchored = true
-	part.CanCollide = if canCollide == nil then true else canCollide
+	part.CanCollide = collide
 	part.Size = size
 	part.CFrame = cf
 	part.Color = color
@@ -124,6 +141,12 @@ local function createPartCF(
 	part.Shape = shape or Enum.PartType.Block
 	part.TopSurface = Enum.SurfaceType.Smooth
 	part.BottomSurface = Enum.SurfaceType.Smooth
+	part.CastShadow = if castShadow == nil then collide else castShadow
+	if not collide then
+		part.CanTouch = false
+		part.CanQuery = false
+		part.Massless = true
+	end
 	part.Parent = parent
 	return part
 end
@@ -165,7 +188,7 @@ local function createUprightCylinder(
 	)
 end
 
--- Crée une source lumineuse chaude discrète.
+-- Crée une source lumineuse chaude discrète (sans ombres dynamiques pour la performance).
 local function addPointLight(
 	parent: Instance,
 	name: string,
@@ -178,8 +201,177 @@ local function addPointLight(
 	light.Color = color
 	light.Brightness = brightness
 	light.Range = range
+	light.Shadows = false
 	light.Parent = parent
 	return light
+end
+
+-- Crée un projecteur doux orienté vers le bas (sous une poutre de pergola par exemple).
+local function addSpotLight(
+	parent: Instance,
+	name: string,
+	color: Color3,
+	brightness: number,
+	range: number,
+	angle: number
+): SpotLight
+	local light = Instance.new("SpotLight")
+	light.Name = name
+	light.Color = color
+	light.Brightness = brightness
+	light.Range = range
+	light.Angle = angle
+	light.Face = Enum.NormalId.Bottom
+	light.Shadows = false
+	light.Parent = parent
+	return light
+end
+
+-- Guirlande lumineuse : câble sombre en segments + ampoules néon, avec une lumière douce optionnelle.
+local function createStringLights(
+	parent: Instance,
+	name: string,
+	pointA: Vector3,
+	pointB: Vector3,
+	bulbCount: number,
+	sag: number,
+	bulbColor: Color3,
+	withLight: boolean?
+): Model
+	local model = Instance.new("Model")
+	model.Name = name
+	local count = math.max(1, math.floor(bulbCount))
+	local function pointAt(t: number): Vector3
+		local p = pointA:Lerp(pointB, t)
+		return p - Vector3.new(0, sag * 4 * t * (1 - t), 0)
+	end
+	for i = 0, count - 1 do
+		local p1 = pointAt(i / count)
+		local p2 = pointAt((i + 1) / count)
+		local mid = (p1 + p2) / 2
+		local length = math.max(0.05, (p2 - p1).Magnitude)
+		createPartCF(
+			model,
+			"Wire" .. i,
+			Vector3.new(0.05, 0.05, length),
+			CFrame.lookAt(mid, p2),
+			COLOR_IRON,
+			Enum.Material.SmoothPlastic,
+			nil,
+			false
+		)
+	end
+	for i = 1, count do
+		local t = (i - 0.5) / count
+		local bulb = createPart(
+			model,
+			"Bulb" .. i,
+			Vector3.new(0.22, 0.28, 0.22),
+			pointAt(t) - Vector3.new(0, 0.16, 0),
+			bulbColor,
+			Enum.Material.Neon,
+			Enum.PartType.Ball,
+			false
+		)
+		bulb.CastShadow = false
+		if withLight == true and i == math.ceil(count / 2) then
+			addPointLight(bulb, "StringLight", bulbColor, 0.8, 12)
+		end
+	end
+	model.Parent = parent
+	return model
+end
+
+-- Plante en pot : pot terre cuite, terre, tronc et feuillage (citronnier ou olivier).
+local function createPottedPlant(
+	parent: Instance,
+	name: string,
+	basePos: Vector3,
+	scale: number?,
+	withFruit: boolean?
+): Model
+	local s = scale or 1
+	local model = Instance.new("Model")
+	model.Name = name
+	createUprightCylinder(
+		model,
+		"Pot",
+		1.0 * s,
+		0.85 * s,
+		basePos + Vector3.new(0, 0.425 * s, 0),
+		COLOR_TERRACOTTA,
+		Enum.Material.Brick,
+		false
+	)
+	createUprightCylinder(
+		model,
+		"PotRim",
+		1.14 * s,
+		0.16 * s,
+		basePos + Vector3.new(0, 0.87 * s, 0),
+		COLOR_ACCENT_BRICK,
+		Enum.Material.Brick,
+		false
+	)
+	createUprightCylinder(
+		model,
+		"Soil",
+		0.88 * s,
+		0.08 * s,
+		basePos + Vector3.new(0, 0.93 * s, 0),
+		COLOR_SOIL,
+		Enum.Material.Ground,
+		false
+	)
+	createUprightCylinder(
+		model,
+		"Stem",
+		0.16 * s,
+		1.1 * s,
+		basePos + Vector3.new(0, 1.45 * s, 0),
+		COLOR_WOOD_DARK,
+		Enum.Material.Wood,
+		false
+	)
+	local foliage = {
+		{ offset = Vector3.new(0, 2.05, 0), size = 1.25 },
+		{ offset = Vector3.new(0.38, 1.75, 0.18), size = 0.9 },
+		{ offset = Vector3.new(-0.34, 1.78, -0.2), size = 0.86 },
+		{ offset = Vector3.new(0.05, 1.68, 0.4), size = 0.78 },
+	}
+	for i, leaf in foliage do
+		createPart(
+			model,
+			"Leaves" .. i,
+			Vector3.new(leaf.size, leaf.size * 0.9, leaf.size) * s,
+			basePos + leaf.offset * s,
+			if i % 2 == 0 then COLOR_FOLIAGE_A else COLOR_OLIVE,
+			Enum.Material.Grass,
+			Enum.PartType.Ball,
+			false
+		)
+	end
+	if withFruit == true then
+		local fruits = {
+			Vector3.new(0.42, 2.0, 0.35),
+			Vector3.new(-0.4, 1.86, 0.32),
+			Vector3.new(0.12, 2.45, 0.22),
+		}
+		for i, fruitPos in fruits do
+			createPart(
+				model,
+				"Fruit" .. i,
+				Vector3.new(0.24, 0.24, 0.24) * s,
+				basePos + fruitPos * s,
+				COLOR_LEMON,
+				Enum.Material.SmoothPlastic,
+				Enum.PartType.Ball,
+				false
+			)
+		end
+	end
+	model.Parent = parent
+	return model
 end
 
 -- Ajoute un texte SurfaceGui net sur une face donnée d'un bloc.
@@ -313,6 +505,15 @@ Common.COLOR_FOLIAGE_A = COLOR_FOLIAGE_A
 Common.COLOR_FOLIAGE_B = COLOR_FOLIAGE_B
 Common.COLOR_LEMON = COLOR_LEMON
 Common.COLOR_FLOWER_RED = COLOR_FLOWER_RED
+Common.COLOR_FLOWER_WHITE = COLOR_FLOWER_WHITE
+Common.COLOR_NEON_WARM = COLOR_NEON_WARM
+Common.COLOR_NEON_RED = COLOR_NEON_RED
+Common.COLOR_NEON_GREEN = COLOR_NEON_GREEN
+Common.COLOR_NEON_CYAN = COLOR_NEON_CYAN
+Common.COLOR_TERRACOTTA = COLOR_TERRACOTTA
+Common.COLOR_CREAM = COLOR_CREAM
+Common.COLOR_OLIVE = COLOR_OLIVE
+Common.COLOR_SOIL = COLOR_SOIL
 Common.PLOT_SIZE = PLOT_SIZE
 Common.FLOOR_HEIGHT = FLOOR_HEIGHT
 Common.PLOT_TOP = PLOT_TOP
@@ -332,7 +533,10 @@ Common.createPartCF = createPartCF
 Common.createPart = createPart
 Common.createUprightCylinder = createUprightCylinder
 Common.addPointLight = addPointLight
+Common.addSpotLight = addSpotLight
 Common.addSurfaceText = addSurfaceText
 Common.createWallLantern = createWallLantern
+Common.createStringLights = createStringLights
+Common.createPottedPlant = createPottedPlant
 
 return Common
