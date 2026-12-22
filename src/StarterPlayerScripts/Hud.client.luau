@@ -5,7 +5,9 @@
 	- affiche les données décidées par le serveur (argent, niveaux, pizzas prêtes, commandes) ;
 	- transmet les demandes d'amélioration (RequestUpgrade) ;
 	- écoute SaleCompleted (message serveur -> client) pour les effets de paiement ;
-	- écoute EventNotice (Rush du Midi, Critique Culinaire) pour afficher les bannières.
+	- écoute EventNotice (Rush du Midi, Critique Culinaire) pour afficher les bannières ;
+	- laisse RetentionController gérer les récompenses quotidiennes, les quêtes, le classement
+	  du serveur et les avis des visiteurs.
 
 	Le client ne calcule jamais l'argent gagné et ne décide jamais d'un achat.
 	Il adapte aussi la carte à la taille de l'écran (téléphone, tablette, ordinateur).
@@ -31,6 +33,7 @@ local AudioController = require(Controllers:WaitForChild("AudioController"))
 local EffectsController = require(Controllers:WaitForChild("EffectsController"))
 local NotificationController = require(Controllers:WaitForChild("NotificationController"))
 local OnboardingController = require(Controllers:WaitForChild("OnboardingController"))
+local RetentionController = require(Controllers:WaitForChild("RetentionController"))
 local ShopController = require(Controllers:WaitForChild("ShopController"))
 
 -- Les éléments de l'interface (créés dans StarterGui/HudGui).
@@ -66,6 +69,9 @@ local money = leaderstats:WaitForChild("Argent") :: IntValue
 
 -- Boutique : recettes à débloquer, employés, améliorations du restaurant.
 ShopController.init(hud, card, money)
+
+-- Rétention et social : récompenses quotidiennes, quêtes, classement du serveur et avis.
+RetentionController.init(hud, card)
 
 -- Réglages de mise en page.
 local CARD_MARGIN = 12 -- marge entre la carte et les bords de l'écran

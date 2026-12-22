@@ -29,7 +29,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 4 -- v4 : réunit progression du jeu et reçus Developer Products
+local DATA_VERSION = 5 -- v5 : ajoute rétention (daily, quests), statistiques et avis (stats, reviews)
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
 local RETRY_BASE_SECONDS = 1 -- attente exponentielle : 1 s puis 2 s (plus un petit hasard)
@@ -39,6 +39,8 @@ local MAX_AUTOSAVE_SECONDS = 180 -- borne haute (3 min)
 local SHUTDOWN_TIMEOUT_SECONDS = 25 -- BindToClose dispose de 30 s au total
 local MAX_RECEIPTS = 100 -- nombre de PurchaseId récents gardés par joueur
 local MAX_PURCHASE_ID_LENGTH = 64
+local MAX_REVIEW_ID_LENGTH = 20 -- un UserId en texte (20 chiffres au maximum)
+local MAX_QUEST_DAY = 1_000_000_000
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
@@ -60,6 +62,29 @@ export type Employees = {
 -- PurchaseId déjà traités -> heure du traitement (pour ne jamais accorder deux fois un achat).
 export type Receipts = { [string]: number }
 
+-- Récompense quotidienne : dernier jour réclamé et horodatage UTC (os.time) du jour de la réclamation.
+export type DailyData = {
+	lastClaimAt: number, -- 0 = jamais réclamée
+	day: number, -- dernier jour réclamé (1 à 7), 0 = aucun
+}
+
+-- Quêtes du jour : jour UTC des quêtes et progression / réclamations par identifiant de quête.
+export type QuestData = {
+	day: number, -- jour UTC (math.floor(os.time() / 86400)), 0 = jamais initialisé
+	progress: { [string]: number },
+	claimed: { [string]: boolean },
+}
+
+-- Statistiques de la pizzeria pour le classement du serveur.
+export type Stats = {
+	revenue: number, -- chiffre d'affaires total (entier >= 0)
+	ratingSum: number, -- somme des étoiles reçues
+	ratingCount: number, -- nombre d'avis reçus
+}
+
+-- Avis récents laissés par le joueur : "UserId" de la pizzeria -> horodatage UTC du dernier avis.
+export type ReviewHistory = { [string]: number }
+
 export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
@@ -67,6 +92,10 @@ export type PlayerData = {
 	employees: Employees,
 	recipes: { [string]: boolean },
 	receipts: Receipts,
+	daily: DailyData,
+	quests: QuestData,
+	stats: Stats,
+	reviews: ReviewHistory,
 }
 
 -- Ce que le serveur de jeu fournit pour sauvegarder (version et reçus sont gérés ici).
@@ -75,6 +104,10 @@ export type SaveData = {
 	upgrades: Upgrades,
 	employees: Employees,
 	recipes: { [string]: boolean },
+	daily: DailyData,
+	quests: QuestData,
+	stats: Stats,
+	reviews: ReviewHistory,
 }
 
 export type SnapshotProvider = (Player) -> SaveData?
@@ -197,7 +230,41 @@ local function sanitizeReceipts(raw: any): Receipts
 	return receipts
 end
 
--- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 4.
+-- Garde les avis encore utiles (moins de Reviews.cooldownSeconds) : au-delà, le joueur peut noter à nouveau.
+local function sanitizeReviews(raw: any): ReviewHistory
+	local reviews: ReviewHistory = {}
+	if type(raw) ~= "table" then
+		return reviews
+	end
+	local now = os.time()
+	local kept: { { key: string, at: number } } = {}
+	for key, timestamp in raw do
+		if
+			type(key) == "string"
+			and #key > 0
+			and #key <= MAX_REVIEW_ID_LENGTH
+			and string.match(key, "^%d+$") ~= nil
+			and type(timestamp) == "number"
+			and timestamp >= 0
+			and timestamp < math.huge
+		then
+			local at = math.floor(timestamp)
+			-- On ignore un horodatage dans le futur (il bloquerait les avis trop longtemps).
+			if at <= now + 60 and now - at < Config.Reviews.cooldownSeconds then
+				table.insert(kept, { key = key, at = at })
+			end
+		end
+	end
+	table.sort(kept, function(a: { key: string, at: number }, b: { key: string, at: number })
+		return a.at > b.at
+	end)
+	for index = 1, math.min(#kept, Config.Reviews.maxHistory) do
+		reviews[kept[index].key] = kept[index].at
+	end
+	return reviews
+end
+
+-- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 5.
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local oven = 1
@@ -210,6 +277,10 @@ local function sanitize(raw: any): PlayerData
 	local serveur = 0
 	local recipes = defaultRecipes()
 	local receipts: Receipts = {}
+	local daily: DailyData = { lastClaimAt = 0, day = 0 }
+	local quests: QuestData = { day = 0, progress = {}, claimed = {} }
+	local stats: Stats = { revenue = 0, ratingSum = 0, ratingCount = 0 }
+	local reviews: ReviewHistory = {}
 
 	if type(raw) == "table" then
 		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
@@ -246,6 +317,53 @@ local function sanitize(raw: any): PlayerData
 		end
 
 		receipts = sanitizeReceipts(raw.receipts)
+
+		-- Récompense quotidienne : horodatage UTC toujours ramené au présent s'il est dans le futur.
+		if type(raw.daily) == "table" then
+			local lastClaimAt = 0
+			if
+				type(raw.daily.lastClaimAt) == "number"
+				and raw.daily.lastClaimAt > 0
+				and raw.daily.lastClaimAt < math.huge
+			then
+				lastClaimAt = math.min(math.floor(raw.daily.lastClaimAt), os.time())
+			end
+			if lastClaimAt > 0 then
+				daily.lastClaimAt = lastClaimAt
+				daily.day = sanitizeLevel(raw.daily.day, 1, 1, #Config.DAILY_REWARDS)
+			end
+		end
+
+		-- Quêtes du jour : uniquement des identifiants connus de Config.QUESTS, bornés à leur objectif.
+		if type(raw.quests) == "table" then
+			quests.day = sanitizeLevel(raw.quests.day, 0, 0, MAX_QUEST_DAY)
+			if type(raw.quests.progress) == "table" then
+				for id, value in raw.quests.progress do
+					local quest = if type(id) == "string" then Config.getQuest(id) else nil
+					if quest then
+						quests.progress[id] = sanitizeLevel(value, 0, 0, quest.target)
+					end
+				end
+			end
+			if type(raw.quests.claimed) == "table" then
+				for id, value in raw.quests.claimed do
+					if value == true and type(id) == "string" and Config.getQuest(id) ~= nil then
+						quests.claimed[id] = true
+					end
+				end
+			end
+		end
+
+		-- Statistiques de la pizzeria (classement du serveur).
+		if type(raw.stats) == "table" then
+			local count = sanitizeLevel(raw.stats.ratingCount, 0, 0, Config.Reviews.maxRatings)
+			local sum = sanitizeLevel(raw.stats.ratingSum, 0, 0, Config.Reviews.maxRatings * 5)
+			stats.revenue = sanitizeLevel(raw.stats.revenue, 0, 0, Config.MAX_MONEY)
+			stats.ratingCount = count
+			stats.ratingSum = math.min(sum, count * 5)
+		end
+
+		reviews = sanitizeReviews(raw.reviews)
 	end
 
 	return {
@@ -262,6 +380,10 @@ local function sanitize(raw: any): PlayerData
 		employees = { chef = chef, serveur = serveur },
 		recipes = recipes,
 		receipts = receipts,
+		daily = daily,
+		quests = quests,
+		stats = stats,
+		reviews = reviews,
 	}
 end
 
@@ -291,6 +413,42 @@ local function sameRecipes(a: any, b: { [string]: boolean }): boolean
 	return true
 end
 
+-- Deux tables "texte -> nombre" sont-elles identiques ?
+local function sameNumberMap(a: any, b: { [string]: number }): boolean
+	if type(a) ~= "table" then
+		return next(b) == nil
+	end
+	for key, value in b do
+		if a[key] ~= value then
+			return false
+		end
+	end
+	for key in a do
+		if b[key] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- Deux tables "texte -> booléen" sont-elles identiques ?
+local function sameBooleanMap(a: any, b: { [string]: boolean }): boolean
+	if type(a) ~= "table" then
+		return next(b) == nil
+	end
+	for key, value in b do
+		if (a[key] == true) ~= (value == true) then
+			return false
+		end
+	end
+	for key, value in a do
+		if value == true and b[key] ~= true then
+			return false
+		end
+	end
+	return true
+end
+
 -- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
 local function sameData(a: any, b: PlayerData): boolean
 	return type(a) == "table"
@@ -309,6 +467,18 @@ local function sameData(a: any, b: PlayerData): boolean
 		and type(a.recipes) == "table"
 		and sameRecipes(a.recipes, b.recipes)
 		and sameReceipts(a.receipts, b.receipts)
+		and type(a.daily) == "table"
+		and a.daily.lastClaimAt == b.daily.lastClaimAt
+		and a.daily.day == b.daily.day
+		and type(a.quests) == "table"
+		and a.quests.day == b.quests.day
+		and sameNumberMap(a.quests.progress, b.quests.progress)
+		and sameBooleanMap(a.quests.claimed, b.quests.claimed)
+		and type(a.stats) == "table"
+		and a.stats.revenue == b.stats.revenue
+		and a.stats.ratingSum == b.stats.ratingSum
+		and a.stats.ratingCount == b.stats.ratingCount
+		and sameNumberMap(a.reviews, b.reviews)
 end
 
 ------------------------------------------------------------------------------
