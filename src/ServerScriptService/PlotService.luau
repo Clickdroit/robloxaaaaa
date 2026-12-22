@@ -1,0 +1,290 @@
+--!strict
+--[[
+	PlotService (module serveur)
+	Gestion des parcelles :
+	- emplacement libre, construction (PlotBuilder), sessions clients / employés, invitations du four
+	  et du présentoir (connexions suivies par Lifecycle) ;
+	- destruction complète d'une parcelle (départ du joueur ou reset de Prestige) ;
+	- terrasse (tables ajoutées lors de l'amélioration) et déplacement du personnage sur la parcelle.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+
+local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
+local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
+local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
+local GameState = require(script.Parent:WaitForChild("GameState"))
+local Lifecycle = require(script.Parent:WaitForChild("Lifecycle"))
+local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
+local OvenService = require(script.Parent:WaitForChild("OvenService"))
+local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
+
+local PlotService = {}
+
+-- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
+local plotsFolder = workspace:WaitForChild("Plots")
+
+local groundInitialized = false
+
+-- Centre de la parcelle pour un emplacement donné.
+-- Les parcelles sont alignées sur une ligne, centrées autour de x = 0.
+local function getSlotCenter(slot: number): Vector3
+	local x = (slot - (Config.MAX_PLOTS + 1) / 2) * Config.PLOT_SPACING
+	return Vector3.new(x, 0, 0)
+end
+
+-- Si tu augmentes MAX_PLOTS dans Config, le sol est élargi automatiquement.
+-- Appelé une seule fois par le bootstrap, avant toute construction de parcelle.
+function PlotService.init()
+	if groundInitialized then
+		return
+	end
+	groundInitialized = true
+
+	local ground = workspace:WaitForChild("World"):WaitForChild("Ground")
+	if ground:IsA("BasePart") then
+		local neededWidth: number = Config.MAX_PLOTS * Config.PLOT_SPACING + 30
+		if ground.Size.X < neededWidth then
+			ground.Size = Vector3.new(neededWidth, ground.Size.Y, ground.Size.Z)
+		end
+	end
+end
+
+-- Trouve un emplacement libre. Renvoie nil si toutes les parcelles sont prises.
+function PlotService.findFreeSlot(): number?
+	for slot = 1, Config.MAX_PLOTS do
+		if not GameState.usedSlots[slot] then
+			return slot
+		end
+	end
+	return nil
+end
+
+-- Ajoute les tables de terrasse manquantes pour le niveau d'amélioration donné
+-- et met à jour les places des clients (le Serveur PNJ et les nouveaux clients en profitent).
+function PlotService.applyTerraceLevel(data: GameState.PlotData, terraceLevel: number)
+	local target = Config.getTerraceTables(terraceLevel)
+	local built = 0
+	for _, child in data.model:GetChildren() do
+		if child:IsA("Model") and string.sub(child.Name, 1, 11) == "DiningTable" then
+			local index = tonumber(string.sub(child.Name, 12))
+			if index and index > built then
+				built = index
+			end
+		end
+	end
+	local added = false
+	for index = built + 1, target do
+		if PlotBuilder.addDiningTable(data.model, data.center, index) then
+			added = true
+		end
+	end
+	if added then
+		CustomerService.refreshSpots(data.session)
+	end
+end
+
+-- Déconnecte toutes les invitations / tables sales (via Lifecycle), retire les employés /
+-- clients / tables sales et détruit la parcelle.
+-- Sert au départ d'un joueur et à la reconstruction complète lors d'un Prestige.
+function PlotService.destroyPlotRuntime(data: GameState.PlotData)
+	-- 1. Toutes les connexions de la parcelle (invitations four, présentoir, tables sales).
+	Lifecycle.cleanupPlot(data)
+
+	-- 2. Tables sales : modèles d'assiettes et nettoyage.
+	local dirtyNames: { string } = {}
+	for tableName in data.dirtyTables do
+		table.insert(dirtyNames, tableName)
+	end
+	for _, tableName in dirtyNames do
+		AmbianceService.clearDirtyTable(data, tableName, false)
+	end
+
+	-- 3. Employés PNJ, clients PNJ et modèle de la parcelle.
+	EmployeeService.destroySession(data.employeeSession)
+	CustomerService.destroySession(data.session)
+	if data.model and data.model.Parent then
+		data.model:Destroy()
+	end
+end
+
+-- Envoie le personnage du joueur devant le four de sa parcelle (s'il en a une).
+function PlotService.moveCharacterToPlot(player: Player, character: Model)
+	CustomerService.setPlayerCollisionGroup(character)
+	local data = GameState.plotsByPlayer[player]
+	if data then
+		character:PivotTo(CFrame.new(PlotBuilder.getSpawnPosition(data.center)))
+	end
+end
+
+-- Construit la parcelle et toutes ses sessions. En cas d'erreur, nettoie ce qui a déjà été créé.
+local function buildPlotData(player: Player, slot: number): GameState.PlotData
+	local center = getSlotCenter(slot)
+	local plot: Model? = nil
+	local session: CustomerService.Session? = nil
+	local employeeSession: EmployeeService.Session? = nil
+	local data: GameState.PlotData? = nil
+
+	local ok, err = pcall(function()
+		-- 1. On construit la parcelle et le four au niveau du joueur (et de son Prestige).
+		local builtPlot, visuals = PlotBuilder.buildPlot(
+			player.DisplayName,
+			"Plot_" .. player.UserId,
+			center,
+			GameState.makePlotUpgrades(player)
+		)
+		plot = builtPlot
+		builtPlot.Parent = plotsFolder
+
+		-- 2. On enregistre les données du joueur (la "vérité" du serveur).
+		local plotData = {} :: GameState.PlotData
+		data = plotData
+		plotData.owner = player
+		plotData.slot = slot
+		plotData.center = center
+		plotData.model = builtPlot
+		plotData.signLabel = visuals.signLabel
+		plotData.cookPrompt = visuals.cookPrompt
+		plotData.takePrompt = visuals.takePrompt
+		plotData.cookAnchor = visuals.cookAnchor
+		plotData.takeAnchor = visuals.takeAnchor
+		plotData.statusLabel = visuals.statusLabel
+		plotData.pizzas = visuals.pizzas
+		plotData.readyPizzas = {}
+		plotData.takenTickets = {}
+		plotData.waiterTickets = {}
+		plotData.cooking = nil
+		plotData.payments = {}
+		plotData.lastCookAction = 0
+		plotData.lastTakeAction = 0
+		plotData.lastServeAction = 0
+		plotData.lastCleanAction = 0
+		plotData.dirtyTables = {}
+		plotData.recentOutcomes = {}
+		plotData.shiftStartedAt = os.clock()
+		plotData.ambianceScore = 0.5
+		plotData.ambianceStars = Config.getAmbianceStars(0.5)
+		plotData.ambianceSignature = ""
+
+		-- Clients PNJ : les rappels retombent sur OvenService (le serveur reste seul juge).
+		local newSession = CustomerService.createSession(builtPlot, center, {
+			onCustomerSpawned = function()
+				OvenService.refreshOven(plotData)
+			end,
+			onServeRequested = function(customer, who)
+				OvenService.onServeRequested(plotData, customer, who)
+			end,
+			onEatingFinished = function(customer)
+				OvenService.onEatingFinished(plotData, customer)
+			end,
+			onCustomerRemoved = function(customer, reason)
+				OvenService.onCustomerRemoved(plotData, customer, reason)
+			end,
+		})
+		session = newSession
+		plotData.session = newSession
+
+		-- Les clients commandent parmi les recettes débloquées par le propriétaire.
+		CustomerService.setOrders(newSession, Config.getUnlockedOrders(GameState.getRecipes(player)))
+
+		-- Session des employés PNJ : le Chef et le Serveur ne font qu'obéir aux rappels ci-dessous.
+		local newEmployeeSession = EmployeeService.createSession(builtPlot, center, {
+			findCookableOrder = function()
+				local customer = OvenService.findPendingCustomer(plotData)
+				if not customer then
+					return nil
+				end
+				return { ticketId = customer.ticketId, order = customer.order }
+			end,
+			startCooking = function(ticketId: number, order: Config.Order): boolean
+				return OvenService.startCookingJob(plotData, ticketId, order)
+			end,
+			findDeliverable = function()
+				return OvenService.findDeliverable(plotData)
+			end,
+			takeReady = function(ticketId: number): boolean
+				return OvenService.takeReadyForEmployee(plotData, ticketId)
+			end,
+			deliver = function(ticketId: number): boolean
+				return OvenService.deliverForEmployee(plotData, ticketId)
+			end,
+		})
+		employeeSession = newEmployeeSession
+		plotData.employeeSession = newEmployeeSession
+
+		-- Employés achetés (sauvegardés) : on pose leurs PNJ sur la parcelle.
+		local employees = GameState.getEmployees(player)
+		EmployeeService.setEmployeeLevel(newEmployeeSession, "chef", employees.chef)
+		EmployeeService.setEmployeeLevel(newEmployeeSession, "serveur", employees.serveur)
+		local prestige = GameState.getPrestige(player)
+		EmployeeService.setSpeedMultiplier(
+			newEmployeeSession,
+			Config.getPrestigeEmployeeSpeedMultiplier(prestige.perks)
+		)
+	end)
+
+	if not ok then
+		-- Nettoyage de ce qui a déjà été créé avant de relancer l'erreur.
+		if employeeSession then
+			EmployeeService.destroySession(employeeSession)
+		end
+		if session then
+			CustomerService.destroySession(session)
+		end
+		if plot and plot.Parent then
+			plot:Destroy()
+		end
+		error(err, 0)
+	end
+	return data :: GameState.PlotData
+end
+
+-- Donne une parcelle à un joueur et l'envoie dessus. En cas d'échec, tout est nettoyé
+-- (connexions, sessions, modèle, emplacement) puis l'erreur est relancée pour que
+-- l'appelant (Prestige) puisse restaurer l'état d'avant.
+function PlotService.givePlot(player: Player, slot: number)
+	GameState.usedSlots[slot] = true
+
+	local ok, err = pcall(function()
+		local data = buildPlotData(player, slot)
+
+		-- 3. On enregistre la parcelle du joueur, puis on branche les invitations du four et
+		--    du présentoir (connexions suivies par Lifecycle, déconnectées au départ / Prestige).
+		GameState.plotsByPlayer[player] = data
+		Lifecycle.trackPlot(
+			data,
+			data.cookPrompt.Triggered:Connect(function(who: Player)
+				OvenService.onCookPrompt(data, who)
+			end)
+		)
+		Lifecycle.trackPlot(
+			data,
+			data.takePrompt.Triggered:Connect(function(who: Player)
+				OvenService.onTakePrompt(data, who)
+			end)
+		)
+
+		-- 4. Le joueur apparaît sur sa parcelle (il y revient à chaque réapparition via PlayerService).
+		if player.Character then
+			PlotService.moveCharacterToPlot(player, player.Character)
+		end
+
+		-- 5. On met à jour les attributs et le décor : le four est prêt.
+		EconomyService.refreshPlayer(player)
+		AmbianceService.applyAmbiance(data, true)
+	end)
+
+	if not ok then
+		local data = GameState.plotsByPlayer[player]
+		GameState.plotsByPlayer[player] = nil
+		if data then
+			PlotService.destroyPlotRuntime(data)
+		end
+		GameState.usedSlots[slot] = nil
+		error(err, 0)
+	end
+end
+
+return PlotService

@@ -1,0 +1,411 @@
+--!strict
+--[[
+	EconomyService (module serveur)
+	Argent et achats du joueur :
+	- chargement / déchargement de la fiche (leaderstats, PlayerStore, rétention, avis, classement, monétisation) ;
+	- attributs du joueur et décor de la parcelle (refreshPlayer) ;
+	- achats d'améliorations (RequestUpgrade) et de recettes / employés (RequestUnlock), décidés par le serveur ;
+	- branchement de MonetizationService (packs de cash, sauvegarde immédiate).
+
+	Tous les handlers passent par NetworkRouter : validation stricte des arguments, anti-spam et
+	verrou « economy » partagé avec PrestigeService (aucun achat ne s'entrelace avec un Prestige).
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Remotes = Shared:WaitForChild("Remotes")
+local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
+local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
+
+local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
+local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
+local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
+local RetentionService = require(script.Parent:WaitForChild("RetentionService"))
+local ReviewService = require(script.Parent:WaitForChild("ReviewService"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
+local GameState = require(script.Parent:WaitForChild("GameState"))
+local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
+local OvenService = require(script.Parent:WaitForChild("OvenService"))
+local SaveService = require(script.Parent:WaitForChild("SaveService"))
+
+-- Rappels fournis par le bootstrap pour éviter les dépendances circulaires.
+export type Hooks = {
+	sendPrestigeState: (player: Player) -> (),
+	applyTerraceLevel: (data: GameState.PlotData, terraceLevel: number) -> (),
+	applyAmbiance: (data: GameState.PlotData, force: boolean?) -> (),
+}
+
+local EconomyService = {}
+
+local hooks: Hooks = {
+	sendPrestigeState = function(_player: Player) end,
+	applyTerraceLevel = function(_data: GameState.PlotData, _terraceLevel: number) end,
+	applyAmbiance = function(_data: GameState.PlotData, _force: boolean?) end,
+}
+local started = false
+
+-- Prix utilisable : un nombre fini et positif (garde-fou contre une Config aberrante).
+local function isUsablePrice(price: number): boolean
+	return price == price and price >= 0 and price ~= math.huge
+end
+
+------------------------------------------------------------------------------
+-- Fiche du joueur : chargement, déchargement, attributs
+------------------------------------------------------------------------------
+
+-- Crée leaderstats + Argent, charge la fiche et les services liés (rétention, avis, classement, monétisation).
+-- Peut céder le pas (DataStore) : renvoie false si le joueur est parti pendant le chargement.
+function EconomyService.loadProfile(player: Player): boolean
+	-- 1. leaderstats : l'argent affiché dans la liste des joueurs.
+	--    Le nom "leaderstats" est obligatoire pour que Roblox l'affiche.
+	local leaderstats = Instance.new("Folder")
+	leaderstats.Name = "leaderstats"
+
+	local money = Instance.new("IntValue")
+	money.Name = "Argent"
+	money.Value = Config.STARTING_MONEY
+	money.Parent = leaderstats
+	leaderstats.Parent = player
+	GameState.moneyByPlayer[player] = money
+
+	-- 2. Charger la fiche du joueur (argent, améliorations, employés, recettes).
+	--    Pendant ce temps, le HUD affiche "Préparation de ta parcelle…".
+	local loadedOk, saved = PlayerStore.load(player)
+
+	-- Le joueur est-il parti pendant le chargement ?
+	if not GameState.moneyByPlayer[player] then
+		if loadedOk then
+			PlayerStore.release(player) -- on retire le verrou posé par le chargement
+		end
+		return false
+	end
+
+	if loadedOk and saved then
+		-- Fiche chargée : on reprend l'argent, les améliorations, les employés et les recettes.
+		money.Value = saved.money
+		GameState.upgradesByPlayer[player] = {
+			oven = saved.upgrades.oven,
+			counter = saved.upgrades.counter,
+			display = saved.upgrades.display,
+			ovenSpeed = saved.upgrades.ovenSpeed,
+			terrace = saved.upgrades.terrace,
+			tips = saved.upgrades.tips,
+		}
+		GameState.employeesByPlayer[player] = { chef = saved.employees.chef, serveur = saved.employees.serveur }
+		GameState.recipesByPlayer[player] = GameState.copyRecipes(saved.recipes)
+		GameState.prestigeByPlayer[player] = {
+			rebirths = saved.prestige.rebirths,
+			stars = saved.prestige.stars,
+			perks = table.clone(saved.prestige.perks),
+		}
+		GameState.saveEnabledByPlayer[player] = true
+		player:SetAttribute("SaveFailed", false)
+		-- Rétention, avis et statistiques (récompense quotidienne, quêtes, réputation, classement).
+		RetentionService.loadPlayer(player, saved.daily, saved.quests)
+		ReviewService.loadPlayer(player, saved.reviews)
+		LeaderboardService.loadPlayer(player, saved.stats)
+	else
+		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
+		GameState.upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
+		GameState.employeesByPlayer[player] = { chef = 0, serveur = 0 }
+		GameState.recipesByPlayer[player] = GameState.makeDefaultRecipes()
+		GameState.prestigeByPlayer[player] = { rebirths = 0, stars = 0, perks = {} }
+		GameState.saveEnabledByPlayer[player] = false
+		-- Le HUD lit cet attribut pour prévenir le joueur.
+		player:SetAttribute("SaveFailed", true)
+		RetentionService.loadPlayer(player, nil, nil)
+		ReviewService.loadPlayer(player, nil)
+		LeaderboardService.loadPlayer(player, nil)
+	end
+
+	MonetizationService.loadPlayer(player)
+	if not GameState.moneyByPlayer[player] then
+		MonetizationService.unloadPlayer(player)
+		RetentionService.unloadPlayer(player)
+		ReviewService.unloadPlayer(player)
+		LeaderboardService.unloadPlayer(player)
+		return false
+	end
+
+	return true
+end
+
+-- Décharge les services liés et efface l'état du joueur (après l'instantané de départ).
+function EconomyService.unloadProfile(player: Player)
+	MonetizationService.unloadPlayer(player)
+	RetentionService.unloadPlayer(player)
+	ReviewService.unloadPlayer(player)
+	LeaderboardService.unloadPlayer(player)
+	GameState.moneyByPlayer[player] = nil
+	GameState.upgradesByPlayer[player] = nil
+	GameState.employeesByPlayer[player] = nil
+	GameState.recipesByPlayer[player] = nil
+	GameState.prestigeByPlayer[player] = nil
+	GameState.saveEnabledByPlayer[player] = nil
+end
+
+-- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
+-- Ne fait rien si le joueur n'est pas (ou plus) chargé.
+function EconomyService.refreshPlayer(player: Player)
+	if not GameState.moneyByPlayer[player] then
+		return
+	end
+
+	-- Recettes débloquées : attributs toujours posés (même sans parcelle) pour la boutique.
+	local recipes = GameState.getRecipes(player)
+	for _, recipeId in Config.RECIPE_IDS do
+		player:SetAttribute("Recipe_" .. recipeId, recipes[recipeId] == true)
+	end
+
+	-- Prestige : attributs toujours posés (lus par le HUD, le panneau Prestige et les cosmétiques).
+	local prestige = GameState.getPrestige(player)
+	player:SetAttribute("Rebirths", prestige.rebirths)
+	player:SetAttribute("PrestigeStars", prestige.stars)
+	player:SetAttribute("PrestigeMultiplier", math.floor(Config.getPrestigeRevenueMultiplier(prestige.rebirths) * 100 + 0.5))
+	for _, perkId in Config.PRESTIGE_PERK_IDS do
+		player:SetAttribute("Perk_" .. perkId, Config.getPrestigePerkLevel(prestige.perks, perkId))
+	end
+
+	local data = GameState.plotsByPlayer[player]
+	if not data then
+		-- En attente de parcelle : aucun four prêt.
+		player:SetAttribute("OvenLevel", 0)
+		player:SetAttribute("CounterLevel", 0)
+		player:SetAttribute("DisplayLevel", 0)
+		player:SetAttribute("OvenSpeedLevel", 0)
+		player:SetAttribute("TerraceLevel", 0)
+		player:SetAttribute("TipsLevel", 0)
+		player:SetAttribute("Employee_chef", 0)
+		player:SetAttribute("Employee_serveur", 0)
+		player:SetAttribute("ReadyPizzas", 0)
+		player:SetAttribute("PendingOrders", 0)
+		player:SetAttribute("VipOrders", 0)
+		player:SetAttribute("Cooking", "")
+		return
+	end
+
+	local upgrades = GameState.getUpgrades(player)
+	player:SetAttribute("OvenLevel", upgrades.oven)
+	player:SetAttribute("CounterLevel", upgrades.counter)
+	player:SetAttribute("DisplayLevel", upgrades.display)
+	player:SetAttribute("OvenSpeedLevel", upgrades.ovenSpeed)
+	player:SetAttribute("TerraceLevel", upgrades.terrace)
+	player:SetAttribute("TipsLevel", upgrades.tips)
+	local employees = GameState.getEmployees(player)
+	player:SetAttribute("Employee_chef", employees.chef)
+	player:SetAttribute("Employee_serveur", employees.serveur)
+	-- Enseigne : skin de Prestige (dorée / néon) et numéro de franchise.
+	local ovenModel = data.model:FindFirstChild("Oven")
+	if ovenModel then
+		ovenModel:SetAttribute("SignSkin", Config.getPrestigeSignSkin(prestige.perks))
+		ovenModel:SetAttribute("Rebirths", prestige.rebirths)
+	end
+	PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
+	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, GameState.makePlotUpgrades(player))
+	OvenService.refreshOven(data)
+end
+
+------------------------------------------------------------------------------
+-- Achat d'une amélioration (demandé par le client, décidé par le serveur)
+------------------------------------------------------------------------------
+
+local function handleUpgradeRequest(player: Player, id: string)
+	-- 1. Ce joueur a-t-il une parcelle ?
+	local data = GameState.plotsByPlayer[player]
+	if not data then
+		return
+	end
+
+	-- 2. Identifiant connu (déjà validé par NetworkRouter) et niveau maximal.
+	local maxLevel = GameState.getMaxLevel(id)
+	if not maxLevel then
+		return
+	end
+
+	-- 3. Le joueur doit rester près de sa parcelle pour acheter.
+	if not GameState.isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+		return
+	end
+
+	-- 4. Le serveur vérifie le niveau maximal et calcule le prix lui-même.
+	local upgrades = GameState.getUpgrades(player)
+	local level = GameState.getUpgradeLevel(upgrades, id)
+	if level >= maxLevel then
+		return
+	end
+	local price = GameState.getUpgradePrice(id, level)
+	if not isUsablePrice(price) then
+		return
+	end
+	local money = GameState.moneyByPlayer[player]
+	if not money then
+		return
+	end
+
+	-- 5. Le joueur a-t-il assez d'argent ?
+	if money.Value < price then
+		return
+	end
+
+	-- 6. Achat accepté (sous verrou « economy ») : on retire l'argent et on améliore l'axe choisi.
+	money.Value -= price
+	GameState.setUpgradeLevel(upgrades, id, level + 1)
+	-- Terrasse : on construit la nouvelle table et on ajoute sa place pour les clients.
+	if id == "terrace" then
+		hooks.applyTerraceLevel(data, upgrades.terrace)
+	end
+	EconomyService.refreshPlayer(player)
+	-- La déco change avec les améliorations : on recalcule l'ambiance et les prérequis de prestige.
+	hooks.applyAmbiance(data)
+	hooks.sendPrestigeState(player)
+	-- Quête du jour « Acheter des améliorations ».
+	RetentionService.addProgress(player, "upgrade", 1)
+end
+
+------------------------------------------------------------------------------
+-- Déblocage d'une recette ou achat / amélioration d'un employé
+------------------------------------------------------------------------------
+
+local function handleUnlockRequest(player: Player, kind: string, id: string)
+	-- 1. Parcelle possédée et argent disponible.
+	local data = GameState.plotsByPlayer[player]
+	if not data then
+		return
+	end
+	local money = GameState.moneyByPlayer[player]
+	if not money then
+		return
+	end
+
+	-- 2. Le joueur doit rester près de sa parcelle pour acheter.
+	if not GameState.isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+		return
+	end
+
+	if kind == "recipe" then
+		-- 3a. Recette : identifiant connu, pas déjà débloquée, prix serveur, argent suffisant.
+		local recipe = Config.getRecipe(id)
+		if not recipe or recipe.unlockCost <= 0 then
+			return
+		end
+		local recipes = GameState.getRecipes(player)
+		if recipes[id] == true then
+			return
+		end
+		if money.Value < recipe.unlockCost then
+			return
+		end
+		money.Value -= recipe.unlockCost
+		recipes[id] = true
+		-- Les prochains clients pourront commander ce plat.
+		CustomerService.setOrders(data.session, Config.getUnlockedOrders(recipes))
+		EconomyService.refreshPlayer(player)
+		-- Nouvelle recette = nouvelle déco : on recalcule l'ambiance.
+		hooks.applyAmbiance(data)
+		return
+	end
+
+	if kind == "employee" then
+		-- 3b. Employé : identifiant connu, niveau < max, prix serveur, argent suffisant.
+		local def = Config.getEmployee(id)
+		if not def then
+			return
+		end
+		local employees = GameState.getEmployees(player)
+		local level = GameState.getEmployeeLevel(employees, id)
+		if level >= def.maxLevel then
+			return
+		end
+		local price = Config.getEmployeeUpgradeCost(id, level)
+		if not isUsablePrice(price) or money.Value < price then
+			return
+		end
+		money.Value -= price
+		GameState.setEmployeeLevel(employees, id, level + 1)
+		EmployeeService.setEmployeeLevel(data.employeeSession, id, level + 1)
+		EconomyService.refreshPlayer(player)
+		return
+	end
+end
+
+------------------------------------------------------------------------------
+-- Initialisation : monétisation + RemoteEvents (via NetworkRouter)
+------------------------------------------------------------------------------
+
+function EconomyService.init(newHooks: Hooks)
+	if started then
+		return
+	end
+	started = true
+	hooks = newHooks
+
+	MonetizationService.init({
+		grantCash = function(player: Player, amount: number): boolean
+			if not GameState.moneyByPlayer[player] then
+				return false
+			end
+			if type(amount) ~= "number" or amount ~= amount or amount <= 0 or amount == math.huge then
+				return false
+			end
+			GameState.addMoney(player, amount)
+			return true
+		end,
+		savePlayer = function(player: Player): boolean
+			local snapshot = SaveService.buildSnapshot(player)
+			return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
+		end,
+	})
+
+	-- Améliorations : une seule chaîne courte et sûre, identifiant connu de Config.
+	NetworkRouter.register({
+		name = "RequestUpgrade",
+		remote = RequestUpgrade,
+		cooldown = Config.UPGRADE_COOLDOWN,
+		lock = "economy",
+		validate = function(_player: Player, args: NetworkRouter.Args): { any }?
+			local id = NetworkRouter.singleStringArg(args)
+			if id == nil or GameState.getMaxLevel(id) == nil then
+				return nil
+			end
+			return { id }
+		end,
+		handler = function(player: Player, id: any)
+			handleUpgradeRequest(player, id :: string)
+		end,
+	})
+
+	-- Recettes / employés : exactement deux chaînes (« recipe » ou « employee », puis un identifiant connu).
+	NetworkRouter.register({
+		name = "RequestUnlock",
+		remote = RequestUnlock,
+		cooldown = Config.UPGRADE_COOLDOWN,
+		lock = "economy",
+		validate = function(_player: Player, args: NetworkRouter.Args): { any }?
+			local kind, id = NetworkRouter.stringPair(args)
+			if kind == nil or id == nil then
+				return nil
+			end
+			if kind == "recipe" then
+				local recipe = Config.getRecipe(id)
+				if recipe == nil or recipe.unlockCost <= 0 then
+					return nil
+				end
+			elseif kind == "employee" then
+				if Config.getEmployee(id) == nil then
+					return nil
+				end
+			else
+				return nil
+			end
+			return { kind, id }
+		end,
+		handler = function(player: Player, kind: any, id: any)
+			handleUnlockRequest(player, kind :: string, id :: string)
+		end,
+	})
+end
+
+return EconomyService

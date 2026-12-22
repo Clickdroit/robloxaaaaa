@@ -1,0 +1,663 @@
+--!strict
+--[[
+	OvenService (module serveur)
+	Four, présentoir, pizzas en main et service des clients :
+	- suit la cuisson (une seule pizza à la fois par four), les pizzas prêtes et les tickets pris ;
+	- met à jour le présentoir, les invitations du four et le bandeau d'état (refreshOven) ;
+	- valide les interactions du propriétaire : cuisiner, récupérer, servir ;
+	- calcule et retient le paiement côté serveur, puis le verse à la fin du repas ;
+	- fournit les rappels utilisés par CustomerService, EmployeeService et PlotService.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Remotes = Shared:WaitForChild("Remotes")
+local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
+
+local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
+local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
+local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
+local EventService = require(script.Parent:WaitForChild("EventService"))
+local RetentionService = require(script.Parent:WaitForChild("RetentionService"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
+local GameState = require(script.Parent:WaitForChild("GameState"))
+local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
+
+local OvenService = {}
+
+local cookingLoopStarted = false
+
+-- Couleurs de la pizza tenue en main (Tool).
+local COLOR_TOOL_PIZZA = Color3.fromRGB(240, 150, 50)
+local COLOR_TOOL_TOPPING = Color3.fromRGB(190, 40, 30)
+
+------------------------------------------------------------------------------
+-- Four : commandes, cuisson, présentoir et invitations
+------------------------------------------------------------------------------
+
+-- Vrai si ce numéro de client est déjà en cuisson dans le four.
+local function isTicketCooking(data: GameState.PlotData, ticketId: number): boolean
+	local job = data.cooking
+	return job ~= nil and job.ticketId == ticketId
+end
+
+-- Vrai si la pizza de ce numéro de client est déjà prête sur le présentoir.
+local function isTicketReady(data: GameState.PlotData, ticketId: number): boolean
+	for _, ready in data.readyPizzas do
+		if ready.ticketId == ticketId then
+			return true
+		end
+	end
+	return false
+end
+
+-- Cherche une pizza (Tool) tenue en main ou rangée dans le sac du joueur.
+-- Si ticketId est fourni, seule la pizza de ce numéro de client est retenue.
+local function findPizzaTool(player: Player, ticketId: number?): Tool?
+	local function matches(child: Instance): boolean
+		if not child:IsA("Tool") then
+			return false
+		end
+		local ticket = child:GetAttribute("PizzaTicket")
+		if ticket == nil then
+			return false
+		end
+		return ticketId == nil or ticket == ticketId
+	end
+
+	local character = player.Character
+	if character then
+		for _, child in character:GetChildren() do
+			if matches(child) then
+				return child :: Tool
+			end
+		end
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if backpack then
+		for _, child in backpack:GetChildren() do
+			if matches(child) then
+				return child :: Tool
+			end
+		end
+	end
+	return nil
+end
+
+-- Cherche le plus ancien client encore à servir qui n'est ni en cuisson, ni prêt, ni déjà en main.
+function OvenService.findPendingCustomer(data: GameState.PlotData): CustomerService.Customer?
+	local best: CustomerService.Customer? = nil
+	for _, customer in CustomerService.getCustomers(data.session) do
+		if customer.alive and (customer.state == "walking" or customer.state == "waiting") then
+			-- Pizza prise en main puis perdue (mort du personnage) : le client redevient prioritaire.
+			-- (Une pizza portée par le Serveur PNJ reste prise en charge : on ne la recuit pas.)
+			if
+				data.takenTickets[customer.ticketId]
+				and data.waiterTickets[customer.ticketId] ~= true
+				and findPizzaTool(data.owner, customer.ticketId) == nil
+			then
+				data.takenTickets[customer.ticketId] = nil
+			end
+			local busy = isTicketCooking(data, customer.ticketId)
+				or isTicketReady(data, customer.ticketId)
+				or data.takenTickets[customer.ticketId] == true
+			if not busy then
+				if best == nil or customer.ticketId < best.ticketId then
+					best = customer
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- Texte du bandeau d'état posé au-dessus de la bouche du four.
+local function makeStatusText(data: GameState.PlotData, capacity: number, pending: CustomerService.Customer?): string
+	local job = data.cooking
+	if job then
+		return string.format("Cuisson : %s · %s", job.order.name, Config.formatInterval(job.remainingTenths))
+	end
+	local readyCount = #data.readyPizzas
+	if readyCount > 0 then
+		local names: { string } = {}
+		for _, ready in data.readyPizzas do
+			table.insert(names, ready.order.name)
+		end
+		return string.format("À récupérer (%d/%d) : %s", readyCount, capacity, table.concat(names, ", "))
+	end
+	if pending then
+		return string.format("Commande : %s · à cuire au four", pending.order.name)
+	end
+	return "Aucune commande en attente"
+end
+
+-- Met à jour le présentoir, les invitations du four et son bandeau d'état.
+function OvenService.refreshOven(data: GameState.PlotData)
+	local player = data.owner
+	local upgrades = GameState.getUpgrades(player)
+	local capacity = Config.getMaxReady(upgrades.display)
+	local readyCount = #data.readyPizzas
+	local pending = OvenService.findPendingCustomer(data)
+	local pendingCount = 0
+	local vipCount = 0
+	for _, customer in CustomerService.getCustomers(data.session) do
+		if customer.alive and (customer.state == "walking" or customer.state == "waiting") then
+			pendingCount += 1
+			if customer.vip then
+				vipCount += 1
+			end
+		end
+	end
+
+	-- 1. Présentoir : seules les pizzas prêtes sont visibles, aux couleurs de leur commande.
+	player:SetAttribute("ReadyPizzas", readyCount)
+	player:SetAttribute("PendingOrders", pendingCount)
+	player:SetAttribute("VipOrders", vipCount)
+	-- Commande en cours de cuisson ("" si le four est libre) : utile au guide visuel du client.
+	player:SetAttribute("Cooking", if data.cooking then data.cooking.order.name else "")
+	for index, pizza in data.pizzas do
+		local ready = data.readyPizzas[index]
+		PlotBuilder.setPizzaVisible(pizza, ready ~= nil)
+		if ready then
+			PlotBuilder.setPizzaOrder(pizza, ready.order.id)
+		end
+	end
+
+	-- 2. Invitation « Cuisiner » sur le four.
+	local canCook = data.cooking == nil and readyCount < capacity and pending ~= nil
+	data.cookPrompt.Enabled = canCook
+	data.cookPrompt.ActionText = "Cuisiner"
+	if pending and data.cooking == nil then
+		data.cookPrompt.ObjectText = pending.order.name
+	elseif data.cooking then
+		data.cookPrompt.ObjectText = data.cooking.order.name
+	else
+		data.cookPrompt.ObjectText = "Pizza"
+	end
+
+	-- 3. Invitation « Récupérer » sur le présentoir.
+	local nextReady = data.readyPizzas[1]
+	data.takePrompt.Enabled = nextReady ~= nil
+	data.takePrompt.ActionText = "Récupérer"
+	if nextReady then
+		data.takePrompt.ObjectText = nextReady.order.name
+	else
+		data.takePrompt.ObjectText = "Pizza"
+	end
+
+	-- 4. Bandeau d'état au-dessus du four.
+	data.statusLabel.Text = makeStatusText(data, capacity, pending)
+end
+
+-- Lance la cuisson d'une commande au four (utilisé par le joueur et par le Chef).
+-- Vérifie que le four est libre, que le présentoir a de la place et que le client
+-- n'est pas déjà en cuisson, prêt ou en train d'être servi. Renvoie true si la cuisson démarre.
+function OvenService.startCookingJob(data: GameState.PlotData, ticketId: number, order: Config.Order): boolean
+	if data.cooking ~= nil then
+		return false
+	end
+	local upgrades = GameState.getUpgrades(data.owner)
+	local capacity = Config.getMaxReady(upgrades.display)
+	if #data.readyPizzas >= capacity then
+		return false
+	end
+	if isTicketCooking(data, ticketId) or isTicketReady(data, ticketId) or data.takenTickets[ticketId] == true then
+		return false
+	end
+	data.cooking = {
+		ticketId = ticketId,
+		order = order,
+		remainingTenths = math.max(
+			1,
+			math.floor(
+				Config.getCookTenths(order, upgrades.counter, upgrades.ovenSpeed)
+						* MonetizationService.getCookTimeMultiplier(data.owner)
+						* RetentionService.getCookTimeMultiplier(data.owner)
+						* Config.getPrestigeCookTimeMultiplier(GameState.getPrestige(data.owner).perks)
+					+ 0.5
+			)
+		),
+	}
+	OvenService.refreshOven(data)
+	return true
+end
+
+-- Cherche le client vivant portant ce numéro de ticket (nil s'il est déjà parti).
+local function findCustomerByTicket(data: GameState.PlotData, ticketId: number): CustomerService.Customer?
+	for _, customer in CustomerService.getCustomers(data.session) do
+		if customer.alive and customer.ticketId == ticketId then
+			return customer
+		end
+	end
+	return nil
+end
+
+-- Cherche une pizza prête dont le client attend encore (pour le Serveur PNJ).
+-- Renvoie le ticket, la commande et la position d'approche du client.
+function OvenService.findDeliverable(data: GameState.PlotData): EmployeeService.DeliverableOrder?
+	for _, ready in data.readyPizzas do
+		if data.takenTickets[ready.ticketId] ~= true then
+			for _, customer in CustomerService.getCustomers(data.session) do
+				if
+					customer.alive
+					and customer.state == "waiting"
+					and customer.ticketId == ready.ticketId
+					and customer.order.id == ready.order.id
+				then
+					local pos = customer.root.Position
+					return {
+						ticketId = ready.ticketId,
+						order = ready.order,
+						target = Vector3.new(pos.X, 0, pos.Z + 1.7),
+					}
+				end
+			end
+		end
+	end
+	return nil
+end
+
+-- Retire du présentoir la pizza d'un client pour que le Serveur PNJ la porte.
+-- Renvoie false si la pizza n'y est plus (le joueur l'a prise entre-temps).
+function OvenService.takeReadyForEmployee(data: GameState.PlotData, ticketId: number): boolean
+	if data.takenTickets[ticketId] == true then
+		return false
+	end
+	for index, ready in data.readyPizzas do
+		if ready.ticketId == ticketId then
+			table.remove(data.readyPizzas, index)
+			data.takenTickets[ticketId] = true
+			data.waiterTickets[ticketId] = true
+			OvenService.refreshOven(data)
+			return true
+		end
+	end
+	return false
+end
+
+-- Sert un client qui attend (joueur ou Serveur PNJ) : calcule le paiement côté serveur,
+-- lance le repas et retient le paiement jusqu'à la fin du repas.
+-- Renvoie false si le client n'est plus en attente.
+local function completeServe(data: GameState.PlotData, customer: CustomerService.Customer): boolean
+	if not customer.alive or customer.state ~= "waiting" then
+		return false
+	end
+	local who = data.owner
+
+	-- Prix et pourboire : four, « Pourboires », Rush du Midi / Soirée VIP, bonus quotidien,
+	-- réputation (avis + ambiance), perk de Prestige, puis Critique Culinaire (×3).
+	local upgrades = GameState.getUpgrades(who)
+	local prestige = GameState.getPrestige(who)
+	local serviceOutcome = Config.getServiceOutcomeScore(customer.remainingPatience, customer.patienceSeconds)
+	local price = Config.getOrderPrice(customer.order, upgrades.oven)
+	local baseTip = Config.getTip(customer.remainingPatience, customer.patienceSeconds)
+	local tipMultiplier = Config.getTipMultiplier(upgrades.tips)
+		* EventService.getTipMultiplier()
+		* RetentionService.getTipMultiplier(who)
+		* LeaderboardService.getReputationMultiplier(who)
+		* Config.getPrestigeTipMultiplier(prestige.perks)
+	local tip = math.floor(baseTip * tipMultiplier + 0.5)
+	if
+		customer.critic
+		and customer.patienceSeconds > 0
+		and customer.remainingPatience / customer.patienceSeconds > Config.Events.criticPatienceThreshold
+	then
+		price *= Config.Events.criticPayMultiplier
+		tip *= Config.Events.criticPayMultiplier
+	end
+
+	if not CustomerService.serve(data.session, customer) then
+		return false
+	end
+	data.takenTickets[customer.ticketId] = nil
+	data.waiterTickets[customer.ticketId] = nil
+	-- Revenus : multiplicateur permanent de Prestige (Rebirths) × gamepasses / Rush Hour.
+	local payoutMultiplier = Config.getPrestigeRevenueMultiplier(prestige.rebirths)
+		* MonetizationService.getCashMultiplier(who)
+	data.payments[customer.ticketId] = {
+		player = who,
+		amount = math.floor((price + tip) * payoutMultiplier + 0.5),
+		price = math.floor(price * payoutMultiplier + 0.5),
+		tip = math.floor(tip * payoutMultiplier + 0.5),
+		vip = customer.vip or customer.critic,
+	}
+	-- Ambiance : la vitesse de service de ce client compte pour la note et les pourboires futurs.
+	AmbianceService.recordOutcome(data, serviceOutcome)
+	OvenService.refreshOven(data)
+	return true
+end
+
+-- Sert le client correspondant au ticket pour le Serveur PNJ (la pizza a déjà été prise).
+function OvenService.deliverForEmployee(data: GameState.PlotData, ticketId: number): boolean
+	if data.takenTickets[ticketId] ~= true then
+		return false
+	end
+	local customer = findCustomerByTicket(data, ticketId)
+	if not customer then
+		data.takenTickets[ticketId] = nil
+		data.waiterTickets[ticketId] = nil
+		return false
+	end
+	return completeServe(data, customer)
+end
+
+------------------------------------------------------------------------------
+-- Pizza en main (Tool) : création, recherche et retrait
+------------------------------------------------------------------------------
+
+-- Crée le Tool « Pizza <commande> » que le propriétaire tient en main.
+local function createPizzaTool(order: Config.Order, ticketId: number, ownerUserId: number): Tool
+	local tool = Instance.new("Tool")
+	tool.Name = "Pizza " .. order.name
+	tool.ToolTip = order.name .. " — à servir au client"
+	tool.RequiresHandle = true
+	tool.CanBeDropped = false
+	tool:SetAttribute("PizzaTicket", ticketId)
+	tool:SetAttribute("PizzaOrder", order.id)
+	tool:SetAttribute("PizzaOwner", ownerUserId)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Size = Vector3.new(0.28, 1.7, 1.7)
+	handle.Shape = Enum.PartType.Cylinder
+	handle.Color = COLOR_TOOL_PIZZA
+	handle.Material = Enum.Material.SmoothPlastic
+	handle.TopSurface = Enum.SurfaceType.Smooth
+	handle.BottomSurface = Enum.SurfaceType.Smooth
+	handle.CanCollide = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	-- Trois pepperonis soudés sur le dessus de la pizza.
+	local toppings = {
+		Vector3.new(0.17, 0.35, 0.2),
+		Vector3.new(0.17, -0.3, 0.25),
+		Vector3.new(0.17, 0.0, -0.4),
+	}
+	for index, offset in toppings do
+		local topping = Instance.new("Part")
+		topping.Name = "Topping" .. index
+		topping.Size = Vector3.new(0.14, 0.4, 0.4)
+		topping.Shape = Enum.PartType.Ball
+		topping.Color = COLOR_TOOL_TOPPING
+		topping.Material = Enum.Material.SmoothPlastic
+		topping.TopSurface = Enum.SurfaceType.Smooth
+		topping.BottomSurface = Enum.SurfaceType.Smooth
+		topping.Anchored = false
+		topping.CanCollide = false
+		topping.CanTouch = false
+		topping.CanQuery = false
+		topping.Massless = true
+		topping.CFrame = handle.CFrame * CFrame.new(offset)
+		topping.Parent = tool
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = handle
+		weld.Part1 = topping
+		weld.Parent = topping
+	end
+
+	-- On tient la pizza à plat, légèrement devant la main.
+	tool.Grip = CFrame.new(0, -0.45, -0.55) * CFrame.Angles(0, 0, math.rad(90))
+	return tool
+end
+
+-- Retire de force la pizza d'un client qui vient de partir (main et sac).
+local function removePizzaTool(player: Player, ticketId: number)
+	while true do
+		local tool = findPizzaTool(player, ticketId)
+		if not tool then
+			break
+		end
+		tool:Destroy()
+	end
+end
+
+-- Retire toutes les pizzas tenues par un joueur (reset de Prestige).
+function OvenService.removeAllPizzaTools(player: Player)
+	while true do
+		local tool = findPizzaTool(player)
+		if not tool then
+			break
+		end
+		tool:Destroy()
+	end
+end
+
+-- Donne la pizza cuite au joueur et l'équipe directement dans sa main.
+-- Renvoie false si le joueur n'a ni personnage ni sac (la pizza reste alors sur le présentoir).
+local function givePizzaTool(player: Player, ready: GameState.ReadyPizza): boolean
+	local character = player.Character
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not character and not backpack then
+		return false
+	end
+
+	local tool = createPizzaTool(ready.order, ready.ticketId, player.UserId)
+	if backpack then
+		tool.Parent = backpack
+	end
+	if character then
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid and backpack then
+			humanoid:EquipTool(tool)
+		elseif tool.Parent == nil then
+			tool.Parent = character
+		end
+	end
+	return true
+end
+
+------------------------------------------------------------------------------
+-- Interactions du four et des clients (toujours validées côté serveur)
+------------------------------------------------------------------------------
+
+-- Invitation « Cuisiner » : lance la cuisson de la commande suivante.
+function OvenService.onCookPrompt(data: GameState.PlotData, who: Player)
+	-- 1. Seul le propriétaire de cette parcelle peut utiliser son four.
+	if GameState.plotsByPlayer[who] ~= data then
+		return
+	end
+
+	-- 2. Le joueur doit être vivant et près du four (position venue du serveur).
+	if not GameState.isPlayerNear(who, data.cookAnchor.Position, Config.OVEN_INTERACT_DISTANCE) then
+		return
+	end
+
+	-- 3. Anti-spam.
+	local now = os.clock()
+	if now - data.lastCookAction < Config.OVEN_ACTION_COOLDOWN then
+		return
+	end
+
+	-- 4. Il faut un client en attente dont la commande n'est ni en cuisson ni prête.
+	local customer = OvenService.findPendingCustomer(data)
+	if not customer then
+		return
+	end
+
+	-- 5. Cuisson acceptée : le temps vient de Config (comptoir, Four rapide).
+	if not OvenService.startCookingJob(data, customer.ticketId, customer.order) then
+		return
+	end
+	data.lastCookAction = now
+end
+
+-- Invitation « Récupérer » : donne la première pizza prête au propriétaire.
+function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
+	if GameState.plotsByPlayer[who] ~= data then
+		return
+	end
+	if not GameState.isPlayerNear(who, data.takeAnchor.Position, Config.OVEN_INTERACT_DISTANCE) then
+		return
+	end
+	local now = os.clock()
+	if now - data.lastTakeAction < Config.OVEN_ACTION_COOLDOWN then
+		return
+	end
+
+	local ready = data.readyPizzas[1]
+	if not ready then
+		return
+	end
+
+	-- Une seule pizza à la fois dans les mains (il faut servir celle-ci avant d'en reprendre une).
+	if findPizzaTool(who) ~= nil then
+		return
+	end
+	if not givePizzaTool(who, ready) then
+		return
+	end
+	table.remove(data.readyPizzas, 1)
+	data.takenTickets[ready.ticketId] = true
+	data.lastTakeAction = now
+	OvenService.refreshOven(data)
+end
+
+-- Invitation « Servir » d'un client : vérifie tout, puis lance le repas.
+function OvenService.onServeRequested(data: GameState.PlotData, customer: CustomerService.Customer, who: Player)
+	-- 1. Propriétaire de la parcelle, client bien en attente à sa place.
+	if GameState.plotsByPlayer[who] ~= data then
+		return
+	end
+	if not customer.alive or customer.state ~= "waiting" then
+		return
+	end
+
+	-- 2. Distance entre le joueur et le client (position du client côté serveur).
+	if not GameState.isPlayerNear(who, customer.root.Position, Config.SERVE_DISTANCE) then
+		return
+	end
+
+	-- 3. Anti-spam.
+	local now = os.clock()
+	if now - data.lastServeAction < Config.SERVE_ACTION_COOLDOWN then
+		return
+	end
+
+	-- 4. La pizza doit être tenue en main et correspondre exactement à la commande du client.
+	local character = who.Character
+	local tool = if character then character:FindFirstChildOfClass("Tool") else nil
+	if not tool then
+		return
+	end
+	if tool:GetAttribute("PizzaTicket") ~= customer.ticketId then
+		return
+	end
+	if tool:GetAttribute("PizzaOrder") ~= customer.order.id then
+		return
+	end
+	if tool:GetAttribute("PizzaOwner") ~= who.UserId then
+		return
+	end
+	data.lastServeAction = now
+
+	-- 5. Paiement calculé et retenu côté serveur ; il sera versé à la fin du repas.
+	if not completeServe(data, customer) then
+		return
+	end
+	tool:Destroy()
+end
+
+-- Fin du repas : le client paie le prix + le pourboire (décidé par le serveur).
+function OvenService.onEatingFinished(data: GameState.PlotData, customer: CustomerService.Customer)
+	local payment = data.payments[customer.ticketId]
+	if not payment then
+		return
+	end
+	data.payments[customer.ticketId] = nil
+	if GameState.plotsByPlayer[payment.player] ~= data then
+		return
+	end
+	GameState.addMoney(payment.player, payment.amount)
+	-- Quêtes du jour (servir une pizza, encaisser) et chiffre d'affaires du classement.
+	RetentionService.addProgress(payment.player, "serve", 1)
+	RetentionService.addProgress(payment.player, "earn", payment.amount)
+	LeaderboardService.addRevenue(payment.player, payment.amount)
+	-- Prévient le client du propriétaire pour les effets de gain (texte 3D + particules).
+	SaleCompleted:FireClient(
+		payment.player,
+		payment.amount,
+		payment.price,
+		payment.tip,
+		payment.vip,
+		customer.root.Position
+	)
+end
+
+-- Le client libère sa place : "served" (repas terminé) ou "timeout" (patience écoulée).
+function OvenService.onCustomerRemoved(data: GameState.PlotData, customer: CustomerService.Customer, reason: string)
+	local ticketId = customer.ticketId
+	data.takenTickets[ticketId] = nil
+	data.waiterTickets[ticketId] = nil
+	if reason == "timeout" then
+		-- Client parti sans payer : on annule sa cuisson, sa pizza prête et la pizza tenue en main.
+		if data.cooking and data.cooking.ticketId == ticketId then
+			data.cooking = nil
+		end
+		for index = #data.readyPizzas, 1, -1 do
+			if data.readyPizzas[index].ticketId == ticketId then
+				table.remove(data.readyPizzas, index)
+			end
+		end
+		removePizzaTool(data.owner, ticketId)
+		data.payments[ticketId] = nil
+		-- Client parti sans payer : la vitesse de service et la propreté de la note baissent.
+		AmbianceService.recordOutcome(data, 0)
+	elseif reason == "served" then
+		-- Un client qui a mangé à une table laisse ses assiettes : à débarrasser pour la propreté.
+		if customer.spot.kind == "table" then
+			local tableName = customer.spot.marker:GetAttribute("TableName")
+			if type(tableName) == "string" then
+				AmbianceService.markTableDirty(data, tableName)
+			end
+		end
+	end
+	if GameState.plotsByPlayer[data.owner] == data then
+		OvenService.refreshOven(data)
+	end
+end
+
+------------------------------------------------------------------------------
+-- Boucle de cuisson : un tic = Config.PRODUCTION_TICK (0,1 s) = un dixième de seconde
+------------------------------------------------------------------------------
+
+function OvenService.startCookingLoop()
+	if cookingLoopStarted then
+		return
+	end
+	cookingLoopStarted = true
+
+	task.spawn(function()
+		while true do
+			task.wait(Config.PRODUCTION_TICK)
+
+			for _, data in GameState.plotsByPlayer do
+				local job = data.cooking
+				if job then
+					job.remainingTenths -= 1
+					if job.remainingTenths <= 0 then
+						-- Pizza cuite : elle rejoint le présentoir, prête à être récupérée.
+						job.remainingTenths = 0
+						data.cooking = nil
+						table.insert(data.readyPizzas, { ticketId = job.ticketId, order = job.order })
+						if GameState.plotsByPlayer[data.owner] == data then
+							OvenService.refreshOven(data)
+						end
+					else
+						-- Le bandeau du four affiche le temps restant.
+						local text =
+							string.format("Cuisson : %s · %s", job.order.name, Config.formatInterval(job.remainingTenths))
+						if data.statusLabel.Text ~= text then
+							data.statusLabel.Text = text
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+return OvenService
