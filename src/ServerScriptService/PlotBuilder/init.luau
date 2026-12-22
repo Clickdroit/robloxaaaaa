@@ -14,10 +14,15 @@
 	Il ne décide de rien : l'argent et les achats sont gérés par TycoonServer.
 ]]
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+
 local Common = require(script:WaitForChild("Common"))
 local Decor = require(script:WaitForChild("Decor"))
 local Oven = require(script:WaitForChild("Oven"))
 local Terrace = require(script:WaitForChild("Terrace"))
+local CustomerSpots = require(script:WaitForChild("CustomerSpots"))
 
 local PLOT_TOP = Common.PLOT_TOP
 local SPAWN_Z = Common.SPAWN_Z
@@ -29,6 +34,7 @@ export type Upgrades = Common.Upgrades
 
 PlotBuilder.makeSignText = Oven.makeSignText
 PlotBuilder.setPizzaVisible = Oven.setPizzaVisible
+PlotBuilder.setPizzaOrder = Oven.setPizzaOrder
 PlotBuilder.updateOvenLook = Oven.updateOvenLook
 
 -- Construit la parcelle complète autour de "center", avec les niveaux du joueur.
@@ -50,14 +56,30 @@ function PlotBuilder.buildPlot(
 	Decor.buildPergolas(plot, center)
 	Decor.buildEntranceGate(plot, center)
 
-	-- 3. Comptoir de service (droite) et terrasse bistrot (gauche).
+	-- 3. Comptoir de service (droite) et terrasse bistrot (gauche) : 2 tables au niveau 1,
+	--    puis une table de plus par niveau de l'amélioration « Terrasse ».
 	Decor.buildCounter(plot, center)
-	Terrace.buildDiningTerrace(plot, center)
+	local terraceLevel = if upgrades.terrace then upgrades.terrace else 1
+	Terrace.buildDiningTerrace(plot, center, Config.getTerraceTables(terraceLevel))
 
 	-- 4. Le four à pizza napolitain (au centre de la cour cuisine).
 	local visuals = Oven.createOven(plot, center, ownerName, upgrades)
 
+	-- 5. Repères d'accueil des clients (entrée, comptoir, tables de la terrasse).
+	CustomerSpots.build(plot, center)
+
 	return plot, visuals
+end
+
+-- Ajoute une table de terrasse (amélioration « Terrasse ») et son repère client.
+-- Renvoie true si la table a bien été ajoutée (false si elle existe déjà ou index inconnu).
+function PlotBuilder.addDiningTable(plot: Model, center: Vector3, index: number): boolean
+	local tableModel = Terrace.buildDiningTable(plot, center, index)
+	if not tableModel then
+		return false
+	end
+	CustomerSpots.addTableSpot(plot, tableModel, index)
+	return true
 end
 
 -- Position où le joueur apparaît sur sa parcelle (devant le four).

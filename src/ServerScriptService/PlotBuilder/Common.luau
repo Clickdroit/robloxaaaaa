@@ -16,11 +16,17 @@ export type Upgrades = {
 	oven: number,
 	counter: number,
 	display: number,
+	terrace: number?, -- niveau de l'amélioration « Terrasse » (1 par défaut, facultatif)
 }
 
 export type PlotVisuals = {
 	signLabel: TextLabel,
-	prompt: ProximityPrompt,
+	prompt: ProximityPrompt, -- alias de cookPrompt (compatibilité)
+	cookPrompt: ProximityPrompt,
+	takePrompt: ProximityPrompt,
+	cookAnchor: BasePart,
+	takeAnchor: BasePart,
+	statusLabel: TextLabel,
 	pizzas: { Model },
 }
 

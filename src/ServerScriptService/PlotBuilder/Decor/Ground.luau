@@ -37,11 +37,12 @@ function Ground.buildGround(plot: Model, center: Vector3)
 		COLOR_KITCHEN_FLOOR,
 		Enum.Material.Cobblestone
 	)
+	-- Terrasse bois : prolongée vers l'avant pour accueillir la 3e table de l'amélioration « Terrasse ».
 	Common.createPart(
 		plot,
 		"DiningDeck",
-		Vector3.new(9.2, 0.04, 18.2),
-		center + Vector3.new(-10.8, PLOT_TOP + 0.02, -6.3),
+		Vector3.new(9.2, 0.04, 23.8),
+		center + Vector3.new(-10.8, PLOT_TOP + 0.02, -3.5),
 		COLOR_PATIO_WOOD,
 		Enum.Material.WoodPlanks
 	)
