@@ -14,6 +14,9 @@
 	  les commandes en attente, le Serveur porte les pizzas prêtes aux clients.
 	- Les événements dynamiques (module EventService) doublent les pourboires pendant le Rush du
 	  Midi et envoient parfois un Critique Culinaire qui paie ×3 s'il est servi assez vite.
+	- La rétention (module RetentionService) gère les récompenses quotidiennes et les quêtes du
+	  jour ; les avis des visiteurs (module ReviewService) donnent un bonus de pourboires ;
+	  le classement du serveur (module LeaderboardService) suit le chiffre d'affaires et la note.
 	- Il vérifie la propriété de la parcelle, la distance, l'état de cuisson et la pizza tenue.
 	- Il vérifie l'argent et applique les achats : améliorations, recettes, employés.
 	- Il sauvegarde argent, améliorations, employés et recettes (départ, arrêt, toutes les 90 s).
@@ -32,6 +35,8 @@ local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
 -- Déblocage d'une recette ou achat / amélioration d'un employé (client -> serveur).
 local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
+-- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
+local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
 
 -- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
@@ -40,6 +45,9 @@ local MonetizationService = require(script.Parent:WaitForChild("MonetizationServ
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
 local EventService = require(script.Parent:WaitForChild("EventService"))
+local RetentionService = require(script.Parent:WaitForChild("RetentionService"))
+local ReviewService = require(script.Parent:WaitForChild("ReviewService"))
+local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 
 -- Dossier où l'on range les parcelles (il existe déjà dans Workspace).
 local plotsFolder = workspace:WaitForChild("Plots")
@@ -164,6 +172,10 @@ local lastUpgradeRequest: { [Player]: number } = {}
 
 -- Dernière demande de recette ou d'employé de chaque joueur (anti-spam).
 local lastShopRequest: { [Player]: number } = {}
+
+-- Dernière demande d'état (rétention, avis, classement) de chaque joueur (anti-spam).
+local lastStateRequest: { [Player]: number } = {}
+local STATE_REQUEST_COOLDOWN = 1
 
 -- Nombre de sauvegardes en cours quand un joueur part.
 -- BindToClose attend que ce compteur revienne à 0 avant de laisser fermer le serveur.
@@ -360,6 +372,10 @@ local function buildSnapshot(player: Player): Snapshot?
 		},
 		employees = { chef = employees.chef, serveur = employees.serveur },
 		recipes = copyRecipes(recipes),
+		daily = RetentionService.getDailyData(player),
+		quests = RetentionService.getQuestData(player),
+		stats = LeaderboardService.getStatsData(player),
+		reviews = ReviewService.getReviewData(player),
 	}
 end
 
@@ -583,7 +599,8 @@ local function startCookingJob(data: PlotData, ticketId: number, order: Config.O
 			1,
 			math.floor(
 				Config.getCookTenths(order, upgrades.counter, upgrades.ovenSpeed)
-					* MonetizationService.getCookTimeMultiplier(data.owner)
+						* MonetizationService.getCookTimeMultiplier(data.owner)
+						* RetentionService.getCookTimeMultiplier(data.owner)
 					+ 0.5
 			)
 		),
@@ -654,11 +671,15 @@ local function completeServe(data: PlotData, customer: CustomerService.Customer)
 	end
 	local who = data.owner
 
-	-- Prix et pourboire : four, « Pourboires », Rush du Midi, puis Critique Culinaire (×3).
+	-- Prix et pourboire : four, « Pourboires », Rush du Midi, bonus quotidien, réputation des
+	-- avis, puis Critique Culinaire (×3).
 	local upgrades = getUpgrades(who)
 	local price = Config.getOrderPrice(customer.order, upgrades.oven)
 	local baseTip = Config.getTip(customer.remainingPatience, customer.patienceSeconds)
-	local tipMultiplier = Config.getTipMultiplier(upgrades.tips) * EventService.getTipMultiplier()
+	local tipMultiplier = Config.getTipMultiplier(upgrades.tips)
+		* EventService.getTipMultiplier()
+		* RetentionService.getTipMultiplier(who)
+		* LeaderboardService.getReputationMultiplier(who)
 	local tip = math.floor(baseTip * tipMultiplier + 0.5)
 	if
 		customer.critic
@@ -987,6 +1008,10 @@ local function onEatingFinished(data: PlotData, customer: CustomerService.Custom
 		return
 	end
 	addMoney(payment.player, payment.amount)
+	-- Quêtes du jour (servir une pizza, encaisser) et chiffre d'affaires du classement.
+	RetentionService.addProgress(payment.player, "serve", 1)
+	RetentionService.addProgress(payment.player, "earn", payment.amount)
+	LeaderboardService.addRevenue(payment.player, payment.amount)
 	-- Prévient le client du propriétaire pour les effets de gain (texte 3D + particules).
 	SaleCompleted:FireClient(
 		payment.player,
@@ -1185,6 +1210,10 @@ local function onPlayerAdded(player: Player)
 		recipesByPlayer[player] = copyRecipes(saved.recipes)
 		saveEnabledByPlayer[player] = true
 		player:SetAttribute("SaveFailed", false)
+		-- Rétention, avis et statistiques (récompense quotidienne, quêtes, réputation, classement).
+		RetentionService.loadPlayer(player, saved.daily, saved.quests)
+		ReviewService.loadPlayer(player, saved.reviews)
+		LeaderboardService.loadPlayer(player, saved.stats)
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
 		upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
@@ -1193,11 +1222,17 @@ local function onPlayerAdded(player: Player)
 		saveEnabledByPlayer[player] = false
 		-- Le HUD lit cet attribut pour prévenir le joueur.
 		player:SetAttribute("SaveFailed", true)
+		RetentionService.loadPlayer(player, nil, nil)
+		ReviewService.loadPlayer(player, nil)
+		LeaderboardService.loadPlayer(player, nil)
 	end
 
 	MonetizationService.loadPlayer(player)
 	if not moneyByPlayer[player] then
 		MonetizationService.unloadPlayer(player)
+		RetentionService.unloadPlayer(player)
+		ReviewService.unloadPlayer(player)
+		LeaderboardService.unloadPlayer(player)
 		return
 	end
 
@@ -1220,8 +1255,12 @@ local function onPlayerRemoving(player: Player)
 
 	-- 2. Nettoyer les données du joueur.
 	MonetizationService.unloadPlayer(player)
+	RetentionService.unloadPlayer(player)
+	ReviewService.unloadPlayer(player)
+	LeaderboardService.unloadPlayer(player)
 	lastUpgradeRequest[player] = nil
 	lastShopRequest[player] = nil
+	lastStateRequest[player] = nil
 	moneyByPlayer[player] = nil
 	upgradesByPlayer[player] = nil
 	employeesByPlayer[player] = nil
@@ -1325,6 +1364,8 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 		end
 	end
 	refreshPlayer(player)
+	-- Quête du jour « Acheter des améliorations ».
+	RetentionService.addProgress(player, "upgrade", 1)
 end)
 
 ------------------------------------------------------------------------------
@@ -1515,6 +1556,80 @@ EventService.init({
 		return CustomerService.spawnCritic(data.session) ~= nil
 	end,
 })
+
+------------------------------------------------------------------------------
+-- Rétention, avis et classement du serveur
+------------------------------------------------------------------------------
+
+local function savePlayerNow(player: Player): boolean
+	local snapshot = buildSnapshot(player)
+	return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
+end
+
+RetentionService.init({
+	addMoney = function(player: Player, amount: number)
+		addMoney(player, amount)
+	end,
+	savePlayer = savePlayerNow,
+})
+
+ReviewService.init({
+	getPosition = getCharacterPosition,
+	findPlotOwnerAt = function(position: Vector3): Player?
+		local halfSize = Config.PLOT_SIZE / 2
+		for owner, data in plotsByPlayer do
+			local center = data.center
+			if math.abs(position.X - center.X) <= halfSize and math.abs(position.Z - center.Z) <= halfSize then
+				return owner
+			end
+		end
+		return nil
+	end,
+	addRating = function(owner: Player, stars: number): boolean
+		return LeaderboardService.addRating(owner, stars)
+	end,
+	addQuestProgress = function(visitor: Player, kind: string, amount: number)
+		RetentionService.addProgress(visitor, kind, amount)
+	end,
+	getReputation = function(owner: Player)
+		return LeaderboardService.getReputationInfo(owner)
+	end,
+	savePlayer = function(visitor: Player)
+		savePlayerNow(visitor)
+	end,
+})
+
+LeaderboardService.init({
+	getEntries = function(): { LeaderboardService.Entry }
+		local list: { LeaderboardService.Entry } = {}
+		for owner in plotsByPlayer do
+			local stats = LeaderboardService.getStatsData(owner)
+			table.insert(list, {
+				name = owner.DisplayName,
+				revenue = stats.revenue,
+				ratingSum = stats.ratingSum,
+				ratingCount = stats.ratingCount,
+			})
+		end
+		return list
+	end,
+})
+
+-- Le client demande l'état complet à son arrivée (rétention, avis, classement).
+RequestRetentionState.OnServerEvent:Connect(function(player: Player)
+	if not moneyByPlayer[player] then
+		return
+	end
+	local now = os.clock()
+	local last = lastStateRequest[player]
+	if last and now - last < STATE_REQUEST_COOLDOWN then
+		return
+	end
+	lastStateRequest[player] = now
+	RetentionService.sendState(player)
+	ReviewService.sendState(player)
+	LeaderboardService.sendToClient(player)
+end)
 
 ------------------------------------------------------------------------------
 -- Démarrage : on branche les événements des joueurs

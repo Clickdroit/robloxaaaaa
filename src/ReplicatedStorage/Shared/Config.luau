@@ -571,6 +571,240 @@ Config.Events = {
 }
 
 ------------------------------------------------------------------------------
+-- Rétention : récompenses quotidiennes (7 jours) et quêtes du jour
+------------------------------------------------------------------------------
+
+-- Réglages généraux de la rétention.
+Config.Retention = {
+	questCount = 3, -- nombre de quêtes actives par jour
+	dailyMissedSeconds = 48 * 3600, -- au-delà de 48 h sans réclamer, la série repart au jour 1
+}
+
+export type DailyReward = {
+	cash: number, -- argent donné
+	cookBoostPercent: number, -- réduction du temps de cuisson en % (0 = aucun boost)
+	cookBoostSeconds: number,
+	tipBoostPercent: number, -- bonus de pourboires en % (0 = aucun bonus)
+	tipBoostSeconds: number,
+}
+
+-- Les 7 récompenses quotidiennes, de plus en plus fortes.
+Config.DAILY_REWARDS = {
+	{ cash = 150, cookBoostPercent = 0, cookBoostSeconds = 0, tipBoostPercent = 0, tipBoostSeconds = 0 },
+	{ cash = 250, cookBoostPercent = 0, cookBoostSeconds = 0, tipBoostPercent = 0, tipBoostSeconds = 0 },
+	{ cash = 400, cookBoostPercent = 20, cookBoostSeconds = 600, tipBoostPercent = 0, tipBoostSeconds = 0 },
+	{ cash = 650, cookBoostPercent = 0, cookBoostSeconds = 0, tipBoostPercent = 25, tipBoostSeconds = 900 },
+	{ cash = 1_000, cookBoostPercent = 30, cookBoostSeconds = 900, tipBoostPercent = 0, tipBoostSeconds = 0 },
+	{ cash = 1_600, cookBoostPercent = 0, cookBoostSeconds = 0, tipBoostPercent = 40, tipBoostSeconds = 1_200 },
+	{ cash = 2_500, cookBoostPercent = 40, cookBoostSeconds = 1_800, tipBoostPercent = 50, tipBoostSeconds = 1_800 },
+} :: { DailyReward }
+
+-- Récompense du jour demandé (1 à 7 ; borné si hors limites).
+function Config.getDailyReward(day: number): DailyReward
+	local index = math.clamp(math.floor(day), 1, #Config.DAILY_REWARDS)
+	return Config.DAILY_REWARDS[index]
+end
+
+-- Texte court d'une durée de bonus : 600 -> "10 min", 45 -> "45 s".
+local function formatBoostDuration(seconds: number): string
+	if seconds >= 60 and seconds % 60 == 0 then
+		return string.format("%d min", seconds / 60)
+	end
+	return string.format("%d s", seconds)
+end
+
+-- Description lisible d'une récompense quotidienne ("400 € + cuisson −20 % pendant 10 min").
+function Config.getDailyRewardText(reward: DailyReward): string
+	local parts: { string } = {}
+	if reward.cash > 0 then
+		table.insert(parts, Config.formatMoney(reward.cash) .. " €")
+	end
+	if reward.cookBoostPercent > 0 and reward.cookBoostSeconds > 0 then
+		table.insert(
+			parts,
+			string.format(
+				"cuisson −%d %% pendant %s",
+				reward.cookBoostPercent,
+				formatBoostDuration(reward.cookBoostSeconds)
+			)
+		)
+	end
+	if reward.tipBoostPercent > 0 and reward.tipBoostSeconds > 0 then
+		table.insert(
+			parts,
+			string.format(
+				"pourboires +%d %% pendant %s",
+				reward.tipBoostPercent,
+				formatBoostDuration(reward.tipBoostSeconds)
+			)
+		)
+	end
+	return table.concat(parts, " + ")
+end
+
+export type QuestKind = "serve" | "earn" | "upgrade" | "review"
+
+export type QuestDef = {
+	id: string,
+	kind: QuestKind,
+	target: number, -- objectif à atteindre
+	reward: number, -- récompense en euros
+}
+
+-- Toutes les quêtes possibles. Chaque jour UTC, 3 quêtes de familles différentes sont tirées.
+Config.QUESTS = {
+	{ id = "serve_3", kind = "serve", target = 3, reward = 100 },
+	{ id = "serve_6", kind = "serve", target = 6, reward = 160 },
+	{ id = "serve_10", kind = "serve", target = 10, reward = 250 },
+	{ id = "serve_15", kind = "serve", target = 15, reward = 350 },
+	{ id = "earn_300", kind = "earn", target = 300, reward = 110 },
+	{ id = "earn_500", kind = "earn", target = 500, reward = 170 },
+	{ id = "earn_1000", kind = "earn", target = 1_000, reward = 300 },
+	{ id = "earn_2000", kind = "earn", target = 2_000, reward = 520 },
+	{ id = "upgrade_1", kind = "upgrade", target = 1, reward = 120 },
+	{ id = "upgrade_2", kind = "upgrade", target = 2, reward = 230 },
+	{ id = "upgrade_3", kind = "upgrade", target = 3, reward = 360 },
+	{ id = "review_1", kind = "review", target = 1, reward = 100 },
+	{ id = "review_2", kind = "review", target = 2, reward = 190 },
+} :: { QuestDef }
+
+local questById: { [string]: QuestDef } = {}
+local questsByKind: { [QuestKind]: { QuestDef } } = {
+	serve = {},
+
+	earn = {},
+	upgrade = {},
+	review = {},
+}
+for _, quest in Config.QUESTS do
+	questById[quest.id] = quest
+	table.insert(questsByKind[quest.kind], quest)
+end
+
+local QUEST_KINDS: { QuestKind } = { "serve", "earn", "upgrade", "review" }
+
+-- Renvoie la définition d'une quête par son identifiant, ou nil si inconnue.
+function Config.getQuest(id: string): QuestDef?
+	return questById[id]
+end
+
+-- Texte affiché d'une quête ("Servir 10 pizzas", "Encaisser 500 €"...).
+function Config.getQuestText(quest: QuestDef): string
+	if quest.kind == "serve" then
+		return string.format("Servir %d %s", quest.target, if quest.target > 1 then "pizzas" else "pizza")
+	elseif quest.kind == "earn" then
+		return string.format("Encaisser %s €", Config.formatMoney(quest.target))
+	elseif quest.kind == "upgrade" then
+		return string.format(
+			"Acheter %d %s",
+			quest.target,
+			if quest.target > 1 then "améliorations" else "amélioration"
+		)
+	end
+	return string.format("Donner %d avis", quest.target)
+end
+
+-- Générateur pseudo-aléatoire simple et déterministe (même jour = mêmes quêtes).
+local function makeDayRng(utcDay: number)
+	local state = ((math.abs(math.floor(utcDay)) * 104_729 + 12_345) % 2_147_483_646) + 1
+	return function(count: number): number
+		state = (state * 16_807) % 2_147_483_647
+		return (state % count) + 1
+	end
+end
+
+-- Renvoie les 3 quêtes du jour UTC demandé (mêmes quêtes pour tous les joueurs du serveur).
+function Config.getDailyQuests(utcDay: number): { QuestDef }
+	local rng = makeDayRng(utcDay)
+	local kinds: { QuestKind } = table.clone(QUEST_KINDS)
+	for index = #kinds, 2, -1 do
+		local swap = rng(index)
+		kinds[index], kinds[swap] = kinds[swap], kinds[index]
+	end
+	local result: { QuestDef } = {}
+	local count = math.min(Config.Retention.questCount, #kinds)
+	for index = 1, count do
+		local pool = questsByKind[kinds[index]]
+		table.insert(result, pool[rng(#pool)])
+	end
+	return result
+end
+
+------------------------------------------------------------------------------
+-- Visite & avis (1 à 5 étoiles) et classement du serveur
+------------------------------------------------------------------------------
+
+Config.Reviews = {
+	cooldownSeconds = 600, -- un seul avis par couple visiteur/pizzeria toutes les 10 min
+	submitCooldown = 0.5, -- anti-spam des demandes d'avis
+	detectInterval = 0.5, -- période de détection des visiteurs dans une parcelle (secondes)
+	tipBonusMax = 0.15, -- bonus maximal de pourboires (+15 %) pour une note moyenne de 5 étoiles
+	tipBaseStars = 3, -- en dessous de 3 étoiles de moyenne : aucun bonus
+	maxRatings = 1_000_000, -- plafond du nombre d'avis comptés par pizzeria
+	maxHistory = 50, -- nombre maximal d'avis récents gardés par joueur (anti-spam)
+}
+
+Config.Leaderboard = {
+	refreshSeconds = 10, -- le classement du serveur est recalculé toutes les 10 secondes
+	topCount = 5, -- nombre de pizzerias affichées dans chaque top
+	maxNameLength = 20, -- longueur maximale d'un pseudo affiché
+}
+
+-- Note moyenne d'une pizzeria (0 si aucun avis).
+function Config.getAverageRating(ratingSum: number, ratingCount: number): number
+	if ratingCount <= 0 then
+		return 0
+	end
+	return ratingSum / ratingCount
+end
+
+-- Bonus de pourboires (entre 0 et Reviews.tipBonusMax) selon la note moyenne.
+-- 3 étoiles ou moins : aucun bonus ; 5 étoiles : bonus maximal.
+function Config.getReputationBonus(ratingSum: number, ratingCount: number): number
+	if ratingCount <= 0 then
+		return 0
+	end
+	local span = 5 - Config.Reviews.tipBaseStars
+	if span <= 0 then
+		return 0
+	end
+	local average = Config.getAverageRating(ratingSum, ratingCount)
+	local ratio = math.clamp((average - Config.Reviews.tipBaseStars) / span, 0, 1)
+	return ratio * Config.Reviews.tipBonusMax
+end
+
+-- Multiplicateur de pourboires du à la réputation (1 = aucun bonus, 1,15 = +15 %).
+function Config.getReputationMultiplier(ratingSum: number, ratingCount: number): number
+	return 1 + Config.getReputationBonus(ratingSum, ratingCount)
+end
+
+-- Étoiles lisibles : 4 -> "★★★★☆".
+function Config.formatStars(stars: number): string
+	local clamped = math.clamp(math.floor(stars), 0, 5)
+	return string.rep("★", clamped) .. string.rep("☆", 5 - clamped)
+end
+
+-- Raccourcit un pseudo trop long sans couper un caractère UTF-8.
+function Config.shortenName(name: string, maxLength: number?): string
+	local limit = math.max(2, math.floor(maxLength or Config.Leaderboard.maxNameLength))
+	local length = utf8.len(name)
+	if length == nil then
+		if #name <= limit then
+			return name
+		end
+		return string.sub(name, 1, limit - 1) .. "…"
+	end
+	if length <= limit then
+		return name
+	end
+	local cut = utf8.offset(name, limit)
+	if not cut then
+		return name
+	end
+	return string.sub(name, 1, cut - 1) .. "…"
+end
+
+------------------------------------------------------------------------------
 -- Affichage
 ------------------------------------------------------------------------------
 

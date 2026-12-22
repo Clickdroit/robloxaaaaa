@@ -426,6 +426,1401 @@
           ]
         }
       ]
+    },
+    {
+      "name": "BottomBar",
+      "className": "Frame",
+      "properties": {
+        "AnchorPoint": [
+          0.5,
+          1
+        ],
+        "Position": {
+          "UDim2": [
+            [
+              0.5,
+              0
+            ],
+            [
+              1,
+              -8
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              0,
+              40
+            ]
+          ]
+        },
+        "BackgroundTransparency": 1,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UIListLayout",
+          "properties": {
+            "FillDirection": "Horizontal",
+            "Padding": {
+              "UDim": [
+                0,
+                8
+              ]
+            },
+            "HorizontalAlignment": "Center",
+            "VerticalAlignment": "Center",
+            "SortOrder": "LayoutOrder"
+          }
+        },
+        {
+          "name": "RetentionButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 1,
+            "Size": {
+              "UDim2": [
+                [
+                  0.3333,
+                  -6
+                ],
+                [
+                  1,
+                  0
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.42,
+              0.3,
+              0.16
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Quêtes & récompenses",
+            "TextColor3": [
+              1,
+              0.86,
+              0.55
+            ],
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 9,
+                "MaxTextSize": 14
+              }
+            }
+          ]
+        },
+        {
+          "name": "LeaderboardButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 2,
+            "Size": {
+              "UDim2": [
+                [
+                  0.3333,
+                  -6
+                ],
+                [
+                  1,
+                  0
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.42,
+              0.3,
+              0.16
+            ],
+            "BorderSizePixel": 0,
+            "Text": "★ Classement",
+            "TextColor3": [
+              1,
+              0.86,
+              0.55
+            ],
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 9,
+                "MaxTextSize": 14
+              }
+            }
+          ]
+        },
+        {
+          "name": "ReviewButton",
+          "className": "TextButton",
+          "properties": {
+            "LayoutOrder": 3,
+            "Size": {
+              "UDim2": [
+                [
+                  0.3333,
+                  -6
+                ],
+                [
+                  1,
+                  0
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.42,
+              0.3,
+              0.16
+            ],
+            "BorderSizePixel": 0,
+            "Text": "★ Laisser un avis",
+            "TextColor3": [
+              1,
+              0.86,
+              0.55
+            ],
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold",
+            "Visible": false
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 9,
+                "MaxTextSize": 14
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "RetentionPanel",
+      "className": "Frame",
+      "properties": {
+        "Visible": false,
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              1,
+              -24
+            ]
+          ]
+        },
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
+        "BackgroundTransparency": 0.04,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
+          }
+        },
+        {
+          "className": "UISizeConstraint",
+          "properties": {
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              350,
+              480
+            ]
+          }
+        },
+        {
+          "name": "Title",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -100
+                ],
+                [
+                  0,
+                  26
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "Quêtes & récompenses",
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
+            "TextSize": 18,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "CloseButton",
+          "className": "TextButton",
+          "properties": {
+            "AnchorPoint": [
+              1,
+              0
+            ],
+            "Position": {
+              "UDim2": [
+                [
+                  1,
+                  -10
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  0,
+                  72
+                ],
+                [
+                  0,
+                  28
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
+            "TextScaled": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 11,
+                "MaxTextSize": 13
+              }
+            }
+          ]
+        },
+        {
+          "name": "Content",
+          "className": "ScrollingFrame",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  0,
+                  42
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -20
+                ],
+                [
+                  1,
+                  -52
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0,
+            "ScrollBarThickness": 4,
+            "ScrollBarImageColor3": [
+              0.85,
+              0.6,
+              0.3
+            ],
+            "CanvasSize": {
+              "UDim2": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            },
+            "AutomaticCanvasSize": "Y",
+            "ScrollingDirection": "Y"
+          },
+          "children": [
+            {
+              "className": "UIListLayout",
+              "properties": {
+                "Padding": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                },
+                "SortOrder": "LayoutOrder"
+              }
+            },
+            {
+              "className": "UIPadding",
+              "properties": {
+                "PaddingRight": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "LeaderboardPanel",
+      "className": "Frame",
+      "properties": {
+        "Visible": false,
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              1,
+              -24
+            ]
+          ]
+        },
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
+        "BackgroundTransparency": 0.04,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
+          }
+        },
+        {
+          "className": "UISizeConstraint",
+          "properties": {
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              350,
+              480
+            ]
+          }
+        },
+        {
+          "name": "Title",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -100
+                ],
+                [
+                  0,
+                  26
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "Classement du serveur",
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
+            "TextSize": 18,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "CloseButton",
+          "className": "TextButton",
+          "properties": {
+            "AnchorPoint": [
+              1,
+              0
+            ],
+            "Position": {
+              "UDim2": [
+                [
+                  1,
+                  -10
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  0,
+                  72
+                ],
+                [
+                  0,
+                  28
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
+            "TextScaled": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 11,
+                "MaxTextSize": 13
+              }
+            }
+          ]
+        },
+        {
+          "name": "Content",
+          "className": "ScrollingFrame",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  10
+                ],
+                [
+                  0,
+                  42
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -20
+                ],
+                [
+                  1,
+                  -52
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0,
+            "ScrollBarThickness": 4,
+            "ScrollBarImageColor3": [
+              0.85,
+              0.6,
+              0.3
+            ],
+            "CanvasSize": {
+              "UDim2": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ]
+            },
+            "AutomaticCanvasSize": "Y",
+            "ScrollingDirection": "Y"
+          },
+          "children": [
+            {
+              "className": "UIListLayout",
+              "properties": {
+                "Padding": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                },
+                "SortOrder": "LayoutOrder"
+              }
+            },
+            {
+              "className": "UIPadding",
+              "properties": {
+                "PaddingRight": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ReviewPanel",
+      "className": "Frame",
+      "properties": {
+        "Visible": false,
+        "Position": {
+          "UDim2": [
+            [
+              0,
+              12
+            ],
+            [
+              0,
+              12
+            ]
+          ]
+        },
+        "Size": {
+          "UDim2": [
+            [
+              1,
+              -24
+            ],
+            [
+              1,
+              -24
+            ]
+          ]
+        },
+        "BackgroundColor3": [
+          0.149,
+          0.102,
+          0.086
+        ],
+        "BackgroundTransparency": 0.04,
+        "BorderSizePixel": 0
+      },
+      "children": [
+        {
+          "className": "UICorner",
+          "properties": {
+            "CornerRadius": {
+              "UDim": [
+                0,
+                14
+              ]
+            }
+          }
+        },
+        {
+          "className": "UISizeConstraint",
+          "properties": {
+            "MinSize": [
+              0,
+              0
+            ],
+            "MaxSize": [
+              340,
+              460
+            ]
+          }
+        },
+        {
+          "name": "Title",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -100
+                ],
+                [
+                  0,
+                  26
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "Laisser un avis",
+            "TextColor3": [
+              1,
+              0.808,
+              0.4
+            ],
+            "TextSize": 18,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "CloseButton",
+          "className": "TextButton",
+          "properties": {
+            "AnchorPoint": [
+              1,
+              0
+            ],
+            "Position": {
+              "UDim2": [
+                [
+                  1,
+                  -10
+                ],
+                [
+                  0,
+                  8
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  0,
+                  72
+                ],
+                [
+                  0,
+                  28
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Fermer",
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
+            "TextScaled": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 11,
+                "MaxTextSize": 13
+              }
+            }
+          ]
+        },
+        {
+          "name": "OwnerLabel",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  48
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -24
+                ],
+                [
+                  0,
+                  22
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "Pizzeria de …",
+            "TextColor3": [
+              1,
+              0.93,
+              0.82
+            ],
+            "Font": "BuilderSansBold",
+            "TextSize": 16,
+            "TextWrapped": false,
+            "TextXAlignment": "Center",
+            "TextYAlignment": "Center",
+            "TextScaled": true
+          }
+        },
+        {
+          "name": "AverageLabel",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  72
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -24
+                ],
+                [
+                  0,
+                  34
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [
+              0.86,
+              0.82,
+              0.75
+            ],
+            "Font": "BuilderSans",
+            "TextSize": 12,
+            "TextWrapped": true,
+            "TextXAlignment": "Center",
+            "TextYAlignment": "Center"
+          }
+        },
+        {
+          "name": "StarsRow",
+          "className": "Frame",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  112
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -24
+                ],
+                [
+                  0,
+                  46
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "BorderSizePixel": 0
+          },
+          "children": [
+            {
+              "className": "UIListLayout",
+              "properties": {
+                "FillDirection": "Horizontal",
+                "Padding": {
+                  "UDim": [
+                    0,
+                    6
+                  ]
+                },
+                "HorizontalAlignment": "Center",
+                "VerticalAlignment": "Center",
+                "SortOrder": "LayoutOrder"
+              }
+            },
+            {
+              "name": "Star1",
+              "className": "TextButton",
+              "properties": {
+                "LayoutOrder": 1,
+                "Size": {
+                  "UDim2": [
+                    [
+                      0,
+                      44
+                    ],
+                    [
+                      1,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  0.24,
+                  0.17,
+                  0.13
+                ],
+                "BorderSizePixel": 0,
+                "Text": "☆",
+                "TextColor3": [
+                  0.43,
+                  0.38,
+                  0.35
+                ],
+                "TextScaled": true,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": {
+                      "UDim": [
+                        0,
+                        8
+                      ]
+                    }
+                  }
+                },
+                {
+                  "className": "UITextSizeConstraint",
+                  "properties": {
+                    "MinTextSize": 14,
+                    "MaxTextSize": 28
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star2",
+              "className": "TextButton",
+              "properties": {
+                "LayoutOrder": 2,
+                "Size": {
+                  "UDim2": [
+                    [
+                      0,
+                      44
+                    ],
+                    [
+                      1,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  0.24,
+                  0.17,
+                  0.13
+                ],
+                "BorderSizePixel": 0,
+                "Text": "☆",
+                "TextColor3": [
+                  0.43,
+                  0.38,
+                  0.35
+                ],
+                "TextScaled": true,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": {
+                      "UDim": [
+                        0,
+                        8
+                      ]
+                    }
+                  }
+                },
+                {
+                  "className": "UITextSizeConstraint",
+                  "properties": {
+                    "MinTextSize": 14,
+                    "MaxTextSize": 28
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star3",
+              "className": "TextButton",
+              "properties": {
+                "LayoutOrder": 3,
+                "Size": {
+                  "UDim2": [
+                    [
+                      0,
+                      44
+                    ],
+                    [
+                      1,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  0.24,
+                  0.17,
+                  0.13
+                ],
+                "BorderSizePixel": 0,
+                "Text": "☆",
+                "TextColor3": [
+                  0.43,
+                  0.38,
+                  0.35
+                ],
+                "TextScaled": true,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": {
+                      "UDim": [
+                        0,
+                        8
+                      ]
+                    }
+                  }
+                },
+                {
+                  "className": "UITextSizeConstraint",
+                  "properties": {
+                    "MinTextSize": 14,
+                    "MaxTextSize": 28
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star4",
+              "className": "TextButton",
+              "properties": {
+                "LayoutOrder": 4,
+                "Size": {
+                  "UDim2": [
+                    [
+                      0,
+                      44
+                    ],
+                    [
+                      1,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  0.24,
+                  0.17,
+                  0.13
+                ],
+                "BorderSizePixel": 0,
+                "Text": "☆",
+                "TextColor3": [
+                  0.43,
+                  0.38,
+                  0.35
+                ],
+                "TextScaled": true,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": {
+                      "UDim": [
+                        0,
+                        8
+                      ]
+                    }
+                  }
+                },
+                {
+                  "className": "UITextSizeConstraint",
+                  "properties": {
+                    "MinTextSize": 14,
+                    "MaxTextSize": 28
+                  }
+                }
+              ]
+            },
+            {
+              "name": "Star5",
+              "className": "TextButton",
+              "properties": {
+                "LayoutOrder": 5,
+                "Size": {
+                  "UDim2": [
+                    [
+                      0,
+                      44
+                    ],
+                    [
+                      1,
+                      0
+                    ]
+                  ]
+                },
+                "BackgroundColor3": [
+                  0.24,
+                  0.17,
+                  0.13
+                ],
+                "BorderSizePixel": 0,
+                "Text": "☆",
+                "TextColor3": [
+                  0.43,
+                  0.38,
+                  0.35
+                ],
+                "TextScaled": true,
+                "Font": "BuilderSansBold"
+              },
+              "children": [
+                {
+                  "className": "UICorner",
+                  "properties": {
+                    "CornerRadius": {
+                      "UDim": [
+                        0,
+                        8
+                      ]
+                    }
+                  }
+                },
+                {
+                  "className": "UITextSizeConstraint",
+                  "properties": {
+                    "MinTextSize": 14,
+                    "MaxTextSize": 28
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "SubmitButton",
+          "className": "TextButton",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  166
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -24
+                ],
+                [
+                  0,
+                  42
+                ]
+              ]
+            },
+            "BackgroundColor3": [
+              0.769,
+              0.298,
+              0.149
+            ],
+            "BorderSizePixel": 0,
+            "Text": "Envoyer mon avis",
+            "TextColor3": [
+              1,
+              1,
+              1
+            ],
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold"
+          },
+          "children": [
+            {
+              "className": "UICorner",
+              "properties": {
+                "CornerRadius": {
+                  "UDim": [
+                    0,
+                    8
+                  ]
+                }
+              }
+            },
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 10,
+                "MaxTextSize": 14
+              }
+            }
+          ]
+        },
+        {
+          "name": "InfoLabel",
+          "className": "TextLabel",
+          "properties": {
+            "Position": {
+              "UDim2": [
+                [
+                  0,
+                  12
+                ],
+                [
+                  0,
+                  214
+                ]
+              ]
+            },
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  -24
+                ],
+                [
+                  0,
+                  72
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [
+              0.86,
+              0.82,
+              0.75
+            ],
+            "Font": "BuilderSans",
+            "TextSize": 12,
+            "TextWrapped": true,
+            "TextXAlignment": "Center",
+            "TextYAlignment": "Center"
+          }
+        }
+      ]
     }
   ]
 }

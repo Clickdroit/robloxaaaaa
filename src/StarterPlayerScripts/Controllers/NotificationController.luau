@@ -6,10 +6,14 @@
 	Chaque bannière apparaît avec un léger fondu, reste un peu puis s'efface.
 	Les animations passent par TweenService et task.delay, et les instances
 	temporaires sont nettoyées avec Debris : le thread principal n'est jamais bloqué.
+	Aussi : alertes de rétention (quête terminée, récompense quotidienne disponible).
 ]]
 
 local Debris = game:GetService("Debris")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
+
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 
 local NotificationController = {}
 
@@ -232,6 +236,31 @@ function NotificationController.show(message: string, kind: NotificationKind?, d
 
 	-- Filet de sécurité : la bannière est détruite même si un tween est interrompu.
 	Debris:AddItem(toast, lifeTime + FADE_TIME + 1)
+end
+
+-- Alerte : une quête du jour vient d'être terminée, sa récompense attend d'être réclamée.
+function NotificationController.showQuestComplete(questText: string, reward: number)
+	NotificationController.show(
+		string.format(
+			"Quête terminée : %s ! Récompense à réclamer : %s €",
+			questText,
+			Config.formatMoney(reward)
+		),
+		"reward",
+		5
+	)
+end
+
+-- Alerte : la récompense quotidienne du jour UTC est disponible.
+function NotificationController.showDailyRewardAvailable(day: number)
+	NotificationController.show(
+		string.format(
+			"Récompense quotidienne du jour %d disponible ! Ouvre « Quêtes & récompenses » pour la réclamer.",
+			day
+		),
+		"reward",
+		5
+	)
 end
 
 return NotificationController

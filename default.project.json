@@ -71,7 +71,15 @@
           "RequestUpgrade": { "$className": "RemoteEvent" },
           "RequestUnlock": { "$className": "RemoteEvent" },
           "SaleCompleted": { "$className": "RemoteEvent" },
-          "EventNotice": { "$className": "RemoteEvent" }
+          "EventNotice": { "$className": "RemoteEvent" },
+          "ClaimDailyReward": { "$className": "RemoteEvent" },
+          "ClaimQuestReward": { "$className": "RemoteEvent" },
+          "RequestRetentionState": { "$className": "RemoteEvent" },
+          "SubmitReview": { "$className": "RemoteEvent" },
+          "RetentionUpdate": { "$className": "RemoteEvent" },
+          "RetentionNotice": { "$className": "RemoteEvent" },
+          "ReviewState": { "$className": "RemoteEvent" },
+          "LeaderboardUpdate": { "$className": "RemoteEvent" }
         }
       }
     },
@@ -84,7 +92,10 @@
       "EmployeeService": { "$path": "src/ServerScriptService/EmployeeService.luau" },
       "EventService": { "$path": "src/ServerScriptService/EventService.luau" },
       "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" },
-      "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" }
+      "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" },
+      "RetentionService": { "$path": "src/ServerScriptService/RetentionService.luau" },
+      "ReviewService": { "$path": "src/ServerScriptService/ReviewService.luau" },
+      "LeaderboardService": { "$path": "src/ServerScriptService/LeaderboardService.luau" }
     },
 
     "StarterGui": {
