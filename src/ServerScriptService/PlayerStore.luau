@@ -1,14 +1,24 @@
 --!strict
 --[[
 	PlayerStore (module serveur)
-	Garde l'argent et les trois niveaux d'amélioration de chaque joueur dans le stockage
-	de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé
+	Garde l'argent, les trois niveaux d'amélioration et les reçus d'achat de chaque joueur
+	dans le stockage de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé
 	"Player_" .. UserId.
 
 	Pour éviter que deux serveurs écrasent la même fiche (reconnexion rapide, téléportation),
 	la fiche porte un verrou de session : quand un serveur charge la fiche, il pose un badge
 	(son identifiant de session + l'heure). Lui seul peut ensuite l'écrire, et il retire le
 	badge quand le joueur part ou quand la sauvegarde est terminée.
+
+	Règles de fiabilité :
+	- Tous les accès DataStore passent par UpdateAsync (aucun GetAsync : la lecture et la pose
+	  du verrou se font en une seule opération atomique), toujours dans un pcall avec 3 essais
+	  et une attente exponentielle entre les essais.
+	- Si le chargement échoue, aucune session n'est créée : save() refuse de sauvegarder.
+	  Les données par défaut ne peuvent donc jamais écraser une vraie fiche.
+	- Sauvegarde automatique toutes les 2 min 30 s (startAutoSave) et sauvegarde de tous les
+	  joueurs à l'arrêt du serveur (bindToClose), avec une limite de temps.
+	- Les sauvegardes d'un même joueur ne se chevauchent jamais (verrou par joueur).
 ]]
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -19,25 +29,59 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 2 -- version de la fiche (utile pour la modifier plus tard)
+local DATA_VERSION = 3 -- v3 : ajoute "receipts" (PurchaseId des Developer Products déjà traités)
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
+local RETRY_BASE_SECONDS = 1 -- attente exponentielle : 1 s puis 2 s (plus un petit hasard)
+local AUTOSAVE_INTERVAL_SECONDS = 150 -- sauvegarde automatique toutes les 2 min 30 s
+local MIN_AUTOSAVE_SECONDS = 120 -- borne basse (2 min)
+local MAX_AUTOSAVE_SECONDS = 180 -- borne haute (3 min)
+local SHUTDOWN_TIMEOUT_SECONDS = 25 -- BindToClose dispose de 30 s au total
+local MAX_RECEIPTS = 100 -- nombre de PurchaseId récents gardés par joueur
+local MAX_PURCHASE_ID_LENGTH = 64
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
 
--- Pour chaque joueur connecté : l'identifiant de sa session (le propriétaire du verrou).
-local sessionByPlayer: { [Player]: string } = {}
+-- Les données d'une fiche.
+export type Upgrades = {
+	oven: number, -- niveau du four (entier >= 1)
+	counter: number, -- niveau du comptoir (entier >= 1)
+	display: number, -- niveau du présentoir (entier >= 1)
+}
 
--- Les données d'un joueur.
+-- PurchaseId déjà traités -> heure du traitement (pour ne jamais accorder deux fois un achat).
+export type Receipts = { [string]: number }
+
 export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
-	upgrades: {
-		oven: number, -- niveau du four (entier >= 1)
-		counter: number, -- niveau du comptoir (entier >= 1)
-		display: number, -- niveau du présentoir (entier >= 1)
-	},
+	upgrades: Upgrades,
+	receipts: Receipts,
 }
+
+-- Ce que le serveur de jeu fournit pour sauvegarder (version et reçus sont gérés ici).
+export type SaveData = {
+	money: number,
+	upgrades: Upgrades,
+}
+
+export type SnapshotProvider = (Player) -> SaveData?
+
+-- Une session = un joueur chargé par ce serveur (identifiant du verrou + reçus de la session).
+type Session = {
+	id: string,
+	receipts: Receipts,
+	startedAt: number,
+}
+
+-- Pour chaque joueur connecté : sa session (le propriétaire du verrou).
+local sessionsByPlayer: { [Player]: Session } = {}
+
+-- Nombre de sauvegardes en cours (toutes fiches confondues) : BindToClose les attend.
+local activeSaves = 0
+
+-- Verrou par joueur : deux sauvegardes du même joueur ne se chevauchent jamais.
+local saveLockedByPlayer: { [Player]: boolean } = {}
 
 local PlayerStore = {}
 
@@ -50,6 +94,36 @@ local function getKey(player: Player): string
 	return "Player_" .. player.UserId
 end
 
+-- Attente avant un nouvel essai : 1 s, puis 2 s... avec un petit hasard pour éviter
+-- que tous les serveurs réessaient en même temps.
+local function getRetryDelay(attempt: number): number
+	return RETRY_BASE_SECONDS * 2 ^ (attempt - 1) + math.random() * 0.25
+end
+
+-- Encapsule un appel DataStore dans un pcall : 3 essais maximum, backoff exponentiel.
+local function withRetry(label: string, playerName: string, operation: () -> ()): boolean
+	for attempt = 1, MAX_ATTEMPTS do
+		local ok, err = pcall(operation)
+		if ok then
+			return true
+		end
+		warn(
+			string.format(
+				"%s impossible pour %s (essai %d/%d) : %s",
+				label,
+				playerName,
+				attempt,
+				MAX_ATTEMPTS,
+				tostring(err)
+			)
+		)
+		if attempt < MAX_ATTEMPTS then
+			task.wait(getRetryDelay(attempt))
+		end
+	end
+	return false
+end
+
 -- Lit un niveau entier borné ; sinon renvoie le défaut.
 local function sanitizeLevel(raw: any, default: number, max: number): number
 	if type(raw) == "number" and raw >= 1 and raw < math.huge then
@@ -58,14 +132,60 @@ local function sanitizeLevel(raw: any, default: number, max: number): number
 	return default
 end
 
--- Vérifie les données chargées et renvoie une fiche complète et sûre (version 2).
+-- Garde seulement les MAX_RECEIPTS reçus les plus récents.
+local function trimReceipts(receipts: Receipts)
+	local count = 0
+	for _ in receipts do
+		count += 1
+	end
+	while count > MAX_RECEIPTS do
+		local oldestId: string? = nil
+		local oldestAt = math.huge
+		for purchaseId, timestamp in receipts do
+			if timestamp < oldestAt then
+				oldestAt = timestamp
+				oldestId = purchaseId
+			end
+		end
+		if oldestId == nil then
+			break
+		end
+		receipts[oldestId :: string] = nil
+		count -= 1
+	end
+end
+
+-- Vérifie les reçus chargés : uniquement des PurchaseId (texte court) -> horodatage valide.
+local function sanitizeReceipts(raw: any): Receipts
+	local receipts: Receipts = {}
+	if type(raw) ~= "table" then
+		return receipts
+	end
+	for purchaseId, timestamp in raw do
+		if
+			type(purchaseId) == "string"
+			and #purchaseId > 0
+			and #purchaseId <= MAX_PURCHASE_ID_LENGTH
+			and type(timestamp) == "number"
+			and timestamp >= 0
+			and timestamp < math.huge
+		then
+			receipts[purchaseId] = timestamp
+		end
+	end
+	trimReceipts(receipts)
+	return receipts
+end
+
+-- Vérifie les données chargées et renvoie une fiche complète et sûre (version 3).
 -- Une fiche version 1 (sans "upgrades") garde son niveau de four dans upgrades.oven,
--- avec counter = 1 et display = 1.
+-- avec counter = 1 et display = 1. Une fiche version 2 n'a pas de reçus : liste vide.
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local oven = 1
 	local counter = 1
 	local display = 1
+	local receipts: Receipts = {}
 
 	if type(raw) == "table" then
 		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
@@ -84,13 +204,33 @@ local function sanitize(raw: any): PlayerData
 			counter = sanitizeLevel(raw.upgrades.counter, 1, Config.COUNTER_MAX_LEVEL)
 			display = sanitizeLevel(raw.upgrades.display, 1, Config.DISPLAY_MAX_LEVEL)
 		end
+
+		receipts = sanitizeReceipts(raw.receipts)
 	end
 
 	return {
 		version = DATA_VERSION,
 		money = money,
 		upgrades = { oven = oven, counter = counter, display = display },
+		receipts = receipts,
 	}
+end
+
+local function sameReceipts(a: any, b: Receipts): boolean
+	if type(a) ~= "table" then
+		return next(b) == nil
+	end
+	for purchaseId, timestamp in b do
+		if a[purchaseId] ~= timestamp then
+			return false
+		end
+	end
+	for purchaseId in a do
+		if b[purchaseId] == nil then
+			return false
+		end
+	end
+	return true
 end
 
 -- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
@@ -102,13 +242,24 @@ local function sameData(a: any, b: PlayerData): boolean
 		and a.upgrades.oven == b.upgrades.oven
 		and a.upgrades.counter == b.upgrades.counter
 		and a.upgrades.display == b.upgrades.display
+		and sameReceipts(a.receipts, b.receipts)
 end
 
--- Attend un peu avant de réessayer (1 s après l'essai 1, 2 s après l'essai 2).
-local function waitBeforeRetry(attempt: number)
-	if attempt < MAX_ATTEMPTS then
-		task.wait(attempt)
+------------------------------------------------------------------------------
+-- Verrou de sauvegarde par joueur
+------------------------------------------------------------------------------
+
+-- Attend que la sauvegarde en cours du joueur soit finie, puis bloque sa place.
+-- (Un seul fil Roblox tourne à la fois : le test et la pose sont atomiques.)
+local function lockPlayerSave(player: Player)
+	while saveLockedByPlayer[player] do
+		task.wait(0.05)
 	end
+	saveLockedByPlayer[player] = true
+end
+
+local function unlockPlayerSave(player: Player)
+	saveLockedByPlayer[player] = nil
 end
 
 ------------------------------------------------------------------------------
@@ -117,7 +268,8 @@ end
 
 -- Charge la fiche d'un joueur et pose le verrou de session.
 -- Renvoie (true, données) si ça a marché, (false, nil) sinon.
--- En cas d'échec, l'appelant ne doit PAS sauvegarder (pour ne pas écraser les vraies données).
+-- En cas d'échec, aucune session n'est créée : l'appelant ne doit PAS sauvegarder
+-- (pour ne pas écraser les vraies données avec les valeurs par défaut).
 function PlayerStore.load(player: Player): (boolean, PlayerData?)
 	local key = getKey(player)
 	local sessionId = HttpService:GenerateGUID(false)
@@ -133,7 +285,21 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 				loaded = nil
 				local now = os.time()
 
-				local record = if type(old) == "table" then old else {}
+				-- Fiche normale : { data = ..., lock = ... }. Une fiche très ancienne
+				-- enregistrée sans enveloppe (champs money/level à la racine) est migrée.
+				local record: any
+				if
+					type(old) == "table"
+					and old.data == nil
+					and (old.money ~= nil or old.upgrades ~= nil or old.level ~= nil)
+				then
+					record = { data = old }
+				elseif type(old) == "table" then
+					record = old
+				else
+					record = {}
+				end
+
 				local lock = record.lock
 
 				-- Un autre serveur (ou une ancienne session) tient-il la fiche ?
@@ -156,9 +322,14 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 			end)
 		end)
 
-		if ok and claimed then
-			sessionByPlayer[player] = sessionId
-			return true, loaded
+		local data = loaded
+		if ok and claimed and data ~= nil then
+			sessionsByPlayer[player] = {
+				id = sessionId,
+				receipts = data.receipts,
+				startedAt = os.time(),
+			}
+			return true, data
 		end
 
 		if not ok then
@@ -182,98 +353,119 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 			)
 		end
 
-		waitBeforeRetry(attempt)
+		if attempt < MAX_ATTEMPTS then
+			task.wait(getRetryDelay(attempt))
+		end
 	end
 
 	return false, nil
 end
 
--- Sauvegarde les données d'un joueur (argent et trois niveaux).
+-- Écrit la fiche (verrou de session déjà tenu par l'appelant).
 -- releaseLock = true quand le joueur part : on retire aussi le verrou de session.
--- Renvoie true si la sauvegarde a réussi.
-function PlayerStore.save(player: Player, data: PlayerData, releaseLock: boolean): boolean
-	local sessionId = sessionByPlayer[player]
-	if not sessionId then
-		-- Aucune fiche chargée par ce serveur : on ne sauvegarde rien.
+local function runSave(player: Player, data: SaveData, releaseLock: boolean): boolean
+	local session = sessionsByPlayer[player]
+	if not session then
 		return false
 	end
-
+	local sessionId = session.id
 	local key = getKey(player)
+
 	local newData = sanitize(data)
-	local saved = false
+	-- Copie des reçus prise au début de la sauvegarde : un achat traité pendant l'attente
+	-- réseau ne sera jamais enregistré avec un ancien montant d'argent.
+	newData.receipts = table.clone(session.receipts)
 
-	for attempt = 1, MAX_ATTEMPTS do
-		local written = false
-		local lockLost = false
+	local written = false
+	local lockLost = false
+	local ok = withRetry("Sauvegarde", player.Name, function()
+		-- Remis à zéro à chaque essai : UpdateAsync peut relancer la fonction.
+		written = false
+		lockLost = false
 
-		local ok, err = pcall(function()
-			store:UpdateAsync(key, function(old: any)
-				-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
-				written = false
-				lockLost = false
+		store:UpdateAsync(key, function(old: any)
+			written = false
+			lockLost = false
 
-				-- La fiche doit encore nous appartenir (même verrou de session).
-				if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
-					-- Réponse perdue : notre sauvegarde précédente est peut-être déjà passée
-					-- (données déjà écrites et verrou déjà retiré). Dans ce cas, c'est réussi.
-					if releaseLock and type(old) == "table" and old.lock == nil and sameData(old.data, newData) then
-						written = true
-						return nil
-					end
-					lockLost = true
-					return nil -- on annule l'écriture
+			-- La fiche doit encore nous appartenir (même verrou de session).
+			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
+				-- Réponse perdue : notre sauvegarde précédente est peut-être déjà passée
+				-- (données déjà écrites et verrou déjà retiré). Dans ce cas, c'est réussi.
+				if releaseLock and type(old) == "table" and old.lock == nil and sameData(old.data, newData) then
+					written = true
+					return nil
 				end
+				lockLost = true
+				return nil -- on annule l'écriture
+			end
 
-				old.data = newData
-				old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
-				written = true
-				return old
-			end)
+			old.data = newData
+			old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
+			written = true
+			return old
 		end)
+	end)
 
-		if ok and written then
-			saved = true
-			break
-		end
-
-		if ok and lockLost then
-			-- Un autre serveur a repris la fiche : on n'écrit pas par-dessus.
-			warn(string.format("Sauvegarde annulée pour %s : la fiche n'appartient plus à ce serveur", player.Name))
-			break
-		end
-
-		if not ok then
-			warn(
-				string.format(
-					"Sauvegarde impossible pour %s (essai %d/%d) : %s",
-					player.Name,
-					attempt,
-					MAX_ATTEMPTS,
-					tostring(err)
-				)
-			)
-			waitBeforeRetry(attempt)
-		end
+	local saved = ok and written
+	if ok and not written and lockLost then
+		-- Un autre serveur a repris la fiche : on n'écrit pas par-dessus.
+		warn(string.format("Sauvegarde annulée pour %s : la fiche n'appartient plus à ce serveur", player.Name))
 	end
-
-	if releaseLock then
-		sessionByPlayer[player] = nil
+	if releaseLock or lockLost then
+		sessionsByPlayer[player] = nil
 	end
-
 	return saved
+end
+
+-- Exécute une sauvegarde pour un joueur en tenant son verrou de sauvegarde.
+-- L'instantané (getData) est pris APRÈS avoir obtenu le verrou : il ne peut donc
+-- jamais écraser une sauvegarde plus récente avec des données périmées.
+local function runExclusiveSave(player: Player, releaseLock: boolean, getData: () -> SaveData?): boolean
+	activeSaves += 1
+	lockPlayerSave(player)
+	local ok, saved = pcall(function()
+		if not sessionsByPlayer[player] then
+			return false
+		end
+		local data = getData()
+		if data == nil then
+			if releaseLock then
+				sessionsByPlayer[player] = nil
+			end
+			return false
+		end
+		return runSave(player, data, releaseLock)
+	end)
+	unlockPlayerSave(player)
+	activeSaves -= 1
+	if not ok then
+		warn(string.format("Sauvegarde impossible pour %s : %s", player.Name, tostring(saved)))
+		return false
+	end
+	return saved == true
+end
+
+-- Sauvegarde les données d'un joueur (argent et trois niveaux).
+-- releaseLock = true quand le joueur part : on retire aussi le verrou de session.
+-- Renvoie true si la sauvegarde a réussi. Sans fiche chargée, ne sauvegarde rien.
+function PlayerStore.save(player: Player, data: SaveData, releaseLock: boolean): boolean
+	return runExclusiveSave(player, releaseLock, function()
+		return data
+	end)
 end
 
 -- Retire le verrou de session sans changer les données.
 -- Utile si le joueur part pendant le chargement de sa fiche.
 function PlayerStore.release(player: Player)
-	local sessionId = sessionByPlayer[player]
-	if not sessionId then
+	local session = sessionsByPlayer[player]
+	if not session then
 		return
 	end
-	sessionByPlayer[player] = nil
+	sessionsByPlayer[player] = nil
 
+	local sessionId = session.id
 	local key = getKey(player)
-	local ok, err = pcall(function()
+	withRetry("Libération du verrou", player.Name, function()
 		store:UpdateAsync(key, function(old: any)
 			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
 				return nil
@@ -282,10 +474,108 @@ function PlayerStore.release(player: Player)
 			return old
 		end)
 	end)
+end
 
-	if not ok then
-		warn(string.format("Libération du verrou impossible pour %s : %s", player.Name, tostring(err)))
+------------------------------------------------------------------------------
+-- Reçus d'achat (Developer Products)
+------------------------------------------------------------------------------
+
+-- Vrai si ce joueur a une fiche chargée par ce serveur.
+function PlayerStore.hasSession(player: Player): boolean
+	return sessionsByPlayer[player] ~= nil
+end
+
+-- Vrai si ce PurchaseId a déjà été traité pour ce joueur.
+function PlayerStore.hasProcessedPurchase(player: Player, purchaseId: string): boolean
+	local session = sessionsByPlayer[player]
+	if not session then
+		return false
 	end
+	return session.receipts[purchaseId] ~= nil
+end
+
+-- Note un PurchaseId déjà accordé dans la session du joueur (sauvegardé avec la fiche).
+-- Renvoie false si le joueur n'a pas de fiche chargée ou si l'identifiant est invalide.
+function PlayerStore.markPurchaseProcessed(player: Player, purchaseId: string): boolean
+	if typeof(purchaseId) ~= "string" or purchaseId == "" or #purchaseId > MAX_PURCHASE_ID_LENGTH then
+		return false
+	end
+	local session = sessionsByPlayer[player]
+	if not session then
+		return false
+	end
+	if session.receipts[purchaseId] == nil then
+		session.receipts[purchaseId] = os.time()
+		trimReceipts(session.receipts)
+	end
+	return true
+end
+
+------------------------------------------------------------------------------
+-- Sauvegarde automatique et arrêt du serveur
+------------------------------------------------------------------------------
+
+-- Lance la sauvegarde automatique périodique (2 à 3 minutes ; 2 min 30 s par défaut).
+-- getSnapshot(player) doit renvoyer les données du joueur, ou nil s'il ne faut pas sauvegarder.
+function PlayerStore.startAutoSave(getSnapshot: SnapshotProvider, intervalSeconds: number?): ()
+	local interval =
+		math.clamp(intervalSeconds or AUTOSAVE_INTERVAL_SECONDS, MIN_AUTOSAVE_SECONDS, MAX_AUTOSAVE_SECONDS)
+	task.spawn(function()
+		while true do
+			task.wait(interval)
+
+			-- 1. Copier la liste des joueurs chargés (elle peut changer pendant les attentes).
+			local players: { Player } = {}
+			for player in sessionsByPlayer do
+				table.insert(players, player)
+			end
+
+			-- 2. Sauvegarder chaque joueur ; l'instantané est pris sous son verrou.
+			for _, player in players do
+				runExclusiveSave(player, false, function()
+					return getSnapshot(player)
+				end)
+			end
+		end
+	end)
+end
+
+-- Sauvegarde tous les joueurs encore présents quand le serveur s'arrête, puis attend
+-- la fin des sauvegardes (celles lancées ici et celles d'un départ en cours).
+function PlayerStore.bindToClose(getSnapshot: SnapshotProvider): ()
+	game:BindToClose(function()
+		-- 1. Copier la liste des joueurs à sauvegarder avant toute attente.
+		local players: { Player } = {}
+		for player in sessionsByPlayer do
+			table.insert(players, player)
+		end
+
+		-- 2. Sauvegarder chaque joueur en parallèle (libère aussi son verrou de session).
+		local remaining = #players
+		for _, player in players do
+			task.spawn(function()
+				runExclusiveSave(player, true, function()
+					return getSnapshot(player)
+				end)
+				remaining -= 1
+			end)
+		end
+
+		-- 3. Attendre la fin, sans dépasser la limite de Roblox (30 secondes au total).
+		local deadline = os.clock() + SHUTDOWN_TIMEOUT_SECONDS
+		while (remaining > 0 or activeSaves > 0) and os.clock() < deadline do
+			task.wait(0.05)
+		end
+		if remaining > 0 or activeSaves > 0 then
+			warn(
+				string.format(
+					"Arrêt du serveur : %d sauvegarde(s) encore en cours à la limite de %d s",
+					remaining,
+					SHUTDOWN_TIMEOUT_SECONDS
+				)
+			)
+		end
+	end)
 end
 
 return PlayerStore
