@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlayerStore (module serveur)
-	Garde l'argent, les trois niveaux d'amélioration et les reçus d'achat de chaque joueur
+	Garde l'argent, les améliorations, employés, recettes et reçus d'achat de chaque joueur
 	dans le stockage de Roblox (DataStore). Chaque joueur a sa propre fiche, rangée sous la clé
 	"Player_" .. UserId.
 
@@ -29,7 +29,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 3 -- v3 : ajoute "receipts" (PurchaseId des Developer Products déjà traités)
+local DATA_VERSION = 4 -- v4 : réunit progression du jeu et reçus Developer Products
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
 local RETRY_BASE_SECONDS = 1 -- attente exponentielle : 1 s puis 2 s (plus un petit hasard)
@@ -47,6 +47,14 @@ export type Upgrades = {
 	oven: number, -- niveau du four (entier >= 1)
 	counter: number, -- niveau du comptoir (entier >= 1)
 	display: number, -- niveau du présentoir (entier >= 1)
+	ovenSpeed: number,
+	terrace: number,
+	tips: number,
+}
+
+export type Employees = {
+	chef: number,
+	serveur: number,
 }
 
 -- PurchaseId déjà traités -> heure du traitement (pour ne jamais accorder deux fois un achat).
@@ -56,6 +64,8 @@ export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
 	upgrades: Upgrades,
+	employees: Employees,
+	recipes: { [string]: boolean },
 	receipts: Receipts,
 }
 
@@ -63,6 +73,8 @@ export type PlayerData = {
 export type SaveData = {
 	money: number,
 	upgrades: Upgrades,
+	employees: Employees,
+	recipes: { [string]: boolean },
 }
 
 export type SnapshotProvider = (Player) -> SaveData?
@@ -124,12 +136,20 @@ local function withRetry(label: string, playerName: string, operation: () -> ())
 	return false
 end
 
--- Lit un niveau entier borné ; sinon renvoie le défaut.
-local function sanitizeLevel(raw: any, default: number, max: number): number
-	if type(raw) == "number" and raw >= 1 and raw < math.huge then
+-- Lit un entier borné ; sinon renvoie le défaut.
+local function sanitizeLevel(raw: any, default: number, min: number, max: number): number
+	if type(raw) == "number" and raw >= min and raw < math.huge then
 		return math.min(math.floor(raw), max)
 	end
 	return default
+end
+
+local function defaultRecipes(): { [string]: boolean }
+	local recipes: { [string]: boolean } = {}
+	for _, id in Config.RECIPE_IDS do
+		recipes[id] = Config.Recipes[id].unlockCost <= 0
+	end
+	return recipes
 end
 
 -- Garde seulement les MAX_RECEIPTS reçus les plus récents.
@@ -177,14 +197,18 @@ local function sanitizeReceipts(raw: any): Receipts
 	return receipts
 end
 
--- Vérifie les données chargées et renvoie une fiche complète et sûre (version 3).
--- Une fiche version 1 (sans "upgrades") garde son niveau de four dans upgrades.oven,
--- avec counter = 1 et display = 1. Une fiche version 2 n'a pas de reçus : liste vide.
+-- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 4.
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local oven = 1
 	local counter = 1
 	local display = 1
+	local ovenSpeed = 1
+	local terrace = 1
+	local tips = 1
+	local chef = 0
+	local serveur = 0
+	local recipes = defaultRecipes()
 	local receipts: Receipts = {}
 
 	if type(raw) == "table" then
@@ -194,15 +218,31 @@ local function sanitize(raw: any): PlayerData
 		end
 
 		if type(raw.upgrades) == "table" and raw.upgrades.oven ~= nil then
-			oven = sanitizeLevel(raw.upgrades.oven, 1, Config.MAX_OVEN_LEVEL)
+			oven = sanitizeLevel(raw.upgrades.oven, 1, 1, Config.MAX_OVEN_LEVEL)
 		else
 			-- Ancienne fiche version 1 : le niveau du four était dans "level".
-			oven = sanitizeLevel(raw.level, 1, Config.MAX_OVEN_LEVEL)
+			oven = sanitizeLevel(raw.level, 1, 1, Config.MAX_OVEN_LEVEL)
 		end
 
 		if type(raw.upgrades) == "table" then
-			counter = sanitizeLevel(raw.upgrades.counter, 1, Config.COUNTER_MAX_LEVEL)
-			display = sanitizeLevel(raw.upgrades.display, 1, Config.DISPLAY_MAX_LEVEL)
+			counter = sanitizeLevel(raw.upgrades.counter, 1, 1, Config.COUNTER_MAX_LEVEL)
+			display = sanitizeLevel(raw.upgrades.display, 1, 1, Config.DISPLAY_MAX_LEVEL)
+			ovenSpeed = sanitizeLevel(raw.upgrades.ovenSpeed, 1, 1, Config.Upgrades.ovenSpeed.maxLevel)
+			terrace = sanitizeLevel(raw.upgrades.terrace, 1, 1, Config.Upgrades.terrace.maxLevel)
+			tips = sanitizeLevel(raw.upgrades.tips, 1, 1, Config.Upgrades.tips.maxLevel)
+		end
+
+		if type(raw.employees) == "table" then
+			chef = sanitizeLevel(raw.employees.chef, 0, 0, Config.Employees.chef.maxLevel)
+			serveur = sanitizeLevel(raw.employees.serveur, 0, 0, Config.Employees.serveur.maxLevel)
+		end
+
+		if type(raw.recipes) == "table" then
+			for _, id in Config.RECIPE_IDS do
+				if raw.recipes[id] == true then
+					recipes[id] = true
+				end
+			end
 		end
 
 		receipts = sanitizeReceipts(raw.receipts)
@@ -211,7 +251,16 @@ local function sanitize(raw: any): PlayerData
 	return {
 		version = DATA_VERSION,
 		money = money,
-		upgrades = { oven = oven, counter = counter, display = display },
+		upgrades = {
+			oven = oven,
+			counter = counter,
+			display = display,
+			ovenSpeed = ovenSpeed,
+			terrace = terrace,
+			tips = tips,
+		},
+		employees = { chef = chef, serveur = serveur },
+		recipes = recipes,
 		receipts = receipts,
 	}
 end
@@ -233,6 +282,15 @@ local function sameReceipts(a: any, b: Receipts): boolean
 	return true
 end
 
+local function sameRecipes(a: any, b: { [string]: boolean }): boolean
+	for _, id in Config.RECIPE_IDS do
+		if (a[id] == true) ~= (b[id] == true) then
+			return false
+		end
+	end
+	return true
+end
+
 -- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
 local function sameData(a: any, b: PlayerData): boolean
 	return type(a) == "table"
@@ -242,6 +300,14 @@ local function sameData(a: any, b: PlayerData): boolean
 		and a.upgrades.oven == b.upgrades.oven
 		and a.upgrades.counter == b.upgrades.counter
 		and a.upgrades.display == b.upgrades.display
+		and a.upgrades.ovenSpeed == b.upgrades.ovenSpeed
+		and a.upgrades.terrace == b.upgrades.terrace
+		and a.upgrades.tips == b.upgrades.tips
+		and type(a.employees) == "table"
+		and a.employees.chef == b.employees.chef
+		and a.employees.serveur == b.employees.serveur
+		and type(a.recipes) == "table"
+		and sameRecipes(a.recipes, b.recipes)
 		and sameReceipts(a.receipts, b.receipts)
 end
 

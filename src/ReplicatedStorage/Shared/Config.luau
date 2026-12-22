@@ -8,7 +8,6 @@
 
 local Config = {}
 
--- Forme d'un Gamepass et d'un Developer Product (voir la section Monétisation plus bas).
 export type GamepassConfig = {
 	id: number,
 	label: string,
@@ -21,6 +20,56 @@ export type DeveloperProductConfig = {
 	label: string,
 	kind: string,
 	amount: number?,
+}
+
+export type Order = {
+	id: string,
+	name: string,
+	cookTime: number,
+	price: number,
+}
+
+export type Rarity = "Commune" | "Rare" | "Épique" | "Légendaire"
+
+-- Recette d'un plat : c'est aussi une commande possible (mêmes champs que Order),
+-- avec en plus son prix de déblocage, sa description et sa rareté.
+export type Recipe = {
+	id: string,
+	name: string,
+	description: string,
+	unlockCost: number, -- prix de déblocage (0 = débloquée dès le départ)
+	cookTime: number, -- temps de cuisson de base (secondes, comptoir niv. 1)
+	price: number, -- prix de vente de base (€, four niv. 1)
+	rarity: Rarity,
+}
+
+export type EmployeeKind = "chef" | "serveur"
+
+-- Type d'employé recrutable (Chef ou Serveur).
+export type EmployeeDef = {
+	id: EmployeeKind,
+	name: string,
+	description: string,
+	maxLevel: number,
+	hireCost: number, -- coût de recrutement (niveau 1)
+	costGrowth: number, -- multiplicateur du coût du niveau suivant
+	baseCooldown: number, -- délai entre deux actions au niveau 1 (secondes)
+	cooldownStep: number, -- réduction du délai par niveau (secondes)
+	minCooldown: number, -- délai minimal, même au niveau maximal
+	baseSpeed: number, -- vitesse de déplacement au niveau 1 (studs par seconde)
+	speedStep: number, -- gain de vitesse par niveau
+}
+
+export type UpgradeId = "ovenSpeed" | "terrace" | "tips"
+
+-- Amélioration du restaurant (en plus des trois améliorations historiques).
+export type UpgradeDef = {
+	id: UpgradeId,
+	name: string,
+	description: string,
+	maxLevel: number,
+	baseCost: number, -- prix du premier achat (niveau 1 -> 2)
+	costGrowth: number, -- multiplicateur du prix par niveau
 }
 
 ------------------------------------------------------------------------------
@@ -147,12 +196,386 @@ function Config.getDisplayPrice(displayLevel: number): number
 end
 
 ------------------------------------------------------------------------------
--- Sons et affichage (étape 4)
+-- Recettes (plats à débloquer)
 ------------------------------------------------------------------------------
 
--- Identifiants audio Roblox ("rbxassetid://...") ou "" pour désactiver.
-Config.SOUND_COIN = ""
-Config.SOUND_UPGRADE = ""
+-- Toutes les recettes du jeu, rangées par identifiant.
+-- Margherita est débloquée dès le départ : les 5 autres recettes s'achètent.
+Config.Recipes = {
+	Margherita = {
+		id = "Margherita",
+		name = "Margherita",
+		description = "Tomate, mozzarella, basilic frais.",
+		unlockCost = 0,
+		cookTime = 4,
+		price = 5,
+		rarity = "Commune",
+	},
+	Pepperoni = {
+		id = "Pepperoni",
+		name = "Pepperoni",
+		description = "Tomate, mozzarella, pepperoni épicé.",
+		unlockCost = 120,
+		cookTime = 5,
+		price = 8,
+		rarity = "Commune",
+	},
+	Diavola = {
+		id = "Diavola",
+		name = "Diavola",
+		description = "Tomate, mozzarella, salami piquant.",
+		unlockCost = 500,
+		cookTime = 6,
+		price = 10,
+		rarity = "Rare",
+	},
+	QuattroFormaggi = {
+		id = "QuattroFormaggi",
+		name = "Quattro Formaggi",
+		description = "Quatre fromages fondants.",
+		unlockCost = 1_800,
+		cookTime = 7,
+		price = 12,
+		rarity = "Rare",
+	},
+	Calzone = {
+		id = "Calzone",
+		name = "Calzone",
+		description = "Chausson doré jambon-fromage.",
+		unlockCost = 7_500,
+		cookTime = 9,
+		price = 18,
+		rarity = "Épique",
+	},
+	Tiramisu = {
+		id = "Tiramisu",
+		name = "Tiramisu",
+		description = "Dessert au café et au mascarpone.",
+		unlockCost = 25_000,
+		cookTime = 3,
+		price = 28,
+		rarity = "Légendaire",
+	},
+} :: { [string]: Recipe }
+
+-- Ordre d'affichage des recettes (boutique, listes).
+Config.RECIPE_IDS = { "Margherita", "Pepperoni", "Diavola", "QuattroFormaggi", "Calzone", "Tiramisu" } :: { string }
+
+-- Renvoie la recette d'un identifiant, ou nil si elle n'existe pas.
+function Config.getRecipe(id: string): Recipe?
+	return Config.Recipes[id]
+end
+
+-- Renvoie le nom affiché d'une commande (recette connue), ou l'identifiant sinon.
+function Config.getRecipeName(id: string): string
+	local recipe = Config.Recipes[id]
+	if recipe then
+		return recipe.name
+	end
+	return id
+end
+
+-- Vrai si une recette est débloquée pour une table de recettes débloquées.
+-- Les recettes à 0 € (Margherita) sont toujours débloquées.
+function Config.isRecipeUnlocked(unlocked: { [string]: boolean }, id: string): boolean
+	local recipe = Config.Recipes[id]
+	if not recipe then
+		return false
+	end
+	if recipe.unlockCost <= 0 then
+		return true
+	end
+	return unlocked[id] == true
+end
+
+-- Commandes que les clients peuvent choisir selon les recettes débloquées.
+-- Renvoie toujours au moins une commande (Margherita) pour qu'un client puisse commander.
+function Config.getUnlockedOrders(unlocked: { [string]: boolean }): { Order }
+	local orders: { Order } = {}
+	for _, id in Config.RECIPE_IDS do
+		if Config.isRecipeUnlocked(unlocked, id) then
+			table.insert(orders, Config.Recipes[id])
+		end
+	end
+	if #orders == 0 then
+		table.insert(orders, Config.Recipes.Margherita)
+	end
+	return orders
+end
+
+------------------------------------------------------------------------------
+-- Clients et commandes (service en salle)
+------------------------------------------------------------------------------
+
+-- Menu des commandes débloquées au départ (conservé pour le client et les anciens appels).
+Config.ORDERS = { Config.Recipes.Margherita } :: { Order }
+
+-- Patience d'un client, en secondes, avant qu'il ne parte sans payer.
+Config.CUSTOMER_PATIENCE = 30
+
+-- Temps que le client passe à manger après avoir reçu sa pizza (en secondes).
+Config.CUSTOMER_EAT_TIME = 3
+
+-- Pourboire maximal (en €), obtenu quand le client est servi avec toute sa patience.
+Config.ORDER_MAX_TIP = 3
+
+-- Clients VIP : plus rares, ils portent une couronne et un panneau dorés.
+-- Un client VIP reste un client normal côté paiement : aucun bonus d'argent.
+Config.VIP_CHANCE = 0.15 -- probabilité qu'un nouveau client soit VIP (entre 0 et 1)
+
+-- Apparition des clients sur une parcelle.
+Config.CUSTOMER_FIRST_SPAWN_DELAY = 2 -- délai avant le premier client (secondes)
+Config.CUSTOMER_SPAWN_INTERVAL = 6 -- délai entre deux clients (secondes)
+-- Plafond absolu de clients actifs sur une parcelle : 1 au comptoir + 4 tables (terrasse au niveau max).
+Config.MAX_CUSTOMERS_PER_PLOT = 5
+
+-- Déplacement des clients PNJ.
+Config.CUSTOMER_WALK_SPEED = 10 -- vitesse de marche (studs par seconde)
+
+-- Distances et délais des interactions, toujours vérifiés côté serveur.
+Config.OVEN_INTERACT_DISTANCE = 12 -- distance maximale entre le joueur et le four (studs)
+Config.SERVE_DISTANCE = 12 -- distance maximale entre le joueur et le client servi (studs)
+Config.OVEN_ACTION_COOLDOWN = 0.2 -- secondes entre deux actions sur le four
+Config.SERVE_ACTION_COOLDOWN = 0.2 -- secondes entre deux services
+
+-- Temps de cuisson (en dixièmes de seconde) d'une commande pour un niveau de comptoir,
+-- accéléré en plus par l'amélioration « Four rapide » (niveau facultatif, 1 par défaut).
+-- Comptoir niveau 1 : cookTime secondes ; le comptoir accélère la cuisson comme le reste.
+function Config.getCookTenths(order: Order, counterLevel: number, ovenSpeedLevel: number?): number
+	local speedLevel = if ovenSpeedLevel then ovenSpeedLevel else 1
+	local factor = Config.getPizzaIntervalTenths(counterLevel) / Config.BASE_PIZZA_INTERVAL_TENTHS
+	local speedFactor = Config.getOvenSpeedFactor(speedLevel)
+	return math.max(1, math.floor(order.cookTime * 10 * factor * speedFactor + 0.5))
+end
+
+-- Prix d'une commande (avant pourboire) pour un niveau de four donné.
+-- Le prix de base de la commande suit la valeur de la pizza du four (×1 au niveau 1).
+function Config.getOrderPrice(order: Order, ovenLevel: number): number
+	local factor = Config.getPizzaValue(ovenLevel) / Config.BASE_PIZZA_VALUE
+	return math.max(1, math.floor(order.price * factor))
+end
+
+-- Pourboire entier de base (de 0 à ORDER_MAX_TIP) selon la patience restante du client.
+-- Les multiplicateurs (amélioration « Pourboires », Rush du Midi) s'appliquent ensuite.
+function Config.getTip(remainingPatience: number, patienceSeconds: number): number
+	if patienceSeconds <= 0 then
+		return 0
+	end
+	local fraction = math.clamp(remainingPatience / patienceSeconds, 0, 1)
+	return math.floor(Config.ORDER_MAX_TIP * fraction + 0.5)
+end
+
+------------------------------------------------------------------------------
+-- Employés PNJ (Chef et Serveur)
+------------------------------------------------------------------------------
+
+-- Les deux employés recrutables sur une parcelle. Le niveau 0 veut dire « pas encore recruté ».
+-- - Chef : cuit tout seul les commandes en attente au four.
+-- - Serveur : prend une pizza prête et la porte au client correspondant.
+Config.Employees = {
+	chef = {
+		id = "chef",
+		name = "Chef",
+		description = "Cuit tout seul les commandes en attente au four.",
+		maxLevel = 5,
+		hireCost = 350,
+		costGrowth = 1.8,
+		baseCooldown = 8, -- secondes entre deux cuissons lancées au niveau 1
+		cooldownStep = 1.25,
+		minCooldown = 3,
+		baseSpeed = 8,
+		speedStep = 0.5,
+	},
+	serveur = {
+		id = "serveur",
+		name = "Serveur",
+		description = "Porte les pizzas prêtes jusqu'aux clients qui les attendent.",
+		maxLevel = 5,
+		hireCost = 600,
+		costGrowth = 1.9,
+		baseCooldown = 3, -- secondes de pause entre deux livraisons au niveau 1
+		cooldownStep = 0.5,
+		minCooldown = 1,
+		baseSpeed = 9, -- studs par seconde au niveau 1
+		speedStep = 1.5,
+	},
+} :: { chef: EmployeeDef, serveur: EmployeeDef }
+
+-- Renvoie la définition d'un employé, ou nil si l'identifiant est inconnu.
+function Config.getEmployee(kind: string): EmployeeDef?
+	if kind == "chef" or kind == "serveur" then
+		return Config.Employees[kind]
+	end
+	return nil
+end
+
+-- Prix pour recruter (currentLevel = 0) ou pour passer au niveau suivant.
+-- Renvoie math.huge si l'employé est inconnu ou déjà au niveau maximal.
+function Config.getEmployeeUpgradeCost(kind: string, currentLevel: number): number
+	local def = Config.getEmployee(kind)
+	if not def or currentLevel < 0 or currentLevel >= def.maxLevel then
+		return math.huge
+	end
+	return math.floor(def.hireCost * def.costGrowth ^ currentLevel + 0.5)
+end
+
+-- Délai entre deux actions d'un employé (secondes) pour un niveau donné.
+function Config.getEmployeeCooldown(kind: string, level: number): number
+	local def = Config.getEmployee(kind)
+	if not def or level < 1 then
+		return math.huge
+	end
+	return math.max(def.minCooldown, def.baseCooldown - def.cooldownStep * (level - 1))
+end
+
+-- Vitesse de déplacement d'un employé (studs par seconde) pour un niveau donné.
+function Config.getEmployeeSpeed(kind: string, level: number): number
+	local def = Config.getEmployee(kind)
+	if not def or level < 1 then
+		return 0
+	end
+	return def.baseSpeed + def.speedStep * (level - 1)
+end
+
+------------------------------------------------------------------------------
+-- Améliorations du restaurant (en plus de four, comptoir, présentoir)
+------------------------------------------------------------------------------
+
+Config.Upgrades = {
+	ovenSpeed = {
+		id = "ovenSpeed",
+		name = "Four rapide",
+		description = "Réduit le temps de cuisson de toutes les commandes.",
+		maxLevel = 5,
+		baseCost = 180,
+		costGrowth = 2.4,
+	},
+	terrace = {
+		id = "terrace",
+		name = "Terrasse",
+		description = "Ajoute une table et une place de plus pour les clients.",
+		maxLevel = 3, -- niveau 1 = 2 tables, niveau 2 = 3 tables, niveau 3 = 4 tables
+		baseCost = 450,
+		costGrowth = 3.2,
+	},
+	tips = {
+		id = "tips",
+		name = "Pourboires",
+		description = "Augmente le pourboire de chaque client.",
+		maxLevel = 5,
+		baseCost = 300,
+		costGrowth = 2.2,
+	},
+} :: { ovenSpeed: UpgradeDef, terrace: UpgradeDef, tips: UpgradeDef }
+
+Config.UPGRADE_IDS = { "ovenSpeed", "terrace", "tips" } :: { string }
+
+-- Réduction du temps de cuisson par niveau de « Four rapide » (8 % par niveau au-dessus de 1).
+Config.OVEN_SPEED_STEP = 0.08
+
+-- Gain de multiplicateur de pourboire par niveau de « Pourboires » (+25 % par niveau au-dessus de 1).
+Config.TIP_MULTIPLIER_STEP = 0.25
+
+-- Nombre de tables de terrasse au niveau 1 (le niveau maximal en ajoute une par niveau).
+Config.BASE_TERRACE_TABLES = 2
+
+-- Renvoie la définition d'une amélioration du restaurant, ou nil si inconnue.
+function Config.getUpgrade(id: string): UpgradeDef?
+	if id == "ovenSpeed" or id == "terrace" or id == "tips" then
+		return Config.Upgrades[id]
+	end
+	return nil
+end
+
+-- Prix pour passer au niveau suivant d'une amélioration du restaurant.
+-- Renvoie math.huge si l'amélioration est inconnue ou déjà au niveau maximal.
+function Config.getUpgradeCost(id: string, currentLevel: number): number
+	local def = Config.getUpgrade(id)
+	if not def or currentLevel < 1 or currentLevel >= def.maxLevel then
+		return math.huge
+	end
+	return math.floor(def.baseCost * def.costGrowth ^ (currentLevel - 1) + 0.5)
+end
+
+-- Multiplicateur de temps de cuisson du « Four rapide » (niveau 1 = 1, niveau 5 = 0,68).
+function Config.getOvenSpeedFactor(level: number): number
+	local def = Config.Upgrades.ovenSpeed
+	local clamped = math.clamp(level, 1, def.maxLevel)
+	return 1 - Config.OVEN_SPEED_STEP * (clamped - 1)
+end
+
+-- Multiplicateur de pourboire de l'amélioration « Pourboires » (niveau 1 = 1, niveau 5 = 2).
+function Config.getTipMultiplier(level: number): number
+	local def = Config.Upgrades.tips
+	local clamped = math.clamp(level, 1, def.maxLevel)
+	return 1 + Config.TIP_MULTIPLIER_STEP * (clamped - 1)
+end
+
+-- Nombre de tables de la terrasse pour un niveau donné (2 au niveau 1, 4 au niveau 3).
+function Config.getTerraceTables(level: number): number
+	local def = Config.Upgrades.terrace
+	local clamped = math.clamp(level, 1, def.maxLevel)
+	return Config.BASE_TERRACE_TABLES + (clamped - 1)
+end
+
+-- Nombre maximal de clients actifs sur une parcelle : 1 au comptoir + les tables de la terrasse.
+function Config.getMaxCustomers(terraceLevel: number): number
+	return math.min(1 + Config.getTerraceTables(terraceLevel), Config.MAX_CUSTOMERS_PER_PLOT)
+end
+
+------------------------------------------------------------------------------
+-- Sécurité côté serveur et monétisation
+------------------------------------------------------------------------------
+
+Config.MAX_UPGRADE_DISTANCE = 28
+Config.UPGRADE_COOLDOWN = 0.2
+
+Config.PLACEHOLDER_ID = 0
+
+Config.GAMEPASSES = {
+	CASH_X2 = { id = Config.PLACEHOLDER_ID, label = "Argent x2", cashMultiplier = 2 },
+	FAST_COOKING = { id = Config.PLACEHOLDER_ID, label = "Cuisson rapide", cookTimeMultiplier = 0.75 },
+	VIP = { id = Config.PLACEHOLDER_ID, label = "VIP", cashMultiplier = 1.5 },
+} :: { [string]: GamepassConfig }
+
+Config.DEVELOPER_PRODUCTS = {
+	CASH_PACK_SMALL = { id = Config.PLACEHOLDER_ID, label = "Petit sac d'argent", kind = "cash", amount = 1000 },
+	CASH_PACK_MEDIUM = { id = Config.PLACEHOLDER_ID, label = "Sac d'argent moyen", kind = "cash", amount = 10000 },
+	CASH_PACK_LARGE = { id = Config.PLACEHOLDER_ID, label = "Coffre d'argent", kind = "cash", amount = 100000 },
+	RUSH_HOUR = { id = Config.PLACEHOLDER_ID, label = "Rush Hour", kind = "rushHour" },
+} :: { [string]: DeveloperProductConfig }
+
+Config.RUSH_HOUR = {
+	DURATION_SECONDS = 120,
+	COOK_TIME_MULTIPLIER = 0.5,
+	CASH_MULTIPLIER = 2,
+}
+
+------------------------------------------------------------------------------
+-- Événements dynamiques (Rush du Midi, Critique Culinaire)
+------------------------------------------------------------------------------
+
+Config.Events = {
+	-- Rush du Midi : un événement périodique qui double les pourboires pendant 2 minutes.
+	firstDelaySeconds = 90, -- délai avant le premier Rush après le démarrage du serveur
+	intervalSeconds = 180, -- délai entre la fin d'un Rush et le début du suivant
+	rushDurationSeconds = 120,
+	rushTipMultiplier = 2,
+	rushName = "Rush du Midi",
+	-- Critique Culinaire : un client spécial qui arrive de temps en temps chez un joueur.
+	criticMinDelaySeconds = 75,
+	criticMaxDelaySeconds = 180,
+	criticChance = 0.5, -- probabilité qu'un créneau fasse vraiment venir un critique
+	criticPatienceThreshold = 0.5, -- au-dessus de 50 % de patience restante : paiement ×3
+	criticPayMultiplier = 3,
+}
+
+------------------------------------------------------------------------------
+-- Affichage
+------------------------------------------------------------------------------
+
+-- Les identifiants des sons de l'interface sont regroupés dans
+-- src/StarterPlayerScripts/Controllers/AudioController.luau.
 
 -- Formate un montant entier avec un espace tous les 3 chiffres (ex: 1250 -> "1 250").
 function Config.formatMoney(amount: number): string
@@ -164,60 +587,5 @@ function Config.formatMoney(amount: number): string
 	end
 	return formatted
 end
-
-------------------------------------------------------------------------------
--- Sécurité côté serveur
-------------------------------------------------------------------------------
-
--- Distance maximale (en studs) entre le personnage et le centre de SA parcelle
--- pour qu'une demande d'amélioration soit acceptée (un joueur au coin de sa
--- parcelle est à environ 23 studs du centre ; une autre parcelle est à 40 studs).
-Config.MAX_UPGRADE_DISTANCE = 28
-
--- Distance maximale (en studs) entre le personnage et le four pour servir une pizza
--- (l'invitation « Servir » a une portée de 12 studs ; on garde une petite marge).
-Config.MAX_SERVE_DISTANCE = 16
-
--- Délais minimum (en secondes) entre deux actions d'un même joueur (anti-spam).
-Config.UPGRADE_COOLDOWN = 0.25
-Config.SERVE_COOLDOWN = 0.15
-
-------------------------------------------------------------------------------
--- Monétisation (MarketplaceService)
-------------------------------------------------------------------------------
-
--- IDs placeholder : remplace 0 par l'ID réel une fois le Gamepass ou le
--- Developer Product créé sur create.roblox.com (Monétisation).
--- Tant que l'ID vaut 0, l'objet est ignoré (aucun achat n'est accordé).
-Config.PLACEHOLDER_ID = 0
-
--- Gamepasses (avantages permanents, vérifiés avec UserOwnsGamePassAsync).
--- cashMultiplier : multiplicateur de l'argent gagné en servant une pizza.
--- cookTimeMultiplier : multiplicateur du temps de cuisson (0,75 = 25 % plus rapide).
--- Les multiplicateurs de plusieurs Gamepasses se multiplient entre eux (Cash x2 + VIP = x3).
-local GAMEPASSES: { [string]: GamepassConfig } = {
-	CASH_X2 = { id = Config.PLACEHOLDER_ID, label = "Argent x2", cashMultiplier = 2 },
-	FAST_COOKING = { id = Config.PLACEHOLDER_ID, label = "Cuisson rapide", cookTimeMultiplier = 0.75 },
-	VIP = { id = Config.PLACEHOLDER_ID, label = "VIP", cashMultiplier = 1.5 },
-}
-Config.GAMEPASSES = GAMEPASSES
-
--- Developer Products (achats uniques, traités par ProcessReceipt).
--- kind = "cash" : donne "amount" euros (plafonné à MAX_MONEY).
--- kind = "rushHour" : lance un Rush Hour pour tout le serveur (réglages ci-dessous).
-local DEVELOPER_PRODUCTS: { [string]: DeveloperProductConfig } = {
-	CASH_PACK_SMALL = { id = Config.PLACEHOLDER_ID, label = "Petit sac d'argent", kind = "cash", amount = 1000 },
-	CASH_PACK_MEDIUM = { id = Config.PLACEHOLDER_ID, label = "Sac d'argent moyen", kind = "cash", amount = 10000 },
-	CASH_PACK_LARGE = { id = Config.PLACEHOLDER_ID, label = "Coffre d'argent", kind = "cash", amount = 100000 },
-	RUSH_HOUR = { id = Config.PLACEHOLDER_ID, label = "Rush Hour", kind = "rushHour" },
-}
-Config.DEVELOPER_PRODUCTS = DEVELOPER_PRODUCTS
-
--- Rush Hour : événement serveur temporaire déclenché par le Developer Product RUSH_HOUR.
-Config.RUSH_HOUR = {
-	DURATION_SECONDS = 120,
-	COOK_TIME_MULTIPLIER = 0.5, -- cuisson 2 fois plus rapide
-	CASH_MULTIPLIER = 2, -- pizzas servies 2 fois plus payées
-}
 
 return Config

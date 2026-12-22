@@ -68,7 +68,10 @@
         "Config": { "$path": "src/ReplicatedStorage/Shared/Config.luau" },
         "Remotes": {
           "$className": "Folder",
-          "RequestUpgrade": { "$className": "RemoteEvent" }
+          "RequestUpgrade": { "$className": "RemoteEvent" },
+          "RequestUnlock": { "$className": "RemoteEvent" },
+          "SaleCompleted": { "$className": "RemoteEvent" },
+          "EventNotice": { "$className": "RemoteEvent" }
         }
       }
     },
@@ -77,6 +80,9 @@
       "$className": "ServerScriptService",
       "TycoonServer": { "$path": "src/ServerScriptService/TycoonServer.server.luau" },
       "PlotBuilder": { "$path": "src/ServerScriptService/PlotBuilder" },
+      "CustomerService": { "$path": "src/ServerScriptService/CustomerService.luau" },
+      "EmployeeService": { "$path": "src/ServerScriptService/EmployeeService.luau" },
+      "EventService": { "$path": "src/ServerScriptService/EventService.luau" },
       "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" },
       "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" }
     },
@@ -90,7 +96,8 @@
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {
         "$className": "StarterPlayerScripts",
-        "Hud": { "$path": "src/StarterPlayerScripts/Hud.client.luau" }
+        "Hud": { "$path": "src/StarterPlayerScripts/Hud.client.luau" },
+        "Controllers": { "$path": "src/StarterPlayerScripts/Controllers" }
       }
     }
   }

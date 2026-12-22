@@ -42,6 +42,17 @@ local PIZZA_COUNT = Common.PIZZA_COUNT
 local PIZZA_RADIUS = Common.PIZZA_RADIUS
 local PIZZA_THICKNESS = Common.PIZZA_THICKNESS
 
+-- Couleurs des pizzas du présentoir selon la commande (id → couleur de base / garniture).
+local PIZZA_ORDER_LOOKS: { [string]: { base: Color3, topping: Color3 } } = {
+	Margherita = { base = Color3.fromRGB(246, 190, 96), topping = Color3.fromRGB(250, 244, 226) },
+	Pepperoni = { base = COLOR_PIZZA, topping = COLOR_PEPPERONI },
+	Diavola = { base = Color3.fromRGB(232, 122, 46), topping = Color3.fromRGB(150, 24, 20) },
+	QuattroFormaggi = { base = Color3.fromRGB(250, 214, 130), topping = Color3.fromRGB(255, 238, 176) },
+	Calzone = { base = Color3.fromRGB(236, 178, 96), topping = Color3.fromRGB(214, 150, 70) },
+	Tiramisu = { base = Color3.fromRGB(236, 214, 184), topping = Color3.fromRGB(110, 68, 44) },
+}
+local DEFAULT_PIZZA_LOOK = { base = COLOR_PIZZA, topping = COLOR_PEPPERONI }
+
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
 function Oven.makeSignText(ownerName: string, upgrades: Common.Upgrades): string
 	return string.format(
@@ -59,6 +70,20 @@ function Oven.setPizzaVisible(pizza: Model, visible: boolean)
 	for _, item in pizza:GetDescendants() do
 		if item:IsA("BasePart") then
 			item.Transparency = transparency
+		end
+	end
+end
+
+-- Applique la couleur d'une commande à une pizza du présentoir (idempotent).
+function Oven.setPizzaOrder(pizza: Model, orderId: string)
+	local look = PIZZA_ORDER_LOOKS[orderId] or DEFAULT_PIZZA_LOOK
+	local base = pizza:FindFirstChild("Base")
+	if base and base:IsA("BasePart") then
+		base.Color = look.base
+	end
+	for _, child in pizza:GetChildren() do
+		if child:IsA("BasePart") and string.sub(child.Name, 1, 9) == "Pepperoni" then
+			child.Color = look.topping
 		end
 	end
 end
@@ -102,9 +127,9 @@ local function createPizza(parent: Instance, name: string, position: Vector3): M
 	return pizza
 end
 
-local function createDisplay(oven: Model, center: Vector3): { Model }
+local function createDisplay(oven: Model, center: Vector3): ({ Model }, Part)
 	local plankPosition = Vector3.new(center.X + STAND_CENTER_X, PLOT_TOP + STAND_TOP, center.Z + STAND_CENTER_Z)
-	Common.createPart(
+	local stand = Common.createPart(
 		oven,
 		"DisplayStand",
 		Vector3.new(STAND_WIDTH, STAND_THICKNESS, STAND_DEPTH),
@@ -150,7 +175,7 @@ local function createDisplay(oven: Model, center: Vector3): { Model }
 		local z = plankPosition.Z + (rowIndex - (rowCount - 1) / 2) * (PIZZA_RADIUS * 2)
 		table.insert(pizzas, createPizza(oven, "Pizza" .. index, Vector3.new(x, topY, z)))
 	end
-	return pizzas
+	return pizzas, stand
 end
 
 ------------------------------------------------------------------------------
@@ -449,7 +474,7 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 end
 
--- Construit le four à pizza complet et renvoie le TextLabel de son enseigne.
+-- Construit le four à pizza complet et renvoie ses visuels (enseigne, invitations, présentoir, état).
 function Oven.createOven(
 	parent: Instance,
 	center: Vector3,
@@ -527,16 +552,28 @@ function Oven.createOven(
 		trimPart.Transparency = 1
 	end
 
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "ServePrompt"
-	prompt.ActionText = "Servir"
-	prompt.ObjectText = "Pizza"
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = 12
-	prompt.RequiresLineOfSight = false
-	prompt.Enabled = false
-	prompt.Parent = base
-	local pizzas = createDisplay(oven, center)
+	-- Invitation « Cuisiner » sur le four : le serveur l'active quand une commande attend.
+	local cookPrompt = Instance.new("ProximityPrompt")
+	cookPrompt.Name = "CookPrompt"
+	cookPrompt.ActionText = "Cuisiner"
+	cookPrompt.ObjectText = "Pizza"
+	cookPrompt.HoldDuration = 0
+	cookPrompt.MaxActivationDistance = Config.OVEN_INTERACT_DISTANCE
+	cookPrompt.RequiresLineOfSight = false
+	cookPrompt.Enabled = false
+	cookPrompt.Parent = base
+
+	-- Présentoir (pizzas cuites) + invitation « Récupérer » posée dessus.
+	local pizzas, displayStand = createDisplay(oven, center)
+	local takePrompt = Instance.new("ProximityPrompt")
+	takePrompt.Name = "TakePrompt"
+	takePrompt.ActionText = "Récupérer"
+	takePrompt.ObjectText = "Pizza"
+	takePrompt.HoldDuration = 0
+	takePrompt.MaxActivationDistance = Config.OVEN_INTERACT_DISTANCE
+	takePrompt.RequiresLineOfSight = false
+	takePrompt.Enabled = false
+	takePrompt.Parent = displayStand
 
 	-- Éléments architecturaux coordonnés du four.
 	Common.createPart(
@@ -755,10 +792,44 @@ function Oven.createOven(
 	label.Text = Oven.makeSignText(ownerName, upgrades)
 	label.Parent = billboard
 
+	-- Bandeau d'état au-dessus de la bouche du four (cuisson, pizzas prêtes, commande).
+	local statusBillboard = Instance.new("BillboardGui")
+	statusBillboard.Name = "Status"
+	statusBillboard.Size = UDim2.fromOffset(230, 38)
+	statusBillboard.StudsOffset = Vector3.new(0, 3.6, 0)
+	statusBillboard.AlwaysOnTop = true
+	statusBillboard.MaxDistance = 80
+	statusBillboard.Parent = fire
+
+	local statusLabel = Instance.new("TextLabel")
+	statusLabel.Name = "Text"
+	statusLabel.Size = UDim2.fromScale(1, 1)
+	statusLabel.BackgroundColor3 = COLOR_SIGN
+	statusLabel.BackgroundTransparency = 0.12
+	statusLabel.BorderSizePixel = 0
+	statusLabel.TextColor3 = COLOR_SIGN_TEXT
+	statusLabel.Font = Enum.Font.GothamBold
+	statusLabel.TextScaled = true
+	statusLabel.Text = "Aucune commande en attente"
+	statusLabel.Parent = statusBillboard
+
+	local statusCorner = Instance.new("UICorner")
+	statusCorner.CornerRadius = UDim.new(0, 8)
+	statusCorner.Parent = statusLabel
+
 	oven.Parent = parent
 	Oven.updateOvenLook(parent :: Model, center, upgrades.oven)
 
-	return { signLabel = label, prompt = prompt, pizzas = pizzas }
+	return {
+		signLabel = label,
+		prompt = cookPrompt,
+		cookPrompt = cookPrompt,
+		takePrompt = takePrompt,
+		cookAnchor = base,
+		takeAnchor = displayStand,
+		statusLabel = statusLabel,
+		pizzas = pizzas,
+	}
 end
 
 return Oven
