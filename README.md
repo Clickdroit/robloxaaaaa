@@ -200,9 +200,10 @@ Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix
 
 ### Sauvegardes existantes
 
-Les fiches sont en **version 3** : `money`, `upgrades` (four, comptoir, présentoir, Four rapide, Terrasse, Pourboires), `employees` (chef, serveur) et `recipes` (recettes débloquées). Les anciennes fiches sont migrées automatiquement au chargement :
+Les fiches sont en **version 4** : `money`, `upgrades` (four, comptoir, présentoir, Four rapide, Terrasse, Pourboires), `employees` (chef, serveur), `recipes` (recettes débloquées) et les reçus d'achat (`PurchaseId`, 100 maximum). Les anciennes fiches sont migrées automatiquement au chargement :
 - version 1 (argent + niveau du four) : le niveau du four est conservé, tout le reste prend sa valeur par défaut ;
-- version 2 (argent + four, comptoir, présentoir) : ces trois niveaux sont conservés ; Four rapide, Terrasse et Pourboires repartent au niveau 1, aucun employé n'est recruté et seule Margherita est débloquée.
+- version 2 (argent + four, comptoir, présentoir) : ces trois niveaux sont conservés ; les nouvelles améliorations repartent au niveau 1, aucun employé n'est recruté et seule Margherita est débloquée ;
+- version 3 : les améliorations, employés et recettes déjà enregistrés sont conservés ; les reçus absents sont initialisés à vide.
 
 ## 👥 Multijoueur
 
@@ -220,11 +221,12 @@ Les tests multijoueurs peuvent être effectués directement dans Roblox Studio a
 
 Les données persistantes sont gérées avec le service **DataStoreService** de Roblox.
 
-Les informations sauvegardées sont (fiche version 3) :
+Les informations sauvegardées sont (fiche version 4) :
 - L'argent du joueur.
 - Les six niveaux d'amélioration : four, comptoir, présentoir, Four rapide, Terrasse et Pourboires.
 - Les employés : niveau du Chef et niveau du Serveur (0 = pas recruté).
 - Les recettes débloquées (identifiant → débloquée ou non).
+- Les 100 derniers `PurchaseId` Developer Products traités, pour empêcher un double octroi.
 
 Chaque joueur possède une fiche identifiée par son **UserId**, avec une clé de la forme **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant.
 
@@ -362,7 +364,8 @@ robloxaaaaa/
 | **PlotBuilder/Decor/*.luau** | Un module par élément : `Ground` (sol), `Facade` (façade et toit), `Walls` (piliers et murs), `Pergolas`, `Entrance` (arche, auvent, jardinières), `Counter` (comptoir). |
 | **PlotBuilder/Terrace.luau** | Terrasse repas : tables bistrot et chaises (2 tables au départ, jusqu'à 4 avec l'amélioration « Terrasse »). |
 | **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne, paliers visuels, invitations `CookPrompt` et `TakePrompt`, bandeau d'état. |
-| **PlayerStore.luau** | Charge, valide, migre (versions 1 et 2 → 3) et sauvegarde les données des joueurs avec DataStoreService (argent, améliorations, employés, recettes). |
+| **PlayerStore.luau** | Charge, valide, migre les fiches vers la version 4 et sauvegarde la progression et les reçus d'achat avec DataStoreService. |
+| **MonetizationService.luau** | Gère `ProcessReceipt` idempotent pour les Developer Products, les Gamepasses et le Rush Hour. |
 | **HudGui.model.json** | Définit les éléments de l'interface utilisateur (carte adaptative, badge d'argent, boutons de 52 px, bouton et panneau de la boutique). |
 | **Hud.client.luau** | Point d'entrée léger : initialise les contrôleurs (dont la boutique), affiche les données du serveur, transmet les demandes d'amélioration et écoute `SaleCompleted` et `EventNotice`. |
 | **Controllers/EffectsController.luau** | Textes flottants 3D, particules (sortie du four, encaissement) et rebond des boutons ; nettoyage avec `Debris`. |
@@ -418,6 +421,8 @@ Quelques valeurs modifiables :
 | **Employees** | `chef`, `serveur` | `maxLevel`, `hireCost`, `costGrowth`, `baseCooldown`, `cooldownStep`, `minCooldown`, `baseSpeed`, `speedStep`. |
 | **Upgrades** | 3 améliorations | `ovenSpeed`, `terrace`, `tips` : `maxLevel`, `baseCost`, `costGrowth`. |
 | **Events** | 2 événements | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`) et du Critique Culinaire (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`). |
+| **GAMEPASSES** | 3 Gamepasses | Multiplicateurs d'argent et de cuisson ; configurez leurs IDs Roblox avant publication. |
+| **DEVELOPER_PRODUCTS** | 4 produits | Packs d'argent et Rush Hour ; configurez leurs IDs Roblox avant publication. |
 
 Les identifiants des sons ne sont pas dans `Config.luau` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
 
@@ -439,6 +444,8 @@ Pour `RequestUpgrade`, le serveur vérifie que le joueur possède une parcelle, 
 `EmployeeService` ne modifie jamais l'argent : le Chef et le Serveur passent par les rappels fournis par `TycoonServer` (mêmes validations et mêmes calculs que pour le joueur, avec le même four et le même présentoir). `EventService` ne fait que fournir le multiplicateur de pourboire courant et demander l'apparition d'un Critique ; le paiement ×3 est décidé par `TycoonServer` au moment du service selon la patience restante.
 
 Pour le service client, toutes les validations sont faites dans `TycoonServer.server.luau` : propriétaire de la parcelle, distance réelle entre le personnage (position serveur) et le four ou le client, état de cuisson (une seule cuisson, place sur le présentoir, commande en attente), pizza tenue en main correspondant exactement au numéro et à la commande du client, délais anti-spam. Le prix et le pourboire sont calculés côté serveur au moment du service, retenus, puis versés à la fin du repas par `addMoney`. `CustomerService` ne gère que les PNJ et ne touche jamais à l'argent.
+
+Les Developer Products passent par `MarketplaceService.ProcessReceipt`. Le reçu est enregistré dans la fiche et sauvegardé avant que l'achat soit confirmé à Roblox ; un reçu déjà traité n'accorde pas le produit une seconde fois. Les multiplicateurs des Gamepasses sont appliqués par le serveur aux revenus et à la cuisson. Remplacez les IDs placeholder `0` de `Config.GAMEPASSES` et `Config.DEVELOPER_PRODUCTS` par les IDs réels avant d'activer les achats.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.
 

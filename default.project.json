@@ -83,7 +83,8 @@
       "CustomerService": { "$path": "src/ServerScriptService/CustomerService.luau" },
       "EmployeeService": { "$path": "src/ServerScriptService/EmployeeService.luau" },
       "EventService": { "$path": "src/ServerScriptService/EventService.luau" },
-      "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" }
+      "PlayerStore": { "$path": "src/ServerScriptService/PlayerStore.luau" },
+      "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" }
     },
 
     "StarterGui": {

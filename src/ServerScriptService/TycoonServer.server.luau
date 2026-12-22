@@ -36,6 +36,7 @@ local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 -- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
+local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
 local EventService = require(script.Parent:WaitForChild("EventService"))
@@ -84,7 +85,7 @@ type Employees = {
 	serveur: number,
 }
 
-type Snapshot = PlayerStore.PlayerData
+type Snapshot = PlayerStore.SaveData
 
 -- Pizza cuite posée sur le présentoir, en attente d'être récupérée par le propriétaire.
 type ReadyPizza = {
@@ -348,7 +349,6 @@ local function buildSnapshot(player: Player): Snapshot?
 	local employees = getEmployees(player)
 	local recipes = getRecipes(player)
 	return {
-		version = 3,
 		money = money.Value,
 		upgrades = {
 			oven = upgrades.oven,
@@ -362,6 +362,20 @@ local function buildSnapshot(player: Player): Snapshot?
 		recipes = copyRecipes(recipes),
 	}
 end
+
+MonetizationService.init({
+	grantCash = function(player: Player, amount: number): boolean
+		if not moneyByPlayer[player] then
+			return false
+		end
+		addMoney(player, amount)
+		return true
+	end,
+	savePlayer = function(player: Player): boolean
+		local snapshot = buildSnapshot(player)
+		return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
+	end,
+})
 
 -- Position du personnage d'un joueur (nil s'il n'a pas de personnage vivant).
 local function getCharacterPosition(player: Player): Vector3?
@@ -565,7 +579,14 @@ local function startCookingJob(data: PlotData, ticketId: number, order: Config.O
 	data.cooking = {
 		ticketId = ticketId,
 		order = order,
-		remainingTenths = Config.getCookTenths(order, upgrades.counter, upgrades.ovenSpeed),
+		remainingTenths = math.max(
+			1,
+			math.floor(
+				Config.getCookTenths(order, upgrades.counter, upgrades.ovenSpeed)
+					* MonetizationService.getCookTimeMultiplier(data.owner)
+					+ 0.5
+			)
+		),
 	}
 	refreshOven(data)
 	return true
@@ -655,9 +676,9 @@ local function completeServe(data: PlotData, customer: CustomerService.Customer)
 	data.waiterTickets[customer.ticketId] = nil
 	data.payments[customer.ticketId] = {
 		player = who,
-		amount = price + tip,
-		price = price,
-		tip = tip,
+		amount = math.floor((price + tip) * MonetizationService.getCashMultiplier(who) + 0.5),
+		price = math.floor(price * MonetizationService.getCashMultiplier(who) + 0.5),
+		tip = math.floor(tip * MonetizationService.getCashMultiplier(who) + 0.5),
 		vip = customer.vip or customer.critic,
 	}
 	refreshOven(data)
@@ -1174,6 +1195,12 @@ local function onPlayerAdded(player: Player)
 		player:SetAttribute("SaveFailed", true)
 	end
 
+	MonetizationService.loadPlayer(player)
+	if not moneyByPlayer[player] then
+		MonetizationService.unloadPlayer(player)
+		return
+	end
+
 	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
 	local slot = findFreeSlot()
 	if slot then
@@ -1192,6 +1219,7 @@ local function onPlayerRemoving(player: Player)
 	local canSave = saveEnabledByPlayer[player] == true
 
 	-- 2. Nettoyer les données du joueur.
+	MonetizationService.unloadPlayer(player)
 	lastUpgradeRequest[player] = nil
 	lastShopRequest[player] = nil
 	moneyByPlayer[player] = nil
@@ -1242,12 +1270,13 @@ end
 
 RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 	-- 1. Ce joueur a-t-il une parcelle ?
-	if not plotsByPlayer[player] then
+	local data = plotsByPlayer[player]
+	if not data then
 		return
 	end
 
 	-- 2. Argument : une chaîne, et un identifiant connu.
-	if type(id) ~= "string" then
+	if typeof(id) ~= "string" then
 		return
 	end
 	local maxLevel = getMaxLevel(id)
@@ -1263,7 +1292,12 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 	end
 	lastUpgradeRequest[player] = now
 
-	-- 4. Le serveur vérifie le niveau maximal et calcule le prix lui-même.
+	-- 4. Le joueur doit rester près de sa parcelle pour acheter.
+	if not isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+		return
+	end
+
+	-- 5. Le serveur vérifie le niveau maximal et calcule le prix lui-même.
 	local upgrades = getUpgrades(player)
 	local level = getUpgradeLevel(upgrades, id)
 	if level >= maxLevel then

@@ -8,6 +8,20 @@
 
 local Config = {}
 
+export type GamepassConfig = {
+	id: number,
+	label: string,
+	cashMultiplier: number?,
+	cookTimeMultiplier: number?,
+}
+
+export type DeveloperProductConfig = {
+	id: number,
+	label: string,
+	kind: string,
+	amount: number?,
+}
+
 export type Order = {
 	id: string,
 	name: string,
@@ -508,6 +522,34 @@ end
 function Config.getMaxCustomers(terraceLevel: number): number
 	return math.min(1 + Config.getTerraceTables(terraceLevel), Config.MAX_CUSTOMERS_PER_PLOT)
 end
+
+------------------------------------------------------------------------------
+-- Sécurité côté serveur et monétisation
+------------------------------------------------------------------------------
+
+Config.MAX_UPGRADE_DISTANCE = 28
+Config.UPGRADE_COOLDOWN = 0.2
+
+Config.PLACEHOLDER_ID = 0
+
+Config.GAMEPASSES = {
+	CASH_X2 = { id = Config.PLACEHOLDER_ID, label = "Argent x2", cashMultiplier = 2 },
+	FAST_COOKING = { id = Config.PLACEHOLDER_ID, label = "Cuisson rapide", cookTimeMultiplier = 0.75 },
+	VIP = { id = Config.PLACEHOLDER_ID, label = "VIP", cashMultiplier = 1.5 },
+} :: { [string]: GamepassConfig }
+
+Config.DEVELOPER_PRODUCTS = {
+	CASH_PACK_SMALL = { id = Config.PLACEHOLDER_ID, label = "Petit sac d'argent", kind = "cash", amount = 1000 },
+	CASH_PACK_MEDIUM = { id = Config.PLACEHOLDER_ID, label = "Sac d'argent moyen", kind = "cash", amount = 10000 },
+	CASH_PACK_LARGE = { id = Config.PLACEHOLDER_ID, label = "Coffre d'argent", kind = "cash", amount = 100000 },
+	RUSH_HOUR = { id = Config.PLACEHOLDER_ID, label = "Rush Hour", kind = "rushHour" },
+} :: { [string]: DeveloperProductConfig }
+
+Config.RUSH_HOUR = {
+	DURATION_SECONDS = 120,
+	COOK_TIME_MULTIPLIER = 0.5,
+	CASH_MULTIPLIER = 2,
+}
 
 ------------------------------------------------------------------------------
 -- Événements dynamiques (Rush du Midi, Critique Culinaire)
