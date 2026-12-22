@@ -29,7 +29,14 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 5 -- v5 : ajoute rétention (daily, quests), statistiques et avis (stats, reviews)
+local DATA_VERSION = 6 -- v6 : ajoute le prestige (rebirths, Jetons Étoile, perks permanents)
+
+--[[
+	Prestige : ce qui est réinitialisé et ce qui est conservé (décidé par TycoonServer).
+	- Réinitialisé : money, upgrades, employees, recipes (la pizzeria actuelle repart de zéro).
+	- Conservé : prestige (rebirths, stars, perks), daily, quests, stats, reviews, receipts.
+	Ce module ne fait que stocker et nettoyer les champs : il ne réinitialise jamais rien lui-même.
+]]
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
 local MAX_ATTEMPTS = 3 -- nombre d'essais en cas d'erreur réseau
 local RETRY_BASE_SECONDS = 1 -- attente exponentielle : 1 s puis 2 s (plus un petit hasard)
@@ -85,6 +92,13 @@ export type Stats = {
 -- Avis récents laissés par le joueur : "UserId" de la pizzeria -> horodatage UTC du dernier avis.
 export type ReviewHistory = { [string]: number }
 
+-- Prestige du joueur : conservé à chaque Rebirth (jamais réinitialisé par le prestige).
+export type PrestigeData = {
+	rebirths: number, -- nombre de Rebirths (0 à Config.Prestige.MAX_REBIRTHS)
+	stars: number, -- Jetons Étoile disponibles (non dépensés)
+	perks: { [string]: number }, -- niveau de chaque perk permanent (id -> niveau)
+}
+
 export type PlayerData = {
 	version: number,
 	money: number, -- argent du joueur (entier >= 0)
@@ -96,6 +110,7 @@ export type PlayerData = {
 	quests: QuestData,
 	stats: Stats,
 	reviews: ReviewHistory,
+	prestige: PrestigeData,
 }
 
 -- Ce que le serveur de jeu fournit pour sauvegarder (version et reçus sont gérés ici).
@@ -108,6 +123,7 @@ export type SaveData = {
 	quests: QuestData,
 	stats: Stats,
 	reviews: ReviewHistory,
+	prestige: PrestigeData,
 }
 
 export type SnapshotProvider = (Player) -> SaveData?
@@ -264,7 +280,7 @@ local function sanitizeReviews(raw: any): ReviewHistory
 	return reviews
 end
 
--- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 5.
+-- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 6.
 local function sanitize(raw: any): PlayerData
 	local money = 0
 	local oven = 1
@@ -281,6 +297,7 @@ local function sanitize(raw: any): PlayerData
 	local quests: QuestData = { day = 0, progress = {}, claimed = {} }
 	local stats: Stats = { revenue = 0, ratingSum = 0, ratingCount = 0 }
 	local reviews: ReviewHistory = {}
+	local prestige: PrestigeData = { rebirths = 0, stars = 0, perks = {} }
 
 	if type(raw) == "table" then
 		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
@@ -364,6 +381,23 @@ local function sanitize(raw: any): PlayerData
 		end
 
 		reviews = sanitizeReviews(raw.reviews)
+
+		-- Prestige : Rebirths, Jetons Étoile et perks permanents.
+		if type(raw.prestige) == "table" then
+			prestige.rebirths = sanitizeLevel(raw.prestige.rebirths, 0, 0, Config.Prestige.MAX_REBIRTHS)
+			prestige.stars = sanitizeLevel(raw.prestige.stars, 0, 0, Config.Prestige.MAX_STARS)
+			if type(raw.prestige.perks) == "table" then
+				for _, perkId in Config.PRESTIGE_PERK_IDS do
+					local def = Config.getPrestigePerk(perkId)
+					if def then
+						local level = sanitizeLevel(raw.prestige.perks[perkId], 0, 0, def.maxLevel)
+						if level > 0 then
+							prestige.perks[perkId] = level
+						end
+					end
+				end
+			end
+		end
 	end
 
 	return {
@@ -384,6 +418,7 @@ local function sanitize(raw: any): PlayerData
 		quests = quests,
 		stats = stats,
 		reviews = reviews,
+		prestige = prestige,
 	}
 end
 
@@ -479,6 +514,11 @@ local function sameData(a: any, b: PlayerData): boolean
 		and a.stats.ratingSum == b.stats.ratingSum
 		and a.stats.ratingCount == b.stats.ratingCount
 		and sameNumberMap(a.reviews, b.reviews)
+		and type(a.prestige) == "table"
+		and a.prestige.rebirths == b.prestige.rebirths
+		and a.prestige.stars == b.prestige.stars
+		and type(a.prestige.perks) == "table"
+		and sameNumberMap(a.prestige.perks, b.prestige.perks)
 end
 
 ------------------------------------------------------------------------------

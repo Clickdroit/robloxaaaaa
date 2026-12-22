@@ -19,6 +19,9 @@ local COLOR_WOOD_DARK = Common.COLOR_WOOD_DARK
 local COLOR_WOOD_MED = Common.COLOR_WOOD_MED
 local COLOR_WOOD_LIGHT = Common.COLOR_WOOD_LIGHT
 local COLOR_IRON = Common.COLOR_IRON
+local COLOR_SIGN = Common.COLOR_SIGN
+local COLOR_NEON_WARM = Common.COLOR_NEON_WARM
+local COLOR_NEON_CYAN = Common.COLOR_NEON_CYAN
 local PLOT_TOP = Common.PLOT_TOP
 
 -- Construit la façade arrière toscane et le toit en tuiles (derrière z = -11,4).
@@ -60,6 +63,21 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 		Enum.Material.Concrete
 	)
 
+	-- Moulures dentelées sous la corniche (relief architectural toscan).
+	for i = 0, 16 do
+		local dx = -14.4 + i * 1.8
+		Common.createPart(
+			facade,
+			"CorniceDentil" .. (i + 1),
+			Vector3.new(0.55, 0.26, 0.24),
+			center + Vector3.new(dx, PLOT_TOP + 10.2, -14.95),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete,
+			nil,
+			false
+		)
+	end
+
 	-- Encadrement central (met en valeur le four et la future enseigne néon étape 10).
 	Common.createPart(
 		facade,
@@ -91,6 +109,30 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 		nil,
 		false
 	)
+	-- Chapiteaux et bases de pilastres en pierre claire.
+	for _, pilasterX in { -5.4, 5.4 } do
+		local pTag = if pilasterX < 0 then "L" else "R"
+		Common.createPart(
+			facade,
+			"PilasterCapital" .. pTag,
+			Vector3.new(0.96, 0.34, 0.52),
+			center + Vector3.new(pilasterX, PLOT_TOP + 10.4, -15.0),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete,
+			nil,
+			false
+		)
+		Common.createPart(
+			facade,
+			"PilasterBase" .. pTag,
+			Vector3.new(0.96, 0.4, 0.52),
+			center + Vector3.new(pilasterX, PLOT_TOP + 3.78, -15.0),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete,
+			nil,
+			false
+		)
+	end
 	Common.createPart(
 		facade,
 		"CenterHeader",
@@ -113,7 +155,8 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 		COLOR_ROOF_B,
 		Enum.Material.Slate,
 		nil,
-		false
+		false,
+		true
 	)
 	for i = 0, 14 do
 		local rx = -14.7 + i * 2.1
@@ -196,12 +239,57 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	Common.addSurfaceText(
 		board,
 		Enum.NormalId.Back,
-		"— MENU —\nMargherita\nQuattro Formaggi\nPepperoni\nDiavola",
+		"— MENU DE LA MAISON —\nMargherita · Quattro Formaggi\nPepperoni · Diavola\nCalzone · Tiramisu\nPizza au feu de bois",
 		Color3.fromRGB(36, 42, 38),
 		Color3.fromRGB(246, 238, 214),
 		Enum.Font.GothamBold,
 		1
 	)
+
+	-- Enseigne néon « FORNO A LEGNA » au-dessus de l'étagère à épices (mur droit).
+	local fornoBoard = Common.createPart(
+		facade,
+		"FornoNeonBoard",
+		Vector3.new(7.0, 1.1, 0.14),
+		center + Vector3.new(10.4, PLOT_TOP + 8.35, -15.02),
+		COLOR_SIGN,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false
+	)
+	Common.addSurfaceText(
+		fornoBoard,
+		Enum.NormalId.Front,
+		"FORNO A LEGNA",
+		COLOR_SIGN,
+		COLOR_NEON_WARM,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.addSurfaceText(
+		fornoBoard,
+		Enum.NormalId.Back,
+		"FORNO A LEGNA",
+		COLOR_SIGN,
+		COLOR_NEON_WARM,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.createPart(
+		facade,
+		"FornoNeonTube",
+		Vector3.new(7.05, 0.09, 0.09),
+		center + Vector3.new(10.4, PLOT_TOP + 8.97, -14.98),
+		COLOR_NEON_CYAN,
+		Enum.Material.Neon,
+		nil,
+		false
+	)
+	Common.addPointLight(fornoBoard, "FornoNeonLight", Color3.fromRGB(255, 186, 110), 0.8, 11)
+
+	-- Plantes en pot aux deux coins du mur du fond (non collisionnables).
+	Common.createPottedPlant(facade, "FacadePotL", center + Vector3.new(-13.3, PLOT_TOP, -13.9), 1.15, true)
+	Common.createPottedPlant(facade, "FacadePotR", center + Vector3.new(13.3, PLOT_TOP, -13.9), 1.15, false)
 
 	-- Étagère à épices, farine et sauces à droite sur le mur du fond.
 	local shelfPos = center + Vector3.new(10.8, PLOT_TOP + 5.6, -14.7)

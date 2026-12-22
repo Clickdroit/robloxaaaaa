@@ -3,11 +3,14 @@
 	EventService (module serveur)
 	Déclenche les événements dynamiques du serveur :
 	- le « Rush du Midi » : événement périodique qui multiplie les pourboires (×2 pendant 2 min) ;
+	- la « Soirée VIP » : événement périodique qui attire les clients VIP (probabilité ×2,6)
+	  et augmente les pourboires (×1,5 pendant 90 s) ;
 	- le « Critique Culinaire » : client spécial envoyé de temps en temps sur la parcelle
 	  d'un joueur. S'il est servi avec plus de la moitié de sa patience, il paie ×3.
 
-	Le module ne touche jamais à l'argent : il fournit le multiplicateur de pourboire courant
-	(lu par TycoonServer) et prévient les clients avec le RemoteEvent « EventNotice ».
+	Le module ne touche jamais à l'argent : il fournit le multiplicateur de pourboire courant,
+	le multiplicateur de chance VIP (lus par TycoonServer) et prévient les clients avec le
+	RemoteEvent « EventNotice » (kind, titre, message, durée en secondes).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +23,7 @@ local EventNotice = Remotes:WaitForChild("EventNotice") :: RemoteEvent
 local EventService = {}
 
 export type ActiveEvent = {
+	kind: string, -- "rush" ou "vipNight"
 	name: string,
 	tipMultiplier: number,
 	endsAt: number, -- horloge (os.clock) de fin de l'événement
@@ -35,15 +39,25 @@ export type Hooks = {
 
 local hooks: Hooks? = nil
 local activeRush: ActiveEvent? = nil
+local activeVipNight: ActiveEvent? = nil
 local started = false
 
--- Texte lisible d'une durée en secondes (« 2 minutes », « 30 secondes »).
+-- Texte lisible d'une durée en secondes (« 2 minutes », « 1 min 30 s », « 30 secondes »).
 local function formatDuration(seconds: number): string
-	if seconds >= 60 and seconds % 60 == 0 then
-		local minutes = seconds / 60
-		return string.format("%d minute%s", minutes, if minutes > 1 then "s" else "")
+	if seconds >= 60 then
+		local minutes = math.floor(seconds / 60)
+		local rest = math.floor(seconds % 60)
+		if rest == 0 then
+			return string.format("%d minute%s", minutes, if minutes > 1 then "s" else "")
+		end
+		return string.format("%d min %02d s", minutes, rest)
 	end
 	return string.format("%d secondes", seconds)
+end
+
+-- Vrai si un événement est encore actif (horloge locale du serveur).
+local function isActive(event: ActiveEvent?): boolean
+	return event ~= nil and os.clock() < event.endsAt
 end
 
 -- Démarre le Rush du Midi : prévient tous les clients et active le multiplicateur de pourboire.
@@ -51,6 +65,7 @@ local function startRush()
 	local ev = Config.Events
 	local now = os.clock()
 	activeRush = {
+		kind = "rush",
 		name = ev.rushName,
 		tipMultiplier = ev.rushTipMultiplier,
 		endsAt = now + ev.rushDurationSeconds,
@@ -58,7 +73,8 @@ local function startRush()
 	EventNotice:FireAllClients(
 		"rush",
 		string.format("%s !", ev.rushName),
-		string.format("Pourboires ×%d pendant %s !", ev.rushTipMultiplier, formatDuration(ev.rushDurationSeconds))
+		string.format("Pourboires ×%s pendant %s !", ev.rushTipMultiplier, formatDuration(ev.rushDurationSeconds)),
+		ev.rushDurationSeconds
 	)
 end
 
@@ -75,22 +91,84 @@ local function stopRush()
 	)
 end
 
--- Multiplicateur de pourboire en cours (×2 pendant le Rush du Midi, ×1 le reste du temps).
+-- Démarre la Soirée VIP : plus de clients VIP et pourboires boostés.
+local function startVipNight()
+	local ev = Config.Events
+	activeVipNight = {
+		kind = "vipNight",
+		name = ev.vipNightName,
+		tipMultiplier = ev.vipTipMultiplier,
+		endsAt = os.clock() + ev.vipDurationSeconds,
+	}
+	EventNotice:FireAllClients(
+		"vipNight",
+		string.format("%s !", ev.vipNightName),
+		string.format(
+			"Clients VIP ×%s et pourboires ×%s pendant %s !",
+			ev.vipChanceMultiplier,
+			ev.vipTipMultiplier,
+			formatDuration(ev.vipDurationSeconds)
+		),
+		ev.vipDurationSeconds
+	)
+end
+
+-- Termine la Soirée VIP et prévient tous les clients.
+local function stopVipNight()
+	if activeVipNight == nil then
+		return
+	end
+	activeVipNight = nil
+	EventNotice:FireAllClients(
+		"vipNightEnd",
+		string.format("%s terminée", Config.Events.vipNightName),
+		"Les pourboires reviennent à la normale."
+	)
+end
+
+-- Multiplicateur de pourboire en cours : Rush du Midi ×2, Soirée VIP ×1,5 (cumulables).
 function EventService.getTipMultiplier(): number
+	local multiplier = 1
 	local rush = activeRush
 	if rush and os.clock() < rush.endsAt then
-		return rush.tipMultiplier
+		multiplier *= rush.tipMultiplier
+	end
+	local vipNight = activeVipNight
+	if vipNight and os.clock() < vipNight.endsAt then
+		multiplier *= vipNight.tipMultiplier
+	end
+	return multiplier
+end
+
+-- Multiplicateur de la probabilité qu'un client soit VIP (×2,6 pendant la Soirée VIP, ×1 sinon).
+function EventService.getVipChanceMultiplier(): number
+	local vipNight = activeVipNight
+	if vipNight and os.clock() < vipNight.endsAt then
+		return Config.Events.vipChanceMultiplier
 	end
 	return 1
 end
 
 -- Événement global en cours (nil si aucun). Sert au HUD et aux tests.
 function EventService.getActiveEvent(): ActiveEvent?
-	local rush = activeRush
-	if rush and os.clock() < rush.endsAt then
-		return rush
+	if isActive(activeRush) then
+		return activeRush
+	elseif isActive(activeVipNight) then
+		return activeVipNight
 	end
 	return nil
+end
+
+-- Liste des événements actifs (Rush et/ou Soirée VIP).
+function EventService.getActiveEvents(): { ActiveEvent }
+	local list: { ActiveEvent } = {}
+	if isActive(activeRush) then
+		table.insert(list, activeRush :: ActiveEvent)
+	end
+	if isActive(activeVipNight) then
+		table.insert(list, activeVipNight :: ActiveEvent)
+	end
+	return list
 end
 
 -- Démarre les deux boucles d'événements (à appeler une seule fois par TycoonServer).
@@ -111,6 +189,18 @@ function EventService.init(newHooks: Hooks)
 			task.wait(ev.rushDurationSeconds)
 			stopRush()
 			task.wait(ev.intervalSeconds)
+		end
+	end)
+
+	-- 1 bis. Soirée VIP : première soirée après vipFirstDelaySeconds, puis une toutes les
+	--        (vipDurationSeconds + vipIntervalSeconds) secondes.
+	task.spawn(function()
+		task.wait(ev.vipFirstDelaySeconds)
+		while true do
+			startVipNight()
+			task.wait(ev.vipDurationSeconds)
+			stopVipNight()
+			task.wait(ev.vipIntervalSeconds)
 		end
 	end)
 

@@ -239,9 +239,36 @@ La progression est plafonnée à l'objectif et remise à zéro chaque jour UTC. 
 - **Effet** : chaque avis augmente la note moyenne du propriétaire (`LeaderboardService.addRating`). Bonus de pourboires = `clamp((moyenne − 3) / 2, 0, 1) × 15 %` : aucun bonus en dessous de 3 étoiles, +7,5 % à 4 étoiles, +15 % à 5 étoiles. Le propriétaire reçoit une bannière « Nouvel avis ! », le visiteur un remerciement, et l'avis fait avancer une éventuelle quête « Donner un avis ».
 - **Classement** : `LeaderboardService.luau` conserve le chiffre d'affaires total, la somme des étoiles et le nombre d'avis (`stats` dans la fiche). Toutes les 10 secondes (`Config.Leaderboard.refreshSeconds`), il calcule le Top 5 des parcelles actives par chiffre d'affaires et par note moyenne (pizzerias notées uniquement), met à jour le panneau `SurfaceGui` `LeaderboardBoard` (part `18 × 10 × 0.6` placée derrière la zone d'apparition, face aux parcelles) et envoie `LeaderboardUpdate` à tous les clients.
 
+### Ambiance, propreté et vitesse de service
+
+Le serveur calcule pour chaque parcelle une **note d'ambiance** (1 à 5 étoiles) à partir de trois éléments (`Config.Ambiance`) :
+
+- **Vitesse de service** (45 %) : moyenne des 12 derniers clients (1 = servi avec toute sa patience, 0 = parti sans payer) ;
+- **Propreté** (25 %) : part des tables sans assiettes sales. Un client servi à une table y laisse des assiettes (`DirtyDishes`) : le propriétaire peut les débarrasser avec l'invitation « Débarrasser » (ou elles disparaissent seules après 35 s) ;
+- **Déco** (30 %) : améliorations, recettes débloquées et Rebirths.
+
+Cette note d'ambiance compte comme 2 avis virtuels dans la **note globale** (`Config.getCombinedRating`), module le **pourboire** (×0,85 à ×1,25), la **fréquence des clients** (intervalle ×1,25 à ×0,65) et la **chance de VIP** (×0,75 à ×1,4). Le rush d'ouverture des 150 premières secondes divise encore l'intervalle par 0,6.
+
+### Prestige / Rebirth : « Ouvrir une nouvelle franchise »
+
+Une fois les améliorations clés terminées (four 20, comptoir 8, présentoir 5, Four rapide 5, terrasse 3, pourboires 5) et le seuil de cash atteint (`Config.getPrestigeCost(rebirths)` : 75 000 € au premier Rebirth, ×1,65 par Rebirth, 20 Rebirths maximum), le joueur peut ouvrir une nouvelle franchise depuis le bouton **★ Prestige** (panneau `PrestigePanel`, confirmation en deux temps, demande `RequestPrestige`).
+
+- **Réinitialisé** : cash, améliorations, recettes débloquées, employés et décor de la pizzeria (reconstruite par `PlotBuilder` au même emplacement).
+- **Conservé** : Rebirths, multiplicateurs de revenus, Jetons Étoile, perks permanents, cosmétiques, gamepasses, quêtes, série quotidienne, avis, statistiques et classement.
+- **Revenus permanents** : +25 % par Rebirth jusqu'à 10, puis +10 % par Rebirth (×4,5 à 20 Rebirths).
+- **Jetons Étoile** : 3 au premier Prestige, +1 tous les 2 Rebirths déjà effectués. Ils s'achètent dans le panneau Prestige en perks permanents (`Config.PRESTIGE_PERKS`) : Équipe étoilée (+12 % employés/niv., max 5), Pourboires VIP (+15 %/niv., max 5), Four de maître (−6 % cuisson/niv., max 4), Prime de franchise (+300 € au départ/niv., max 3), Enseigne dorée (4 ✦) et Enseigne néon (8 ✦).
+- **Sécurité** : `performPrestige` vérifie prérequis, cash, distance, cooldown (6 s) et verrou par joueur, puis sauvegarde immédiatement dans le DataStore. L'achat d'un perk (`RequestPrestigePerk`) est validé de la même façon.
+- **Célébration** : `PrestigeCelebration` déclenche l'overlay plein écran, les confettis et le flash doré (`EffectsController`), les sons (`AudioController`) et une notification.
+- **Classement** : `LeaderboardService` affiche trois colonnes (chiffre d'affaires, note globale avis + ambiance, prestige/Rebirths) et envoie `byPrestige` aux clients.
+
+### Événement « Soirée VIP » et début de partie
+
+- **Soirée VIP** (`EventService`) : après 160 s, puis toutes les 210 s pendant 90 s, les pourboires sont ×1,5 et la chance de VIP est ×2,6. Elle se cumule avec le Rush du Midi.
+- **Début de partie** : les améliorations de base (four, comptoir, présentoir) sont moins chères aux niveaux 1 à 5 (`Config.getEarlyDiscount`), les recettes et les employés coûtent moins cher, le premier client arrive plus vite (1,5 s) et un rush d'ouverture accélère les clients 150 s.
+
 ### Sauvegardes existantes
 
-Les fiches sont en **version 5** : `money`, `upgrades` (four, comptoir, présentoir, Four rapide, Terrasse, Pourboires), `employees` (chef, serveur), `recipes` (recettes débloquées), les reçus d'achat (`PurchaseId`, 100 maximum), `daily` (récompense quotidienne : `lastClaimAt` UTC et `day`), `quests` (jour UTC, `progress` et `claimed` par identifiant de quête), `stats` (chiffre d'affaires, somme des étoiles, nombre d'avis) et `reviews` (horodatages UTC des avis récents par pizzeria). Les anciennes fiches sont migrées automatiquement au chargement :
+Les fiches sont en **version 6** (ajout du champ `prestige` : `rebirths`, `stars`, `perks`) : `money`, `upgrades` (four, comptoir, présentoir, Four rapide, Terrasse, Pourboires), `employees` (chef, serveur), `recipes` (recettes débloquées), les reçus d'achat (`PurchaseId`, 100 maximum), `daily` (récompense quotidienne : `lastClaimAt` UTC et `day`), `quests` (jour UTC, `progress` et `claimed` par identifiant de quête), `stats` (chiffre d'affaires, somme des étoiles, nombre d'avis) et `reviews` (horodatages UTC des avis récents par pizzeria). Les anciennes fiches sont migrées automatiquement au chargement :
 - version 1 (argent + niveau du four) : le niveau du four est conservé, tout le reste prend sa valeur par défaut ;
 - version 2 (argent + four, comptoir, présentoir) : ces trois niveaux sont conservés ; les nouvelles améliorations repartent au niveau 1, aucun employé n'est recruté et seule Margherita est débloquée ;
 - version 3 : les améliorations, employés et recettes déjà enregistrés sont conservés ; les reçus absents sont initialisés à vide ;

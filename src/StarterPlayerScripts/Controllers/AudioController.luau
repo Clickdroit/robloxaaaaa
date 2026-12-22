@@ -11,11 +11,23 @@ local SoundService = game:GetService("SoundService")
 
 local AudioController = {}
 
-export type SoundName = "click" | "cashRegister" | "ovenDing" | "upgrade" | "error"
+export type SoundName =
+	"click"
+	| "cashRegister"
+	| "ovenDing"
+	| "upgrade"
+	| "error"
+	| "coin"
+	| "reward"
+	| "prestige"
+	| "prestigePerk"
+	| "pop"
+	| "eventStart"
 
 type SoundConfig = {
 	id: string, -- identifiant audio Roblox ("rbxassetid://...") ou "" pour désactiver
 	volume: number, -- volume entre 0 et 1
+	playbackSpeed: number?, -- hauteur de lecture (1 par défaut) pour varier un même son
 }
 
 -- Tous les sons du client : le seul endroit du projet où ils sont définis.
@@ -25,6 +37,12 @@ local SOUNDS: { [SoundName]: SoundConfig } = {
 	ovenDing = { id = "rbxassetid://132377870366381", volume = 0.5 }, -- ding quand une pizza est prête
 	upgrade = { id = "rbxassetid://112485797063762", volume = 0.55 }, -- achat d'une amélioration
 	error = { id = "rbxassetid://91501650514390", volume = 0.4 }, -- action refusée (pas assez d'argent)
+	coin = { id = "rbxassetid://6658761720", volume = 0.3, playbackSpeed = 1.35 }, -- petite pièce (pourboire)
+	reward = { id = "rbxassetid://112485797063762", volume = 0.5, playbackSpeed = 1.2 }, -- récompense réclamée
+	prestige = { id = "rbxassetid://112485797063762", volume = 0.8, playbackSpeed = 0.8 }, -- célébration de Prestige
+	prestigePerk = { id = "rbxassetid://132377870366381", volume = 0.6, playbackSpeed = 1.15 }, -- perk acheté
+	pop = { id = "rbxassetid://87437544236708", volume = 0.28, playbackSpeed = 1.4 }, -- ouverture d'un panneau
+	eventStart = { id = "rbxassetid://132377870366381", volume = 0.55, playbackSpeed = 0.9 }, -- début d'un événement
 }
 
 local sounds: { [string]: Sound } = {}
@@ -43,6 +61,7 @@ function AudioController.init()
 		sound.Name = name
 		sound.SoundId = config.id
 		sound.Volume = config.volume
+		sound.PlaybackSpeed = config.playbackSpeed or 1
 		sound.Parent = folder
 		sounds[name] = sound
 	end
@@ -55,6 +74,18 @@ function AudioController.play(name: SoundName)
 		return
 	end
 	sound.TimePosition = 0
+	sound.PlaybackSpeed = SOUNDS[name].playbackSpeed or 1
+	sound:Play()
+end
+
+-- Joue un son avec une hauteur de lecture précise (1 = normale, 1.3 = plus aigu).
+function AudioController.playPitch(name: SoundName, speed: number)
+	local sound = sounds[name]
+	if not sound or sound.SoundId == "" then
+		return
+	end
+	sound.TimePosition = 0
+	sound.PlaybackSpeed = math.clamp(speed, 0.5, 2)
 	sound:Play()
 end
 

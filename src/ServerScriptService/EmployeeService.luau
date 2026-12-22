@@ -4,6 +4,7 @@
 	Gère les employés PNJ achetés sur une parcelle :
 	- le Chef surveille les commandes en attente et lance leur cuisson au four ;
 	- le Serveur prend une pizza prête sur le présentoir et la porte au client correspondant.
+	Le multiplicateur de vitesse (perks de Prestige) accélère leurs déplacements et leurs actions.
 
 	Chaque employé est un PNJ visible sur la parcelle (rig R6 simple, comme les clients) :
 	- le Chef reste devant le four et s'agite quand il lance une cuisson ;
@@ -84,6 +85,7 @@ export type Session = {
 	hooks: Hooks,
 	chef: EmployeeRig?,
 	serveur: EmployeeRig?,
+	speedMultiplier: number, -- bonus permanent de vitesse (perks de Prestige)
 	alive: boolean,
 }
 
@@ -360,7 +362,7 @@ local function walkTo(session: Session, rig: EmployeeRig, target: Vector3, timeo
 		return false
 	end
 	local root = rig.root
-	rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(rig.kind, rig.level)
+	rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(rig.kind, rig.level) * session.speedMultiplier
 	local goal = Vector3.new(target.X, root.Position.Y, target.Z)
 	rig.humanoid:MoveTo(goal)
 	local deadline = os.clock() + timeout
@@ -393,7 +395,8 @@ local function updateChef(session: Session, rig: EmployeeRig, now: number)
 	end
 	if session.hooks.startCooking(cookable.ticketId, cookable.order) then
 		-- Cuisson acceptée : animation de travail, puis délai selon le niveau du Chef.
-		rig.nextActionAt = now + Config.getEmployeeCooldown("chef", rig.level)
+		-- Le bonus de vitesse de Prestige réduit aussi le délai entre deux actions.
+		rig.nextActionAt = now + Config.getEmployeeCooldown("chef", rig.level) / session.speedMultiplier
 		rig.actionUntil = now + CHEF_WORK_TIME
 	else
 		-- Four occupé ou présentoir plein : on réessaie très vite.
@@ -423,7 +426,8 @@ local function runDelivery(session: Session, rig: EmployeeRig, deliverable: Deli
 			end
 			if ok and session.alive and rig.alive then
 				session.hooks.deliver(deliverable.ticketId)
-				rig.nextActionAt = os.clock() + Config.getEmployeeCooldown("serveur", rig.level)
+				rig.nextActionAt = os.clock()
+					+ Config.getEmployeeCooldown("serveur", rig.level) / session.speedMultiplier
 			end
 		end
 	end
@@ -461,6 +465,7 @@ function EmployeeService.createSession(plotModel: Model, center: Vector3, hooks:
 		hooks = hooks,
 		chef = nil,
 		serveur = nil,
+		speedMultiplier = 1,
 		alive = true,
 	}
 	table.insert(activeSessions, session)
@@ -479,14 +484,35 @@ local function applyLevel(session: Session, rig: EmployeeRig?, kind: Config.Empl
 
 	if rig and rig.alive then
 		rig.level = level
-		rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(kind, level)
+		rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(kind, level) * session.speedMultiplier
 		rig.levelLabel.Text = string.format("%s · niv. %d", def.name, level)
 		return rig
 	end
 
 	local offset = if kind == "chef" then CHEF_HOME_OFFSET else WAITER_HOME_OFFSET
 	local position = localPoint(session.center, offset)
-	return createRig(session.plotModel, kind, level, position)
+	local newRig = createRig(session.plotModel, kind, level, position)
+	newRig.humanoid.WalkSpeed = Config.getEmployeeSpeed(kind, level) * session.speedMultiplier
+	return newRig
+end
+
+-- Applique un bonus permanent de vitesse aux employés (perks de Prestige, 1 = normal).
+-- Le déplacement et le délai entre deux actions sont divisés par ce multiplicateur.
+function EmployeeService.setSpeedMultiplier(session: Session, multiplier: number)
+	if not session.alive then
+		return
+	end
+	if type(multiplier) ~= "number" or multiplier ~= multiplier then
+		return
+	end
+	session.speedMultiplier = math.clamp(multiplier, 0.5, 3)
+	if session.chef and session.chef.alive then
+		session.chef.humanoid.WalkSpeed = Config.getEmployeeSpeed("chef", session.chef.level) * session.speedMultiplier
+	end
+	if session.serveur and session.serveur.alive then
+		session.serveur.humanoid.WalkSpeed = Config.getEmployeeSpeed("serveur", session.serveur.level)
+			* session.speedMultiplier
+	end
 end
 
 -- Met à jour le niveau d'un employé (recrutement, amélioration ou retrait) sur la parcelle.

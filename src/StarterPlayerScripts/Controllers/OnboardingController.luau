@@ -18,6 +18,8 @@ local player = Players.LocalPlayer
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 
+local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
+
 local OnboardingController = {}
 
 -- Période de rafraîchissement du guide (secondes).
@@ -67,6 +69,10 @@ local currentTarget: BasePart? = nil
 local trackedRoot: BasePart? = nil
 local cachedPlot: Model? = nil
 local cachedTargets: PlotTargets? = nil
+local haloPart: Part? = nil
+local guideLabel: TextLabel? = nil
+local lastGuideText: string? = nil
+local welcomeShown = false
 
 -- Racine du personnage du joueur (nil s'il n'y a pas de personnage vivant).
 local function getCharacterRoot(): BasePart?
@@ -369,7 +375,7 @@ local function computeObjective(): Objective?
 			local spotModel = matching.model
 			return {
 				key = "serve:" .. (if spotModel then spotModel.Name else matching.part:GetFullName()),
-				text = "Sers le client !",
+				text = "3 · Sers le client !",
 				target = matching.part,
 				button = nil,
 			}
@@ -382,7 +388,7 @@ local function computeObjective(): Objective?
 			if clientRoot and clientRoot:IsA("BasePart") then
 				return {
 					key = "follow:" .. clientModel.Name,
-					text = "Sers le client dès qu'il est installé !",
+					text = "3 · Sers le client dès qu'il s'installe !",
 					target = clientRoot,
 					button = nil,
 				}
@@ -394,7 +400,7 @@ local function computeObjective(): Objective?
 	if ready > 0 and not holding and targets.displayStand then
 		return {
 			key = "take",
-			text = "Récupère ta pizza !",
+			text = "2 · Récupère ta pizza !",
 			target = targets.displayStand,
 			button = nil,
 		}
@@ -405,14 +411,14 @@ local function computeObjective(): Objective?
 		if cookingOrder ~= "" then
 			return {
 				key = "cooking:" .. (if holding then "holding" else "free"),
-				text = string.format("Cuisson en cours : %s…", cookingOrder),
+				text = string.format("1 · Cuisson en cours : %s…", cookingOrder),
 				target = targets.ovenBase,
 				button = nil,
 			}
 		end
 		return {
 			key = if holding then "cook:holding" else "cook:free",
-			text = if holding then "Prépare la prochaine commande !" else "Cuis la commande au four !",
+			text = if holding then "1 · Prépare la prochaine commande !" else "1 · Cuis la commande au four !",
 			target = targets.ovenBase,
 			button = nil,
 		}
@@ -428,7 +434,7 @@ local function computeObjective(): Objective?
 		end
 		return {
 			key = "buy:" .. offer.id,
-			text = string.format("Améliore : %s (%s €)", offer.label, Config.formatMoney(offer.price)),
+			text = string.format("4 · Améliore : %s (%s €)", offer.label, Config.formatMoney(offer.price)),
 			target = offer.target,
 			button = button,
 		}
@@ -485,9 +491,23 @@ local function clearVisuals()
 		guideFolder = nil
 	end
 	markerPart = nil
+	haloPart = nil
 	hintLabel = nil
 	currentKey = nil
 	currentTarget = nil
+end
+
+-- Affiche la consigne courante dans le HUD (sous le montant d'argent).
+local function setGuideText(text: string)
+	if lastGuideText == text then
+		return
+	end
+	lastGuideText = text
+	local label = guideLabel
+	if label then
+		label.Text = text
+		label.Visible = text ~= ""
+	end
 end
 
 -- Construit le faisceau, la balise, la consigne et le contour du bouton pour un objectif.
@@ -520,6 +540,24 @@ local function buildVisuals(objective: Objective, root: BasePart)
 	marker.Position = basePosition
 	marker.Parent = folder
 	markerPart = marker
+
+	-- 1b. Halo lumineux au sol, sous l'objectif (repère visuel immédiat).
+	local halo = Instance.new("Part")
+	halo.Name = "TargetHalo"
+	halo.Shape = Enum.PartType.Cylinder
+	halo.Size = Vector3.new(0.08, 2.6, 2.6)
+	halo.CFrame = CFrame.new(Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z))
+		* CFrame.Angles(0, 0, math.pi / 2)
+	halo.Material = Enum.Material.Neon
+	halo.Color = COLOR_MARKER
+	halo.Transparency = 0.4
+	halo.Anchored = true
+	halo.CanCollide = false
+	halo.CanTouch = false
+	halo.CanQuery = false
+	halo.CastShadow = false
+	halo.Parent = folder
+	haloPart = halo
 
 	local markerAttachment = Instance.new("Attachment")
 	markerAttachment.Name = "GuideTarget"
@@ -638,6 +676,17 @@ local function buildVisuals(objective: Objective, root: BasePart)
 end
 
 local function update()
+	-- 0. Parcelle pas encore prête : consigne d'attente dans le HUD.
+	local rawLevel = player:GetAttribute("OvenLevel")
+	if typeof(rawLevel) ~= "number" then
+		setGuideText("Préparation de ta pizzeria…")
+		return
+	end
+	if rawLevel <= 0 then
+		setGuideText("Toutes les parcelles sont prises… Patiente un instant !")
+		return
+	end
+
 	local root = getCharacterRoot()
 	if root ~= trackedRoot then
 		-- Nouveau personnage (réapparition) : on repart de zéro.
@@ -653,33 +702,55 @@ local function update()
 		if currentKey ~= nil then
 			clearVisuals()
 		end
+		setGuideText("Préparation de ta pizzeria…")
 		return
 	end
 
+	-- Message de bienvenue (une seule fois), avec le son d'accueil.
+	if not welcomeShown then
+		welcomeShown = true
+		NotificationController.show(
+			"Bienvenue ! Suis le faisceau doré : cuisine la commande, récupère ta pizza puis sers le client.",
+			"reward",
+			6
+		)
+	end
+
 	if objective.key == currentKey and objective.target == currentTarget then
-		-- Même objectif : la balise suit la cible (un client en marche, par exemple)
+		-- Même objectif : la balise et le halo suivent la cible (un client en marche, par exemple)
 		-- et la consigne se met à jour si besoin.
 		local marker = markerPart
+		local target = objective.target
 		if marker then
-			local target = objective.target
 			local wantedPosition = target.Position + Vector3.new(0, target.Size.Y / 2 + 1.3, 0)
 			if (marker.Position - wantedPosition).Magnitude > 0.05 then
 				marker.Position = wantedPosition
+			end
+		end
+		local halo = haloPart
+		if halo then
+			local wantedHalo = Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z)
+			if (halo.Position - wantedHalo).Magnitude > 0.05 then
+				halo.CFrame = CFrame.new(wantedHalo) * CFrame.Angles(0, 0, math.pi / 2)
 			end
 		end
 		local label = hintLabel
 		if label and label.Text ~= objective.text then
 			label.Text = objective.text
 		end
+		setGuideText(objective.text)
 		return
 	end
 
 	buildVisuals(objective, root)
+	setGuideText(objective.text)
 end
 
--- Démarre le guide (à appeler une fois au démarrage du client, avec les boutons du HUD).
-function OnboardingController.init(upgradeButtons: { [string]: TextButton })
+-- Démarre le guide (à appeler une fois au démarrage du client, avec les boutons du HUD et la consigne).
+function OnboardingController.init(upgradeButtons: { [string]: TextButton }, label: TextLabel?)
 	hudButtons = upgradeButtons
+	guideLabel = label
+	lastGuideText = nil
 	task.spawn(function()
 		while true do
 			local ok, err = pcall(function(): any?

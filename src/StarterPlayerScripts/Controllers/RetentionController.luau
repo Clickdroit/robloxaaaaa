@@ -34,6 +34,7 @@ local LeaderboardUpdate = Remotes:WaitForChild("LeaderboardUpdate") :: RemoteEve
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
 local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
+local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
 
 local RetentionController = {}
 
@@ -47,6 +48,7 @@ type DailyView = {
 	claimedDay: number,
 	nextDay: number,
 	maxDay: number,
+	streak: number,
 	reward: {
 		cash: number,
 		cookBoostPercent: number,
@@ -79,11 +81,13 @@ type LeaderboardEntry = {
 	revenue: number,
 	average: number,
 	ratingCount: number,
+	rebirths: number,
 }
 
 type LeaderboardView = {
 	byRevenue: { LeaderboardEntry },
 	byRating: { LeaderboardEntry },
+	byPrestige: { LeaderboardEntry },
 }
 
 type ReviewView = {
@@ -94,6 +98,7 @@ type ReviewView = {
 	average: number,
 	ratingCount: number,
 	reputationPercent: number,
+	ambianceStars: number,
 }
 
 -- Couleurs des boutons et textes (mêmes tons que la boutique).
@@ -104,7 +109,6 @@ local COLOR_BUTTON_DONE = Color3.fromRGB(42, 92, 58) -- vert : réclamé / termi
 local COLOR_TEXT_ON = Color3.fromRGB(255, 255, 255)
 local COLOR_TEXT_OFF = Color3.fromRGB(205, 196, 188)
 local COLOR_TEXT_GOLD = Color3.fromRGB(255, 240, 204)
-local COLOR_SECTION = Color3.fromRGB(255, 206, 100)
 local COLOR_LABEL = Color3.fromRGB(220, 208, 190)
 local COLOR_MUTED = Color3.fromRGB(170, 158, 144)
 local COLOR_GOLD_ROW = Color3.fromRGB(255, 214, 120)
@@ -153,6 +157,7 @@ local function parseRetentionView(raw: any): RetentionView?
 		claimedDay = readInt(dailyRaw.claimedDay, 0, 0, maxDay),
 		nextDay = readInt(dailyRaw.nextDay, 1, 1, maxDay),
 		maxDay = maxDay,
+		streak = readInt(dailyRaw.streak, 0, 0, maxDay),
 		reward = {
 			cash = readInt(rewardRaw.cash, 0, 0, Config.MAX_MONEY),
 			cookBoostPercent = readInt(rewardRaw.cookBoostPercent, 0, 0, 100),
@@ -204,6 +209,7 @@ local function parseLeaderboardEntries(raw: any): { LeaderboardEntry }
 				revenue = readInt(entryRaw.revenue, 0, 0, Config.MAX_MONEY),
 				average = readNumber(entryRaw.average, 0),
 				ratingCount = readInt(entryRaw.ratingCount, 0, 0, Config.Reviews.maxRatings),
+				rebirths = readInt(entryRaw.rebirths, 0, 0, 1_000),
 			})
 			if #entries >= Config.Leaderboard.topCount then
 				break
@@ -220,6 +226,7 @@ local function parseLeaderboard(raw: any): LeaderboardView?
 	return {
 		byRevenue = parseLeaderboardEntries(raw.byRevenue),
 		byRating = parseLeaderboardEntries(raw.byRating),
+		byPrestige = parseLeaderboardEntries(raw.byPrestige),
 	}
 end
 
@@ -242,6 +249,7 @@ local function parseReviewView(raw: any): ReviewView?
 		average = readNumber(raw.average, 0),
 		ratingCount = readInt(raw.ratingCount, 0, 0, Config.Reviews.maxRatings),
 		reputationPercent = readInt(raw.reputationPercent, 0, 0, 100),
+		ambianceStars = readNumber(raw.ambianceStars, 0),
 	}
 end
 
@@ -291,6 +299,7 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	local reviewSubmitButton = reviewPanel:WaitForChild("SubmitButton") :: TextButton
 	local reviewInfoLabel = reviewPanel:WaitForChild("InfoLabel") :: TextLabel
 	local shopPanel = hud:FindFirstChild("ShopPanel")
+	local prestigePanel = hud:FindFirstChild("PrestigePanel")
 
 	-- 2. État local.
 	local latestRetention: RetentionView? = nil
@@ -307,70 +316,12 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	-- Petites fabriques d'éléments pour le contenu des panneaux
 	--------------------------------------------------------------------------
 
-	local function makeSection(parent: Instance, name: string, order: number, title: string): TextLabel
-		local label = Instance.new("TextLabel")
-		label.Name = name
-		label.LayoutOrder = order
-		label.Size = UDim2.new(1, 0, 0, 22)
-		label.BackgroundTransparency = 1
-		label.Text = title
-		label.TextColor3 = COLOR_SECTION
-		label.Font = Enum.Font.BuilderSansBold
-		label.TextSize = 14
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.TextYAlignment = Enum.TextYAlignment.Bottom
-		label.Parent = parent
-		return label
-	end
-
-	local function makeRowLabel(parent: Instance, name: string, order: number, height: number): TextLabel
-		local label = Instance.new("TextLabel")
-		label.Name = name
-		label.LayoutOrder = order
-		label.Size = UDim2.new(1, 0, 0, height)
-		label.BackgroundTransparency = 1
-		label.Text = ""
-		label.TextColor3 = COLOR_LABEL
-		label.Font = Enum.Font.BuilderSans
-		label.TextScaled = true
-		label.TextWrapped = true
-		label.TextXAlignment = Enum.TextXAlignment.Left
-		label.TextYAlignment = Enum.TextYAlignment.Center
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 9
-		limit.MaxTextSize = 13
-		limit.Parent = label
-		label.Parent = parent
-		return label
-	end
-
-	local function makeRowButton(parent: Instance, name: string, order: number, height: number): TextButton
-		local button = Instance.new("TextButton")
-		button.Name = name
-		button.LayoutOrder = order
-		button.Size = UDim2.new(1, 0, 0, height)
-		button.BackgroundColor3 = COLOR_BUTTON_OFF
-		button.BorderSizePixel = 0
-		button.Text = ""
-		button.TextColor3 = COLOR_TEXT_ON
-		button.Font = Enum.Font.BuilderSansBold
-		button.TextScaled = true
-		button.TextWrapped = true
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 8)
-		corner.Parent = button
-		local limit = Instance.new("UITextSizeConstraint")
-		limit.MinTextSize = 9
-		limit.MaxTextSize = 13
-		limit.Parent = button
-		button.Parent = parent
-		return button
-	end
-
-	local function setButtonLook(button: TextButton, background: Color3, textColor: Color3)
-		button.BackgroundColor3 = background
-		button.TextColor3 = textColor
-	end
+	-- Fabriques partagées (UiFactory) : mêmes styles et mêmes nœuds que les autres panneaux.
+	-- Les appels gardent les mêmes arguments (parent, nom, ordre, hauteur) qu'avant.
+	local makeSection = UiFactory.section
+	local makeRowLabel = UiFactory.rowLabel
+	local makeRowButton = UiFactory.rowButton
+	local setButtonLook = UiFactory.setButtonLook
 
 	--------------------------------------------------------------------------
 	-- Contenu du panneau « Quêtes & récompenses »
@@ -412,13 +363,19 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		revenueRows[index] = makeRowLabel(leaderboardContent, "RevenueRow" .. index, 2 + index, 34)
 		revenueRows[index].Text = "—"
 	end
-	makeSection(leaderboardContent, "RatingTitle", 8, "TOP NOTE MOYENNE")
+	makeSection(leaderboardContent, "RatingTitle", 8, "TOP NOTE GLOBALE (AVIS + AMBIANCE)")
 	local ratingRows: { TextLabel } = {}
 	for index = 1, Config.Leaderboard.topCount do
 		ratingRows[index] = makeRowLabel(leaderboardContent, "RatingRow" .. index, 8 + index, 34)
 		ratingRows[index].Text = "—"
 	end
-	local ownSummary = makeRowLabel(leaderboardContent, "OwnSummary", 14, 30)
+	makeSection(leaderboardContent, "PrestigeTitle", 14, "TOP PRESTIGE (REBIRTHS)")
+	local prestigeRows: { TextLabel } = {}
+	for index = 1, Config.Leaderboard.topCount do
+		prestigeRows[index] = makeRowLabel(leaderboardContent, "PrestigeRow" .. index, 14 + index, 34)
+		prestigeRows[index].Text = "—"
+	end
+	local ownSummary = makeRowLabel(leaderboardContent, "OwnSummary", 20, 30)
 	ownSummary.TextColor3 = COLOR_MUTED
 
 	--------------------------------------------------------------------------
@@ -433,6 +390,9 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		openPanelName = name
 		if shopPanel and shopPanel:IsA("Frame") then
 			shopPanel.Visible = false
+		end
+		if prestigePanel and prestigePanel:IsA("Frame") then
+			prestigePanel.Visible = false
 		end
 		retentionPanel.Visible = name == "retention"
 		leaderboardPanel.Visible = name == "leaderboard"
@@ -454,10 +414,18 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	local function refreshOwnReputation()
 		local rawCount = player:GetAttribute("RatingCount")
 		local count = if typeof(rawCount) == "number" then math.max(0, math.floor(rawCount)) else 0
+		local rawAmbiance = player:GetAttribute("AmbianceStars")
+		local ambiance = if typeof(rawAmbiance) == "number" then rawAmbiance else 0
+		local rawClean = player:GetAttribute("Cleanliness")
+		local clean = if typeof(rawClean) == "number" then math.clamp(math.floor(rawClean), 0, 100) else 100
 		if count <= 0 then
+			local ambianceText = if ambiance > 0
+				then string.format(" Ambiance actuelle : ★ %s · propreté %d %%.", formatAverage(ambiance), clean)
+				else ""
 			reputationLabel.Text =
 				"Votre pizzeria n'a encore reçu aucun avis : les visiteurs peuvent la noter de 1 à 5 étoiles !"
-			ownSummary.Text = "Votre pizzeria n'a pas encore reçu d'avis."
+					.. ambianceText
+			ownSummary.Text = "Votre pizzeria n'a pas encore reçu d'avis." .. ambianceText
 			return
 		end
 		local rawRating = player:GetAttribute("Rating")
@@ -465,9 +433,11 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		local rawBonus = player:GetAttribute("RatingBonus")
 		local bonus = if typeof(rawBonus) == "number" then math.max(0, math.floor(rawBonus)) else 0
 		local text = string.format(
-			"Votre pizzeria : ★ %s · %d avis · bonus de pourboires +%d %%",
+			"Votre pizzeria : ★ %s · %d avis · ambiance ★ %s · propreté %d %% · bonus de pourboires +%d %%",
 			formatAverage(rating),
 			count,
+			formatAverage(ambiance),
+			clean,
 			bonus
 		)
 		reputationLabel.Text = text
@@ -492,14 +462,24 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 
 		-- 1. Récompense quotidienne.
 		local daily = view.daily
+		local streakText = if daily.streak > 1 then string.format(" · série : %d jours", daily.streak) else ""
 		if daily.available then
-			dailyStatus.Text = string.format("Jour %d sur %d — récompense disponible !", daily.day, daily.maxDay)
+			dailyStatus.Text = string.format(
+				"Jour %d sur %d — récompense disponible !%s",
+				daily.day,
+				daily.maxDay,
+				streakText
+			)
 			dailyReward.Text = daily.reward.text
 			dailyButton.Text = string.format("Réclamer la récompense du jour %d", daily.day)
 			setButtonLook(dailyButton, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 		else
-			dailyStatus.Text =
-				string.format("Jour %d sur %d — déjà réclamée aujourd'hui", daily.day, daily.maxDay)
+			dailyStatus.Text = string.format(
+				"Jour %d sur %d — déjà réclamée aujourd'hui%s",
+				daily.day,
+				daily.maxDay,
+				streakText
+			)
 			dailyReward.Text = string.format(
 				"Prochaine récompense demain : jour %d (%s)",
 				daily.nextDay,
@@ -611,6 +591,9 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			for _, label in ratingRows do
 				label.Text = ""
 			end
+			for _, label in prestigeRows do
+				label.Text = ""
+			end
 			refreshOwnReputation()
 			return
 		end
@@ -640,6 +623,24 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			else
 				label.Text = if index == 1 and #board.byRating == 0
 					then "Aucune pizzeria notée pour le moment."
+					else "—"
+				label.TextColor3 = COLOR_LABEL
+			end
+		end
+		for index, label in prestigeRows do
+			local entry = board.byPrestige[index]
+			if entry then
+				label.Text = string.format(
+					"%d. %s — ★ %d Rebirths · %s €",
+					index,
+					entry.name,
+					entry.rebirths,
+					Config.formatMoney(entry.revenue)
+				)
+				label.TextColor3 = if index == 1 then COLOR_GOLD_ROW else COLOR_LABEL
+			else
+				label.Text = if index == 1 and #board.byPrestige == 0
+					then "Aucune franchise prestigieuse pour le moment."
 					else "—"
 				label.TextColor3 = COLOR_LABEL
 			end
@@ -676,13 +677,17 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		reviewOwnerLabel.Text = string.format("Pizzeria de %s", state.ownerName)
 		if state.ratingCount > 0 then
 			reviewAverageLabel.Text = string.format(
-				"Note moyenne : ★ %s (%d avis) · bonus de pourboires +%d %%",
+				"Note globale : ★ %s (%d avis) · ambiance ★ %s · bonus de pourboires +%d %%",
 				formatAverage(state.average),
 				state.ratingCount,
+				formatAverage(state.ambianceStars),
 				state.reputationPercent
 			)
 		else
-			reviewAverageLabel.Text = "Aucun avis pour le moment. Soyez le premier !"
+			reviewAverageLabel.Text = string.format(
+				"Aucun avis pour le moment. Ambiance actuelle : ★ %s.",
+				formatAverage(state.ambianceStars)
+			)
 		end
 		refreshStars()
 
@@ -898,15 +903,22 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		if kind == "review" then
 			NotificationController.show(title .. " — " .. message, "reward", 6)
 			AudioController.play("ovenDing")
+			EffectsController.burstAtPlayer("reward")
 		elseif kind == "reviewThanks" then
 			NotificationController.show(title .. " — " .. message, "success", 5)
-			AudioController.play("cashRegister")
+			AudioController.play("coin")
 		elseif kind == "daily" then
 			NotificationController.show(title .. " — " .. message, "reward", 6)
-			AudioController.play("cashRegister")
+			AudioController.play("reward")
+			EffectsController.flash(Color3.fromRGB(255, 208, 80), 0.3)
+			EffectsController.burstAtPlayer("reward")
 		elseif kind == "quest" then
 			NotificationController.show(title .. " — " .. message, "success", 5)
-			AudioController.play("cashRegister")
+			AudioController.play("reward")
+			EffectsController.burstAtPlayer("reward")
+		elseif kind == "clean" then
+			NotificationController.show(title .. " — " .. message, "success", 3)
+			AudioController.play("pop")
 		else
 			NotificationController.show(title .. " — " .. message, "info")
 		end
@@ -959,6 +971,8 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	player:GetAttributeChangedSignal("Rating"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("RatingCount"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("RatingBonus"):Connect(refreshOwnReputation)
+	player:GetAttributeChangedSignal("AmbianceStars"):Connect(refreshOwnReputation)
+	player:GetAttributeChangedSignal("Cleanliness"):Connect(refreshOwnReputation)
 
 	-- Compte à rebours du délai d'avis pendant que le panneau est ouvert.
 	task.spawn(function()

@@ -15,6 +15,12 @@ local COLOR_STONE_TRIM = Common.COLOR_STONE_TRIM
 local COLOR_ROOF_A = Common.COLOR_ROOF_A
 local COLOR_WOOD_DARK = Common.COLOR_WOOD_DARK
 local COLOR_SHUTTER = Common.COLOR_SHUTTER
+local COLOR_PLINTH = Common.COLOR_PLINTH
+local COLOR_TERRACOTTA = Common.COLOR_TERRACOTTA
+local COLOR_FOLIAGE_A = Common.COLOR_FOLIAGE_A
+local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
+local COLOR_FLOWER_RED = Common.COLOR_FLOWER_RED
+local COLOR_FLOWER_WHITE = Common.COLOR_FLOWER_WHITE
 local PLOT_SIZE = Common.PLOT_SIZE
 local PLOT_TOP = Common.PLOT_TOP
 local LOW_WALL_HEIGHT = Common.LOW_WALL_HEIGHT
@@ -46,6 +52,14 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
 		)
+		Common.createPart(
+			walls,
+			"BackCornerBand" .. (if sx < 0 then "W" else "E"),
+			Vector3.new(1.32, 0.26, 1.32),
+			center + Vector3.new(px, PLOT_TOP + 7.9, -15.4),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete
+		)
 
 		Common.createPart(
 			walls,
@@ -62,6 +76,16 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 			center + Vector3.new(px, PLOT_TOP + 2.94, 15.4),
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
+		)
+		Common.createPart(
+			walls,
+			"FrontCornerFinial" .. (if sx < 0 then "W" else "E"),
+			Vector3.new(0.46, 0.46, 0.46),
+			center + Vector3.new(px, PLOT_TOP + 3.3, 15.4),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete,
+			Enum.PartType.Ball,
+			false
 		)
 
 		-- Murs latéraux hauts côté cuisine avec grande fenêtre vitrée à volets vert olive.
@@ -154,6 +178,45 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 			)
 		end
 
+		-- Jardinière de fleurs sous la fenêtre, côté cour (mur ouest uniquement : le comptoir
+		-- longe le mur est).
+		if sx < 0 then
+			local boxX = wx + 0.68
+			Common.createPart(
+				walls,
+				"WindowFlowerBox" .. sideTag,
+				Vector3.new(0.55, 0.38, 4.6),
+				center + Vector3.new(boxX, PLOT_TOP + 3.22, -8.0),
+				COLOR_TERRACOTTA,
+				Enum.Material.Brick,
+				nil,
+				false
+			)
+			Common.createPart(
+				walls,
+				"WindowFlowerFoliage" .. sideTag,
+				Vector3.new(0.46, 0.28, 4.3),
+				center + Vector3.new(boxX, PLOT_TOP + 3.5, -8.0),
+				COLOR_FOLIAGE_A,
+				Enum.Material.Grass,
+				nil,
+				false
+			)
+			for fi = 0, 4 do
+				local fz = -9.7 + fi * 0.85
+				Common.createPart(
+					walls,
+					"WindowFlower" .. sideTag .. fi,
+					Vector3.new(0.24, 0.24, 0.24),
+					center + Vector3.new(boxX + 0.14, PLOT_TOP + 3.72, fz),
+					if fi % 2 == 0 then COLOR_FLOWER_RED else COLOR_FLOWER_WHITE,
+					Enum.Material.SmoothPlastic,
+					Enum.PartType.Ball,
+					false
+				)
+			end
+		end
+
 		-- Muret latéral bas (z de -1,6 à +14,8) + pilier intermédiaire + chapeau pierre.
 		Common.createPart(
 			walls,
@@ -187,6 +250,16 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
 		)
+		Common.createPart(
+			walls,
+			"SideLowPlinth" .. sideTag,
+			Vector3.new(0.72, 0.3, 16.4),
+			center + Vector3.new(wx, PLOT_TOP + 0.15, 6.6),
+			COLOR_PLINTH,
+			Enum.Material.Slate,
+			nil,
+			false
+		)
 
 		-- Muret avant (laisse une grande ouverture centrale de 8,8 studs).
 		local frontSegLen = 9.6
@@ -207,6 +280,30 @@ function Walls.buildSideAndFrontWalls(plot: Model, center: Vector3)
 			COLOR_STONE_TRIM,
 			Enum.Material.Concrete
 		)
+		Common.createPart(
+			walls,
+			"FrontLowPlinth" .. sideTag,
+			Vector3.new(frontSegLen, 0.3, 0.72),
+			center + Vector3.new(sx * frontSegCenter, PLOT_TOP + 0.15, 15.5),
+			COLOR_PLINTH,
+			Enum.Material.Slate,
+			nil,
+			false
+		)
+		-- Touffes de lierre posées sur le chapeau du muret avant.
+		for iv = 0, 2 do
+			local ix = sx * (7.2 + iv * 2.4)
+			Common.createPart(
+				walls,
+				"FrontIvy" .. sideTag .. iv,
+				Vector3.new(1.5, 0.42, 0.5),
+				center + Vector3.new(ix, PLOT_TOP + LOW_WALL_HEIGHT + 0.34, 15.5),
+				if iv % 2 == 0 then COLOR_FOLIAGE_A else COLOR_FOLIAGE_B,
+				Enum.Material.Grass,
+				nil,
+				false
+			)
+		end
 	end
 
 	walls.Parent = plot

@@ -33,6 +33,7 @@ local AudioController = require(Controllers:WaitForChild("AudioController"))
 local EffectsController = require(Controllers:WaitForChild("EffectsController"))
 local NotificationController = require(Controllers:WaitForChild("NotificationController"))
 local OnboardingController = require(Controllers:WaitForChild("OnboardingController"))
+local PrestigeController = require(Controllers:WaitForChild("PrestigeController"))
 local RetentionController = require(Controllers:WaitForChild("RetentionController"))
 local ShopController = require(Controllers:WaitForChild("ShopController"))
 
@@ -43,7 +44,10 @@ local moneyCaption = card:WaitForChild("MoneyCaption") :: TextLabel
 local moneyLabel = card:WaitForChild("MoneyLabel") :: TextLabel
 local moneyBadge = moneyLabel:WaitForChild("MoneyBadge") :: Frame
 local divider = card:WaitForChild("Divider") :: Frame
+local eventLabel = card:WaitForChild("EventLabel") :: TextLabel
+local guideLabel = card:WaitForChild("GuideLabel") :: TextLabel
 local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
+local prestigeButton = card:WaitForChild("PrestigeButton") :: TextButton
 local saveWarningLabel = card:WaitForChild("SaveWarningLabel") :: TextLabel
 local upgradeOvenButton = card:WaitForChild("UpgradeOvenButton") :: TextButton
 local upgradeCounterButton = card:WaitForChild("UpgradeCounterButton") :: TextButton
@@ -61,7 +65,7 @@ local upgradeButtons: { [string]: TextButton } = {
 -- Démarrage des contrôleurs : sons, bannières, guide visuel.
 AudioController.init()
 NotificationController.init(hud)
-OnboardingController.init(upgradeButtons)
+OnboardingController.init(upgradeButtons, guideLabel)
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")
@@ -72,6 +76,9 @@ ShopController.init(hud, card, money)
 
 -- Rétention et social : récompenses quotidiennes, quêtes, classement du serveur et avis.
 RetentionController.init(hud, card)
+
+-- Prestige / Rebirth : prérequis, confirmation en deux temps, perks et célébration.
+PrestigeController.init(hud, card, money)
 
 -- Réglages de mise en page.
 local CARD_MARGIN = 12 -- marge entre la carte et les bords de l'écran
@@ -428,6 +435,13 @@ local function applyLayout()
 	readyLabel.TextWrapped = not isCompact
 	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 18 else 32)
 
+	-- 4b. Bandeau d'événement en cours et consigne du guide : compacts sur petit écran.
+	eventLabel.TextSize = if isCompact then 11 else 12
+	eventLabel.Size = UDim2.new(1, 0, 0, if isCompact then 16 else 18)
+	guideLabel.TextSize = if isCompact then 11 else 13
+	guideLabel.Size = UDim2.new(1, 0, 0, if isCompact then 24 else 30)
+	prestigeButton.Size = UDim2.new(1, 0, 0, if isCompact then 34 else 40)
+
 	-- 5. L'avertissement de sauvegarde reste lisible en mode compact.
 	saveWarningLabel.TextSize = if isCompact then 11 else 12
 	saveWarningLabel.Size = UDim2.new(1, 0, 0, if isCompact then 28 else 32)
@@ -508,19 +522,92 @@ SaleCompleted.OnClientEvent:Connect(function(amount: any, _price: any, tip: any,
 	EffectsController.onSale(position, amount, tip, vip == true)
 end)
 
--- Événements dynamiques du serveur (Rush du Midi, Critique Culinaire) : bannière d'information.
-EventNotice.OnClientEvent:Connect(function(kind: any, title: any, message: any)
+-- Événements dynamiques du serveur (Rush du Midi, Soirée VIP, Critique Culinaire) :
+-- bannière d'information + bandeau « événement en cours » avec compte à rebours dans la carte.
+type ActiveEvent = {
+	name: string,
+	endsAt: number,
+}
+local activeEvents: { [string]: ActiveEvent } = {}
+local activeEventOrder: { string } = {}
+
+local function formatEventRemaining(seconds: number): string
+	local total = math.max(0, math.floor(seconds + 0.5))
+	if total >= 60 then
+		return string.format("%d min %02d s", math.floor(total / 60), total % 60)
+	end
+	return string.format("%d s", total)
+end
+
+local function refreshEventLabel()
+	local parts: { string } = {}
+	local now = os.clock()
+	for _, key in activeEventOrder do
+		local ev = activeEvents[key]
+		if ev then
+			if ev.endsAt <= now then
+				activeEvents[key] = nil
+			else
+				table.insert(parts, string.format("%s · %s", ev.name, formatEventRemaining(ev.endsAt - now)))
+			end
+		end
+	end
+	if #parts > 0 then
+		eventLabel.Text = "⏳ " .. table.concat(parts, "  |  ")
+		eventLabel.Visible = true
+	else
+		eventLabel.Text = ""
+		eventLabel.Visible = false
+	end
+end
+
+EventNotice.OnClientEvent:Connect(function(kind: any, title: any, message: any, duration: any)
 	if type(kind) ~= "string" or type(title) ~= "string" or type(message) ~= "string" then
 		return
 	end
+	local seconds = if type(duration) == "number" and duration > 0 then duration else 0
+	local function startEvent(key: string, fallbackDuration: number)
+		if activeEvents[key] == nil then
+			table.insert(activeEventOrder, key)
+		end
+		activeEvents[key] = { name = title, endsAt = os.clock() + (if seconds > 0 then seconds else fallbackDuration) }
+		refreshEventLabel()
+	end
+	local function stopEvent(key: string)
+		activeEvents[key] = nil
+		refreshEventLabel()
+	end
+
 	if kind == "rush" then
-		NotificationController.show(title .. " — " .. message, "reward", 6)
+		startEvent("rush", 75)
+		AudioController.play("eventStart")
+		NotificationController.showWithTitle(title, message, "reward", 6)
 	elseif kind == "rushEnd" then
+		stopEvent("rush")
+		NotificationController.show(title .. " — " .. message, "info", 4)
+	elseif kind == "vipNight" then
+		startEvent("vipNight", 90)
+		AudioController.play("eventStart")
+		EffectsController.flash(Color3.fromRGB(255, 208, 80), 0.16)
+		NotificationController.showWithTitle(title, message, "reward", 6)
+	elseif kind == "vipNightEnd" then
+		stopEvent("vipNight")
 		NotificationController.show(title .. " — " .. message, "info", 4)
 	elseif kind == "critic" then
-		NotificationController.show(title .. " — " .. message, "warning", 6)
+		EffectsController.flash(Color3.fromRGB(255, 120, 90), 0.12)
+		NotificationController.showWithTitle(title, message, "warning", 6)
 	else
 		NotificationController.show(title .. " — " .. message, "info")
+	end
+end)
+
+-- Compte à rebours du bandeau d'événement (1 seconde).
+task.spawn(function()
+	while true do
+		task.wait(1)
+		if next(activeEvents) ~= nil then
+			refreshEventLabel()
+		end
 	end
 end)
 

@@ -30,6 +30,10 @@ local COLOR_SIGN_TEXT = Common.COLOR_SIGN_TEXT
 local COLOR_STAND = Common.COLOR_STAND
 local COLOR_PIZZA = Common.COLOR_PIZZA
 local COLOR_PEPPERONI = Common.COLOR_PEPPERONI
+local COLOR_IRON = Common.COLOR_IRON
+local COLOR_WOOD_DARK = Common.COLOR_WOOD_DARK
+local COLOR_NEON_CYAN = Common.COLOR_NEON_CYAN
+local COLOR_NEON_WARM = Common.COLOR_NEON_WARM
 local PLOT_TOP = Common.PLOT_TOP
 local OVEN_Z = Common.OVEN_Z
 local STAND_CENTER_X = Common.STAND_CENTER_X
@@ -54,10 +58,16 @@ local PIZZA_ORDER_LOOKS: { [string]: { base: Color3, topping: Color3 } } = {
 local DEFAULT_PIZZA_LOOK = { base = COLOR_PIZZA, topping = COLOR_PEPPERONI }
 
 -- Texte de l'enseigne au-dessus du four (à la création et à chaque amélioration).
+-- Avec un Prestige (Rebirths > 0), l'enseigne affiche aussi le numéro de franchise.
 function Oven.makeSignText(ownerName: string, upgrades: Common.Upgrades): string
+	local title = string.format("Four de %s", ownerName)
+	local rebirths = upgrades.rebirths or 0
+	if rebirths > 0 then
+		title = string.format("★ %s · Prestige %d ★", title, rebirths)
+	end
 	return string.format(
-		"Four de %s\nFour niv. %d · Pizza %d €\nComptoir niv. %d · 1 pizza / %s",
-		ownerName,
+		"%s\nFour niv. %d · Pizza %d €\nComptoir niv. %d · 1 pizza / %s",
+		title,
 		upgrades.oven,
 		Config.getPizzaValue(upgrades.oven),
 		upgrades.counter,
@@ -288,6 +298,45 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	local domeCenterY = by + 0.6
 	local frontZ = bz / 2 + 0.1
 
+	-- Skin d'enseigne débloqué par le Prestige (doré / néon), sinon style par défaut.
+	local skin = tostring(oven:GetAttribute("SignSkin") or "")
+	local signDome = oven:FindFirstChild("Dome")
+	if signDome then
+		local signBillboard = signDome:FindFirstChild("Sign")
+		if signBillboard then
+			local signLabel = signBillboard:FindFirstChild("Text")
+			if signLabel and signLabel:IsA("TextLabel") then
+				if skin == "neonSign" then
+					signLabel.BackgroundColor3 = Color3.fromRGB(24, 14, 38)
+					signLabel.TextColor3 = COLOR_NEON_CYAN
+					signLabel.TextStrokeColor3 = COLOR_NEON_CYAN
+					signLabel.TextStrokeTransparency = 0.3
+				elseif skin == "goldSign" then
+					signLabel.BackgroundColor3 = Color3.fromRGB(54, 38, 12)
+					signLabel.TextColor3 = COLOR_TRIM_GOLD
+					signLabel.TextStrokeColor3 = Color3.fromRGB(120, 82, 20)
+					signLabel.TextStrokeTransparency = 0.4
+				else
+					signLabel.BackgroundColor3 = COLOR_SIGN
+					signLabel.TextColor3 = COLOR_SIGN_TEXT
+					signLabel.TextStrokeTransparency = 1
+				end
+			end
+		end
+	end
+
+	-- Bandeau de base et corniche du four (suivent la taille du palier).
+	local baseBand = oven:FindFirstChild("BaseBand") :: Part?
+	if baseBand then
+		baseBand.Size = Vector3.new(bx + 0.12, 0.3, bz + 0.12)
+		baseBand.Position = origin + Vector3.new(0, 0.62, 0)
+	end
+	local baseCornice = oven:FindFirstChild("BaseCornice") :: Part?
+	if baseCornice then
+		baseCornice.Size = Vector3.new(bx + 0.34, 0.34, bz + 0.34)
+		baseCornice.Position = origin + Vector3.new(0, by - 0.12, 0)
+	end
+
 	-- Corps principal du four.
 	local base = oven:FindFirstChild("Base") :: Part?
 	if base then
@@ -418,7 +467,16 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 		if fireLight then
 			fireLight.Brightness = tier.lightBrightness
 			fireLight.Range = tier.lightRange
+			-- Le vacillement du feu lit cet attribut (voir la boucle en bas du module).
+			fireLight:SetAttribute("BaseBrightness", tier.lightBrightness)
 		end
+	end
+
+	-- Lueur du foyer derrière la flamme.
+	local fireGlow = oven:FindFirstChild("FireGlow") :: Part?
+	if fireGlow then
+		fireGlow.Size = Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4)
+		fireGlow.Position = origin + Vector3.new(0, 1.18, frontZ + 0.06)
 	end
 
 	local log1 = oven:FindFirstChild("FireLog1") :: Part?
@@ -632,6 +690,50 @@ function Oven.createOven(
 		nil,
 		false
 	)
+	-- Bandeau de pierre à la base, corniche sous le dôme et lueur du foyer.
+	Common.createPart(
+		oven,
+		"BaseBand",
+		Vector3.new(8.12, 0.3, 7.12),
+		origin + Vector3.new(0, 0.62, 0),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete,
+		nil,
+		false
+	)
+	Common.createPart(
+		oven,
+		"BaseCornice",
+		Vector3.new(8.34, 0.34, 7.34),
+		origin + Vector3.new(0, 4.48, 0),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete,
+		nil,
+		false
+	)
+	Common.createPart(
+		oven,
+		"FireGlow",
+		Vector3.new(2.2, 1.4, 0.4),
+		origin + Vector3.new(0, 1.18, 3.76),
+		Color3.fromRGB(255, 128, 28),
+		Enum.Material.Neon,
+		nil,
+		false
+	).Transparency = 0.35
+	-- Petites braises incandescentes sur le devant du foyer.
+	for i, coalOffset in { Vector3.new(-0.9, 0.98, 3.95), Vector3.new(-0.3, 0.92, 4.0), Vector3.new(0.4, 0.96, 3.98), Vector3.new(1.0, 0.9, 3.92) } do
+		Common.createPart(
+			oven,
+			"HearthCoal" .. i,
+			Vector3.new(0.24, 0.2, 0.24),
+			origin + coalOffset,
+			Color3.fromRGB(255, 104, 24),
+			Enum.Material.Neon,
+			Enum.PartType.Ball,
+			false
+		)
+	end
 	Common.createPart(
 		oven,
 		"FireLog1",
@@ -766,7 +868,106 @@ function Oven.createOven(
 	smoke.Parent = chimneyCap
 
 	-- Lumière du feu (PointLight enfant de Fire).
-	Common.addPointLight(fire, "FireLight", Color3.fromRGB(255, 145, 45), 0.8, 8)
+	local fireLight = Common.addPointLight(fire, "FireLight", Color3.fromRGB(255, 145, 45), 0.8, 8)
+	fireLight:SetAttribute("BaseBrightness", 0.8)
+
+	-- Chaleur du dôme : fines volutes lumineuses qui montent au-dessus du four.
+	local domeHeat = Instance.new("ParticleEmitter")
+	domeHeat.Name = "DomeHeat"
+	domeHeat.Color = ColorSequence.new(Color3.fromRGB(255, 214, 160), Color3.fromRGB(255, 170, 96))
+	domeHeat.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.65),
+		NumberSequenceKeypoint.new(1, 1.0),
+	})
+	domeHeat.Size = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.45),
+		NumberSequenceKeypoint.new(1, 1.5),
+	})
+	domeHeat.Lifetime = NumberRange.new(0.9, 1.6)
+	domeHeat.Speed = NumberRange.new(0.8, 1.5)
+	domeHeat.Rate = 7
+	domeHeat.LightEmission = 0.6
+	domeHeat.SpreadAngle = Vector2.new(22, 22)
+	domeHeat.Parent = dome
+
+	-- Arche « RETRAIT DES PIZZAS » devant le présentoir (repère de pickup lisible).
+	-- Hauteur libre de 5,8 studs sous le panneau : un avatar passe sans le traverser.
+	local archZ = 4.6 -- par rapport à l'origine du four (z = center.Z - 1,4)
+	for _, ax in { 5.4, 11.6 } do
+		local post = Common.createPart(
+			ooven,
+			"PickupArchPost" .. (if ax < 8 then "W" else "E"),
+			Vector3.new(0.26, 6.8, 0.26),
+			origin + Vector3.new(ax, 3.4, archZ),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood,
+			nil,
+			false
+		)
+		post.CastShadow = true
+		Common.createPart(
+			ooven,
+			"PickupArchFoot" .. (if ax < 8 then "W" else "E"),
+			Vector3.new(0.5, 0.2, 0.5),
+			origin + Vector3.new(ax, 0.1, archZ),
+			COLOR_IRON,
+			Enum.Material.Metal,
+			nil,
+			false
+		)
+	end
+	local pickupBeam = Common.createPart(
+		ooven,
+		"PickupArchBeam",
+		Vector3.new(6.8, 0.3, 0.32),
+		origin + Vector3.new(8.5, 6.88, archZ),
+		COLOR_WOOD_DARK,
+		Enum.Material.Wood,
+		nil,
+		false
+	)
+	pickupBeam.CastShadow = true
+	local pickupBoard = Common.createPart(
+		ooven,
+		"PickupSignBoard",
+		Vector3.new(4.9, 0.92, 0.14),
+		origin + Vector3.new(8.5, 6.28, archZ),
+		COLOR_SIGN,
+		Enum.Material.SmoothPlastic,
+		nil,
+		false
+	)
+	Common.addSurfaceText(
+		pickupBoard,
+		Enum.NormalId.Front,
+		"RETRAIT DES PIZZAS",
+		COLOR_SIGN,
+		COLOR_SIGN_TEXT,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.addSurfaceText(
+		pickupBoard,
+		Enum.NormalId.Back,
+		"RETRAIT DES PIZZAS",
+		COLOR_SIGN,
+		COLOR_SIGN_TEXT,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.addPointLight(pickupBoard, "PickupSignLight", Color3.fromRGB(255, 214, 150), 0.6, 9)
+	for i = 0, 5 do
+		Common.createPart(
+			ooven,
+			"PickupBulb" .. i,
+			Vector3.new(0.2, 0.2, 0.2),
+			origin + Vector3.new(5.9 + i * 1.04, 6.6, archZ + 0.12),
+			COLOR_NEON_WARM,
+			Enum.Material.Neon,
+			Enum.PartType.Ball,
+			false
+		)
+	end
 
 	-- Enseigne BillboardGui (toujours lisible au-dessus du four).
 	local billboard = Instance.new("BillboardGui")
@@ -831,5 +1032,30 @@ function Oven.createOven(
 		pizzas = pizzas,
 	}
 end
+
+-- Vacillement doux de la lumière du feu sur toutes les parcelles (une seule boucle légère).
+task.spawn(function()
+	while true do
+		task.wait(0.14)
+		local plots = workspace:FindFirstChild("Plots")
+		if plots then
+			for _, plotModel in plots:GetChildren() do
+				local oven = plotModel:FindFirstChild("Oven")
+				if oven then
+					local fire = oven:FindFirstChild("Fire")
+					if fire then
+						local light = fire:FindFirstChild("FireLight")
+						if light and light:IsA("PointLight") then
+							local baseBrightness = light:GetAttribute("BaseBrightness")
+							if type(baseBrightness) == "number" then
+								light.Brightness = baseBrightness * (0.88 + math.random() * 0.24)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+end)
 
 return Oven

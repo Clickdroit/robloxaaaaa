@@ -100,6 +100,8 @@ export type Session = {
 	orders: { Config.Order }, -- commandes possibles (recettes débloquées par le propriétaire)
 	nextTicketId: number,
 	nextSpawnAt: number,
+	spawnInterval: number, -- délai courant entre deux clients (ambiance + rush d'ouverture)
+	vipChance: number, -- probabilité courante qu'un client soit VIP (ambiance + Soirée VIP)
 	alive: boolean,
 }
 
@@ -970,7 +972,7 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 	local spawnPosition =
 		Vector3.new(entrance.Position.X + jitterX, session.center.Y + 3, entrance.Position.Z + jitterZ)
 	local isCritic = critic == true
-	local isVip = not isCritic and math.random() < Config.VIP_CHANCE
+	local isVip = not isCritic and math.random() < session.vipChance
 	local shirtColor = if isCritic
 		then COLOR_CRITIC_SUIT
 		elseif isVip then COLOR_VIP_SHIRT
@@ -1033,7 +1035,7 @@ local function updateSession(session: Session, now: number, dt: number)
 		if canSpawn then
 			local order = pool[math.random(1, #pool)]
 			if spawnCustomer(session, order) then
-				session.nextSpawnAt = now + Config.CUSTOMER_SPAWN_INTERVAL
+				session.nextSpawnAt = now + session.spawnInterval
 			else
 				session.nextSpawnAt = now + 1
 			end
@@ -1093,7 +1095,9 @@ function CustomerService.createSession(plotModel: Model, center: Vector3, hooks:
 		customers = {},
 		orders = orders,
 		nextTicketId = 0,
-		nextSpawnAt = os.clock() + Config.CUSTOMER_FIRST_SPAWN_DELAY,
+		nextSpawnAt = os.clock() + math.min(Config.CUSTOMER_FIRST_SPAWN_DELAY, Config.EarlyGame.firstClientDelay),
+		spawnInterval = Config.CUSTOMER_SPAWN_INTERVAL,
+		vipChance = Config.VIP_CHANCE,
 		alive = true,
 	}
 	table.insert(activeSessions, session)
@@ -1116,6 +1120,28 @@ function CustomerService.setOrders(session: Session, orders: { Config.Order })
 		end
 	end
 	session.orders = copy
+end
+
+-- Change le délai entre deux clients (calculé par TycoonServer selon l'ambiance et le rush d'ouverture).
+function CustomerService.setSpawnInterval(session: Session, seconds: number)
+	if not session.alive then
+		return
+	end
+	if type(seconds) ~= "number" or seconds ~= seconds then
+		return
+	end
+	session.spawnInterval = math.clamp(seconds, 1.5, 15)
+end
+
+-- Change la probabilité qu'un nouveau client soit VIP (0 = jamais, 1 = toujours).
+function CustomerService.setVipChance(session: Session, chance: number)
+	if not session.alive then
+		return
+	end
+	if type(chance) ~= "number" or chance ~= chance then
+		return
+	end
+	session.vipChance = math.clamp(chance, 0, 0.75)
 end
 
 -- Relit les repères de la parcelle (après l'ajout d'une table de terrasse, par exemple).

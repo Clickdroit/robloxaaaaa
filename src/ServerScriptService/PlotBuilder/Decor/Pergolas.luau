@@ -15,6 +15,8 @@ local COLOR_IRON = Common.COLOR_IRON
 local COLOR_WARM_LAMP = Common.COLOR_WARM_LAMP
 local COLOR_FOLIAGE_A = Common.COLOR_FOLIAGE_A
 local COLOR_FOLIAGE_B = Common.COLOR_FOLIAGE_B
+local COLOR_NEON_WARM = Common.COLOR_NEON_WARM
+local COLOR_TERRACOTTA = Common.COLOR_TERRACOTTA
 local PLOT_TOP = Common.PLOT_TOP
 
 -- Construit deux pergolas latérales en bois (laissant la travée centrale du four à ciel ouvert).
@@ -97,33 +99,90 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 				false
 			)
 		end
-		-- Petites ampoules chaudes suspendues sous les lisses.
-		for i = 0, 2 do
-			local gz = -11.2 + i * 3.1
-			local gx = side * 9.8
+		-- Guirlandes lumineuses : deux rangées de petites ampoules chaudes le long de la pergola.
+		local garlandX = side * 10.4
+		local garlandY = PLOT_TOP + 6.9
+		Common.createStringLights(
+			pergolas,
+			"StringLights" .. tag .. "A",
+			center + Vector3.new(garlandX, garlandY, -12.6),
+			center + Vector3.new(garlandX, garlandY, -8.2),
+			5,
+			0.45,
+			COLOR_NEON_WARM,
+			true
+		)
+		Common.createStringLights(
+			pergolas,
+			"StringLights" .. tag .. "B",
+			center + Vector3.new(garlandX, garlandY, -8.2),
+			center + Vector3.new(garlandX, garlandY, -3.8),
+			5,
+			0.45,
+			COLOR_NEON_WARM,
+			false
+		)
+
+		-- Projecteur doux orienté vers le bas sous le chevron central.
+		local lampBar = Common.createPart(
+			pergolas,
+			"LampBar" .. tag,
+			Vector3.new(2.0, 0.14, 0.34),
+			center + Vector3.new(midX, PLOT_TOP + 6.86, -8.1),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood,
+			nil,
+			false
+		)
+		Common.addSpotLight(lampBar, "PergolaSpot", Color3.fromRGB(255, 214, 146), 1.0, 16, 84)
+
+		-- Jardinières suspendues (pot + feuillage) près des poutres.
+		for i, hz in { -10.8, -5.6 } do
+			local hx = side * 12.6
 			Common.createPart(
 				pergolas,
-				"Cord" .. tag .. i,
-				Vector3.new(0.06, 0.45, 0.06),
-				center + Vector3.new(gx, PLOT_TOP + 6.72, gz),
+				"HangingChain" .. tag .. i,
+				Vector3.new(0.06, 0.42, 0.06),
+				center + Vector3.new(hx, PLOT_TOP + 6.98, hz),
 				COLOR_IRON,
 				Enum.Material.Metal,
 				nil,
 				false
 			)
-			local bulb = Common.createPart(
+			Common.createUprightCylinder(
 				pergolas,
-				"Bulb" .. tag .. i,
-				Vector3.new(0.34, 0.34, 0.34),
-				center + Vector3.new(gx, PLOT_TOP + 6.45, gz),
-				COLOR_WARM_LAMP,
-				Enum.Material.Neon,
+				"HangingPot" .. tag .. i,
+				0.72,
+				0.44,
+				center + Vector3.new(hx, PLOT_TOP + 6.56, hz),
+				COLOR_TERRACOTTA,
+				Enum.Material.Brick,
+				false
+			)
+			Common.createPart(
+				pergolas,
+				"HangingFoliage" .. tag .. i,
+				Vector3.new(0.92, 0.72, 0.92),
+				center + Vector3.new(hx, PLOT_TOP + 6.22, hz),
+				COLOR_FOLIAGE_A,
+				Enum.Material.Grass,
 				Enum.PartType.Ball,
 				false
 			)
-			if i == 1 then
-				Common.addPointLight(bulb, "PergolaGlow", Color3.fromRGB(255, 214, 140), 0.55, 11)
-			end
+		end
+
+		-- Contrefiches décoratives sous la poutre longitudinale.
+		for i, cz in { -12.0, -8.3, -4.6 } do
+			Common.createPart(
+				pergolas,
+				"BeamCorbel" .. tag .. i,
+				Vector3.new(0.62, 0.36, 0.5),
+				center + Vector3.new(outerX, PLOT_TOP + 6.56, cz),
+				COLOR_WOOD_DARK,
+				Enum.Material.Wood,
+				nil,
+				false
+			)
 		end
 	end
 

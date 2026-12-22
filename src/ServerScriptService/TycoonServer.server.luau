@@ -19,9 +19,14 @@
 	  le classement du serveur (module LeaderboardService) suit le chiffre d'affaires et la note.
 	- Il vérifie la propriété de la parcelle, la distance, l'état de cuisson et la pizza tenue.
 	- Il vérifie l'argent et applique les achats : améliorations, recettes, employés.
-	- Il sauvegarde argent, améliorations, employés et recettes (départ, arrêt, toutes les 90 s).
-	Le client ne fait qu'afficher ce que le serveur décide.
-	Le décor (parcelle, four, enseigne, présentoir, terrasse) est construit par PlotBuilder.
+- L'ambiance (propreté des tables, déco, vitesse de service) donne une note d'ambiance qui
+  pèse sur la note globale, les pourboires et la fréquence des clients (et des VIP).
+- Le prestige (module Prestige via ce script) permet d'ouvrir une nouvelle franchise :
+  cash, améliorations, recettes, employés et décor repartent de zéro ; Rebirths, Jetons
+  Étoile, perks, cosmétiques, gamepasses, quêtes, série quotidienne et statistiques restent.
+- Il sauvegarde argent, améliorations, employés, recettes et prestige (départ, arrêt, toutes les 90 s).
+Le client ne fait qu'afficher ce que le serveur décide.
+Le décor (parcelle, four, enseigne, présentoir, terrasse) est construit par PlotBuilder.
 ]]
 
 local Players = game:GetService("Players")
@@ -37,6 +42,14 @@ local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
 local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 -- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
 local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
+-- Prestige / Rebirth : demande d'ouverture d'une nouvelle franchise et achat d'un perk.
+local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
+local RequestPrestigePerk = Remotes:WaitForChild("RequestPrestigePerk") :: RemoteEvent
+-- État complet du prestige et célébration (serveur -> client).
+local PrestigeUpdate = Remotes:WaitForChild("PrestigeUpdate") :: RemoteEvent
+local PrestigeCelebration = Remotes:WaitForChild("PrestigeCelebration") :: RemoteEvent
+-- Messages courts au client (réutilisé pour « Table débarrassée ! »).
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
 
 -- Les modules serveur (dans le même dossier ServerScriptService).
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
@@ -93,6 +106,13 @@ type Employees = {
 	serveur: number,
 }
 
+-- Prestige / Rebirth : conservé à chaque nouvelle franchise.
+type Prestige = {
+	rebirths: number, -- nombre de Rebirths (0 à Config.Prestige.MAX_REBIRTHS)
+	stars: number, -- Jetons Étoile disponibles
+	perks: { [string]: number }, -- niveau de chaque perk permanent
+}
+
 type Snapshot = PlayerStore.SaveData
 
 -- Pizza cuite posée sur le présentoir, en attente d'être récupérée par le propriétaire.
@@ -115,6 +135,13 @@ type PendingPayment = {
 	price: number, -- prix de la commande (pour les effets côté client)
 	tip: number, -- pourboire (pour les effets côté client)
 	vip: boolean, -- client VIP (effets dorés côté client)
+}
+
+-- Table salie par un client (assiettes à débarrasser) : baisse la propreté tant qu'elle reste là.
+type DirtyTable = {
+	model: Model,
+	connection: RBXScriptConnection,
+	cleanAt: number,
 }
 
 type PlotData = {
@@ -141,6 +168,13 @@ type PlotData = {
 	lastCookAction: number, -- dernière demande de cuisson (anti-spam)
 	lastTakeAction: number, -- dernière récupération (anti-spam)
 	lastServeAction: number, -- dernier service (anti-spam)
+	lastCleanAction: number, -- dernier débarrassage de table (anti-spam)
+	dirtyTables: { [string]: DirtyTable }, -- tables avec des assiettes sales (nom de la table -> décor)
+	recentOutcomes: { number }, -- derniers services (1 = patience pleine, 0 = client parti sans payer)
+	shiftStartedAt: number, -- os.clock() de l'ouverture de la pizzeria (rush d'ouverture)
+	ambianceScore: number, -- score d'ambiance courant (0..1)
+	ambianceStars: number, -- note d'ambiance courante (1..5)
+	ambianceSignature: string, -- pour ne pousser les attributs que quand l'ambiance change
 }
 
 -- Pour chaque joueur qui a une parcelle : ses données.
@@ -157,6 +191,9 @@ local employeesByPlayer: { [Player]: Employees } = {}
 
 -- Pour chaque joueur : les recettes débloquées (identifiant -> true/false).
 local recipesByPlayer: { [Player]: { [string]: boolean } } = {}
+
+-- Pour chaque joueur : son prestige (Rebirths, Jetons Étoile, perks permanents).
+local prestigeByPlayer: { [Player]: Prestige } = {}
 
 -- Pour chaque joueur : true si sa fiche a bien été chargée (on peut alors sauvegarder).
 local saveEnabledByPlayer: { [Player]: boolean } = {}
@@ -176,6 +213,11 @@ local lastShopRequest: { [Player]: number } = {}
 -- Dernière demande d'état (rétention, avis, classement) de chaque joueur (anti-spam).
 local lastStateRequest: { [Player]: number } = {}
 local STATE_REQUEST_COOLDOWN = 1
+
+-- Anti-spam et verrou des demandes de Prestige / perks.
+local lastPrestigeRequest: { [Player]: number } = {}
+local lastPerkRequest: { [Player]: number } = {}
+local prestigeBusy: { [Player]: boolean } = {}
 
 -- Nombre de sauvegardes en cours quand un joueur part.
 -- BindToClose attend que ce compteur revienne à 0 avant de laisser fermer le serveur.
@@ -220,6 +262,42 @@ local function getEmployees(player: Player): Employees
 		employeesByPlayer[player] = employees
 	end
 	return employees
+end
+
+-- Renvoie le prestige du joueur (aucun Rebirth, aucun Jeton Étoile, aucun perk par défaut).
+local function getPrestige(player: Player): Prestige
+	local prestige = prestigeByPlayer[player]
+	if not prestige then
+		prestige = { rebirths = 0, stars = 0, perks = {} }
+		prestigeByPlayer[player] = prestige
+	end
+	return prestige
+end
+
+-- Copie propre du prestige pour la sauvegarde (identifiants de perks connus seulement).
+local function copyPrestige(prestige: Prestige): PlayerStore.PrestigeData
+	local perks: { [string]: number } = {}
+	for _, perkId in Config.PRESTIGE_PERK_IDS do
+		local level = Config.getPrestigePerkLevel(prestige.perks, perkId)
+		if level > 0 then
+			perks[perkId] = level
+		end
+	end
+	return { rebirths = prestige.rebirths, stars = prestige.stars, perks = perks }
+end
+
+-- Niveaux passés à PlotBuilder : améliorations visibles + infos de prestige (enseigne).
+local function makePlotUpgrades(player: Player): PlotBuilder.Upgrades
+	local upgrades = getUpgrades(player)
+	local prestige = getPrestige(player)
+	return {
+		oven = upgrades.oven,
+		counter = upgrades.counter,
+		display = upgrades.display,
+		terrace = upgrades.terrace,
+		rebirths = prestige.rebirths,
+		signSkin = Config.getPrestigeSignSkin(prestige.perks),
+	}
 end
 
 -- Recettes débloquées par défaut : celles dont le prix de déblocage est 0 (Margherita).
@@ -376,6 +454,7 @@ local function buildSnapshot(player: Player): Snapshot?
 		quests = RetentionService.getQuestData(player),
 		stats = LeaderboardService.getStatsData(player),
 		reviews = ReviewService.getReviewData(player),
+		prestige = copyPrestige(getPrestige(player)),
 	}
 end
 
@@ -577,6 +656,214 @@ local function refreshOven(data: PlotData)
 	data.statusLabel.Text = makeStatusText(data, capacity, pending)
 end
 
+------------------------------------------------------------------------------
+-- Ambiance : propreté des tables, déco et vitesse de service
+------------------------------------------------------------------------------
+
+-- Vrai pendant le rush d'ouverture (les premières minutes d'une pizzeria neuve).
+local function isOpeningRush(data: PlotData): boolean
+	return os.clock() - data.shiftStartedAt < Config.EarlyGame.openingRushSeconds
+end
+
+-- Score de service (0..1) : moyenne des derniers clients servis / partis sans payer.
+local function computeServiceScore(data: PlotData): number
+	local outcomes = data.recentOutcomes
+	if #outcomes == 0 then
+		return Config.Ambiance.neutralService
+	end
+	local total = 0
+	for _, value in outcomes do
+		total += value
+	end
+	return total / #outcomes
+end
+
+-- Propreté (0..1) : part des tables sans assiettes sales.
+local function computeCleanliness(data: PlotData): number
+	local totalTables = math.max(1, Config.getTerraceTables(getUpgrades(data.owner).terrace))
+	local dirtyCount = 0
+	for _ in data.dirtyTables do
+		dirtyCount += 1
+	end
+	return math.clamp(1 - dirtyCount / totalTables, 0, 1)
+end
+
+-- Recalcule l'ambiance de la parcelle et pousse les attributs, la note du classement,
+-- la fréquence des clients et la chance de VIP. force = true pousse toujours les attributs.
+local function applyAmbiance(data: PlotData, force: boolean?)
+	local player = data.owner
+	if plotsByPlayer[player] ~= data then
+		return
+	end
+	local upgrades = getUpgrades(player)
+	local prestige = getPrestige(player)
+	local recipes = getRecipes(player)
+	local extraRecipes = 0
+	for _, recipeId in Config.RECIPE_IDS do
+		if recipes[recipeId] == true and Config.Recipes[recipeId].unlockCost > 0 then
+			extraRecipes += 1
+		end
+	end
+	local decorScore = Config.getDecorScore(upgrades, extraRecipes, prestige.rebirths)
+	local serviceScore = computeServiceScore(data)
+	local cleanliness = computeCleanliness(data)
+	local score = Config.getAmbianceScore(serviceScore, cleanliness, decorScore)
+	local stars = Config.getAmbianceStars(score)
+	data.ambianceScore = score
+	data.ambianceStars = stars
+
+	-- Fréquence des clients et chance de VIP (mises à jour à chaque calcul).
+	CustomerService.setSpawnInterval(data.session, Config.getCustomerSpawnInterval(score, isOpeningRush(data)))
+	CustomerService.setVipChance(data.session, Config.getVipChance(score, EventService.getVipChanceMultiplier()))
+
+	local signature = string.format("%.3f|%.3f|%.3f", score, stars, cleanliness)
+	if force == true or signature ~= data.ambianceSignature then
+		data.ambianceSignature = signature
+		player:SetAttribute("Cleanliness", math.floor(cleanliness * 100 + 0.5))
+		LeaderboardService.setAmbiance(player, score)
+	end
+end
+
+-- Ajoute le résultat d'un client (service ou abandon) à l'historique puis recalcule l'ambiance.
+local function recordOutcome(data: PlotData, outcome: number)
+	table.insert(data.recentOutcomes, math.clamp(outcome, 0, 1))
+	while #data.recentOutcomes > Config.Ambiance.historySize do
+		table.remove(data.recentOutcomes, 1)
+	end
+	applyAmbiance(data)
+end
+
+-- Enlève les assiettes sales d'une table (débarrassage à la main ou automatique).
+local function clearDirtyTable(data: PlotData, tableName: string, refresh: boolean)
+	local dirty = data.dirtyTables[tableName]
+	if not dirty then
+		return
+	end
+	dirty = dirty :: DirtyTable
+	data.dirtyTables[tableName] = nil
+	if dirty.connection then
+		dirty.connection:Disconnect()
+	end
+	if dirty.model and dirty.model.Parent then
+		dirty.model:Destroy()
+	end
+	if refresh then
+		applyAmbiance(data)
+	end
+end
+
+-- Le propriétaire débarrasse une table à la main (ProximityPrompt « Débarrasser »).
+local function onCleanPrompt(data: PlotData, tableName: string, who: Player)
+	if plotsByPlayer[who] ~= data then
+		return
+	end
+	local dirty = data.dirtyTables[tableName]
+	if not dirty or not dirty.model.Parent then
+		return
+	end
+	local position = if dirty.model.PrimaryPart
+		then dirty.model.PrimaryPart.Position
+		else dirty.model:GetPivot().Position
+	if not isPlayerNear(who, position, Config.Ambiance.cleanPromptDistance + 4) then
+		return
+	end
+	local now = os.clock()
+	if now - data.lastCleanAction < Config.UPGRADE_COOLDOWN then
+		return
+	end
+	data.lastCleanAction = now
+	clearDirtyTable(data, tableName, true)
+	RetentionNotice:FireClient(who, "clean", "Table débarrassée !", "Propreté au top : ta note d'ambiance grimpe.")
+end
+
+-- Crée de petites assiettes sales sur la table d'un client parti (avec invitation « Débarrasser »).
+local function markTableDirty(data: PlotData, tableName: string)
+	if data.dirtyTables[tableName] then
+		return
+	end
+	local tableModel = data.model:FindFirstChild(tableName)
+	if not tableModel or not tableModel:IsA("Model") then
+		return
+	end
+	local plate = tableModel:FindFirstChild("Plate")
+	if not (plate and plate:IsA("BasePart")) then
+		return
+	end
+
+	local dishes = Instance.new("Model")
+	dishes.Name = "DirtyDishes"
+	local baseCF = CFrame.new(plate.Position + Vector3.new(0, plate.Size.Y / 2 + 0.08, 0))
+
+	local stack = Instance.new("Part")
+	stack.Name = "PlateStack"
+	stack.Anchored = true
+	stack.CanCollide = false
+	stack.CanTouch = false
+	stack.CanQuery = false
+	stack.CastShadow = false
+	stack.Massless = true
+	stack.Size = Vector3.new(0.09, 0.66, 0.66)
+	stack.Shape = Enum.PartType.Cylinder
+	stack.CFrame = baseCF * CFrame.Angles(0, 0, math.rad(90)) * CFrame.new(0.05, 0, 0)
+	stack.Color = Color3.fromRGB(226, 214, 190)
+	stack.Material = Enum.Material.SmoothPlastic
+	stack.Parent = dishes
+
+	local glass = Instance.new("Part")
+	glass.Name = "Glass"
+	glass.Anchored = true
+	glass.CanCollide = false
+	glass.CanTouch = false
+	glass.CanQuery = false
+	glass.CastShadow = false
+	glass.Massless = true
+	glass.Size = Vector3.new(0.36, 0.24, 0.24)
+	glass.Shape = Enum.PartType.Cylinder
+	glass.CFrame = baseCF * CFrame.new(0.42, 0.22, 0.18) * CFrame.Angles(0, 0, math.rad(90))
+	glass.Color = Color3.fromRGB(184, 220, 232)
+	glass.Material = Enum.Material.Glass
+	glass.Transparency = 0.35
+	glass.Parent = dishes
+
+	local crumbs = Instance.new("Part")
+	crumbs.Name = "Crumbs"
+	crumbs.Anchored = true
+	crumbs.CanCollide = false
+	crumbs.CanTouch = false
+	crumbs.CanQuery = false
+	crumbs.CastShadow = false
+	crumbs.Massless = true
+	crumbs.Size = Vector3.new(0.22, 0.16, 0.2)
+	crumbs.Shape = Enum.PartType.Ball
+	crumbs.CFrame = baseCF * CFrame.new(-0.36, 0.12, -0.24)
+	crumbs.Color = Color3.fromRGB(214, 150, 70)
+	crumbs.Material = Enum.Material.SmoothPlastic
+	crumbs.Parent = dishes
+
+	dishes.PrimaryPart = stack
+	dishes.Parent = tableModel
+
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "CleanPrompt"
+	prompt.ActionText = "Débarrasser"
+	prompt.ObjectText = "Table"
+	prompt.HoldDuration = 0
+	prompt.MaxActivationDistance = Config.Ambiance.cleanPromptDistance
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = stack
+
+	local connection = prompt.Triggered:Connect(function(who: Player)
+		onCleanPrompt(data, tableName, who)
+	end)
+
+	data.dirtyTables[tableName] = {
+		model = dishes,
+		connection = connection,
+		cleanAt = os.clock() + Config.Ambiance.dirtyDurationSeconds,
+	}
+	applyAmbiance(data)
+end
+
 -- Lance la cuisson d'une commande au four (utilisé par le joueur et par le Chef).
 -- Vérifie que le four est libre, que le présentoir a de la place et que le client
 -- n'est pas déjà en cuisson, prêt ou en train d'être servi. Renvoie true si la cuisson démarre.
@@ -601,6 +888,7 @@ local function startCookingJob(data: PlotData, ticketId: number, order: Config.O
 				Config.getCookTenths(order, upgrades.counter, upgrades.ovenSpeed)
 						* MonetizationService.getCookTimeMultiplier(data.owner)
 						* RetentionService.getCookTimeMultiplier(data.owner)
+						* Config.getPrestigeCookTimeMultiplier(getPrestige(data.owner).perks)
 					+ 0.5
 			)
 		),
@@ -671,15 +959,18 @@ local function completeServe(data: PlotData, customer: CustomerService.Customer)
 	end
 	local who = data.owner
 
-	-- Prix et pourboire : four, « Pourboires », Rush du Midi, bonus quotidien, réputation des
-	-- avis, puis Critique Culinaire (×3).
+	-- Prix et pourboire : four, « Pourboires », Rush du Midi / Soirée VIP, bonus quotidien,
+	-- réputation (avis + ambiance), perk de Prestige, puis Critique Culinaire (×3).
 	local upgrades = getUpgrades(who)
+	local prestige = getPrestige(who)
+	local serviceOutcome = Config.getServiceOutcomeScore(customer.remainingPatience, customer.patienceSeconds)
 	local price = Config.getOrderPrice(customer.order, upgrades.oven)
 	local baseTip = Config.getTip(customer.remainingPatience, customer.patienceSeconds)
 	local tipMultiplier = Config.getTipMultiplier(upgrades.tips)
 		* EventService.getTipMultiplier()
 		* RetentionService.getTipMultiplier(who)
 		* LeaderboardService.getReputationMultiplier(who)
+		* Config.getPrestigeTipMultiplier(prestige.perks)
 	local tip = math.floor(baseTip * tipMultiplier + 0.5)
 	if
 		customer.critic
@@ -695,13 +986,18 @@ local function completeServe(data: PlotData, customer: CustomerService.Customer)
 	end
 	data.takenTickets[customer.ticketId] = nil
 	data.waiterTickets[customer.ticketId] = nil
+	-- Revenus : multiplicateur permanent de Prestige (Rebirths) × gamepasses / Rush Hour.
+	local payoutMultiplier = Config.getPrestigeRevenueMultiplier(prestige.rebirths)
+		* MonetizationService.getCashMultiplier(who)
 	data.payments[customer.ticketId] = {
 		player = who,
-		amount = math.floor((price + tip) * MonetizationService.getCashMultiplier(who) + 0.5),
-		price = math.floor(price * MonetizationService.getCashMultiplier(who) + 0.5),
-		tip = math.floor(tip * MonetizationService.getCashMultiplier(who) + 0.5),
+		amount = math.floor((price + tip) * payoutMultiplier + 0.5),
+		price = math.floor(price * payoutMultiplier + 0.5),
+		tip = math.floor(tip * payoutMultiplier + 0.5),
 		vip = customer.vip or customer.critic,
 	}
+	-- Ambiance : la vitesse de service de ce client compte pour la note et les pourboires futurs.
+	recordOutcome(data, serviceOutcome)
 	refreshOven(data)
 	return true
 end
@@ -733,6 +1029,15 @@ local function refreshPlayer(player: Player)
 		player:SetAttribute("Recipe_" .. recipeId, recipes[recipeId] == true)
 	end
 
+	-- Prestige : attributs toujours posés (lus par le HUD, le panneau Prestige et les cosmétiques).
+	local prestige = getPrestige(player)
+	player:SetAttribute("Rebirths", prestige.rebirths)
+	player:SetAttribute("PrestigeStars", prestige.stars)
+	player:SetAttribute("PrestigeMultiplier", math.floor(Config.getPrestigeRevenueMultiplier(prestige.rebirths) * 100 + 0.5))
+	for _, perkId in Config.PRESTIGE_PERK_IDS do
+		player:SetAttribute("Perk_" .. perkId, Config.getPrestigePerkLevel(prestige.perks, perkId))
+	end
+
 	local data = plotsByPlayer[player]
 	if not data then
 		-- En attente de parcelle : aucun four prêt.
@@ -761,8 +1066,14 @@ local function refreshPlayer(player: Player)
 	local employees = getEmployees(player)
 	player:SetAttribute("Employee_chef", employees.chef)
 	player:SetAttribute("Employee_serveur", employees.serveur)
+	-- Enseigne : skin de Prestige (dorée / néon) et numéro de franchise.
+	local ovenModel = data.model:FindFirstChild("Oven")
+	if ovenModel then
+		ovenModel:SetAttribute("SignSkin", Config.getPrestigeSignSkin(prestige.perks))
+		ovenModel:SetAttribute("Rebirths", prestige.rebirths)
+	end
 	PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
-	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, upgrades)
+	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, makePlotUpgrades(player))
 	refreshOven(data)
 end
 
@@ -1040,6 +1351,16 @@ local function onCustomerRemoved(data: PlotData, customer: CustomerService.Custo
 		end
 		removePizzaTool(data.owner, ticketId)
 		data.payments[ticketId] = nil
+		-- Client parti sans payer : la vitesse de service et la propreté de la note baissent.
+		recordOutcome(data, 0)
+	elseif reason == "served" then
+		-- Un client qui a mangé à une table laisse ses assiettes : à débarrasser pour la propreté.
+		if customer.spot.kind == "table" then
+			local tableName = customer.spot.marker:GetAttribute("TableName")
+			if type(tableName) == "string" then
+				markTableDirty(data, tableName)
+			end
+		end
 	end
 	if plotsByPlayer[data.owner] == data then
 		refreshOven(data)
@@ -1050,14 +1371,41 @@ end
 -- Parcelles : en donner une, en libérer une
 ------------------------------------------------------------------------------
 
+-- Déconnecte les invitations, retire les employés / clients / tables sales et détruit la parcelle.
+-- Sert au départ d'un joueur et à la reconstruction complète lors d'un Prestige.
+local function destroyPlotRuntime(data: PlotData)
+	data.cookPromptConnection:Disconnect()
+	data.takePromptConnection:Disconnect()
+	local dirtyNames: { string } = {}
+	for tableName in data.dirtyTables do
+		table.insert(dirtyNames, tableName)
+	end
+	for _, tableName in dirtyNames do
+		clearDirtyTable(data, tableName, false)
+	end
+	EmployeeService.destroySession(data.employeeSession)
+	CustomerService.destroySession(data.session)
+	if data.model and data.model.Parent then
+		data.model:Destroy()
+	end
+end
+
+-- Envoie le personnage du joueur devant le four de sa parcelle (s'il en a une).
+local function moveCharacterToPlot(player: Player, character: Model)
+	CustomerService.setPlayerCollisionGroup(character)
+	local data = plotsByPlayer[player]
+	if data then
+		character:PivotTo(CFrame.new(PlotBuilder.getSpawnPosition(data.center)))
+	end
+end
+
 -- Donne une parcelle à un joueur et l'envoie dessus.
 local function givePlot(player: Player, slot: number)
 	usedSlots[slot] = true
 
-	-- 1. On construit la parcelle et le four au niveau du joueur.
-	local upgrades = getUpgrades(player)
+	-- 1. On construit la parcelle et le four au niveau du joueur (et de son Prestige).
 	local center = getSlotCenter(slot)
-	local plot, visuals = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, upgrades)
+	local plot, visuals = PlotBuilder.buildPlot(player.DisplayName, "Plot_" .. player.UserId, center, makePlotUpgrades(player))
 	plot.Parent = plotsFolder
 
 	-- 2. On enregistre les données du joueur (la "vérité" du serveur).
@@ -1132,6 +1480,13 @@ local function givePlot(player: Player, slot: number)
 		lastCookAction = 0,
 		lastTakeAction = 0,
 		lastServeAction = 0,
+		lastCleanAction = 0,
+		dirtyTables = {},
+		recentOutcomes = {},
+		shiftStartedAt = os.clock(),
+		ambianceScore = 0.5,
+		ambianceStars = Config.getAmbianceStars(0.5),
+		ambianceSignature = "",
 	}
 	plotsByPlayer[player] = data
 
@@ -1139,19 +1494,19 @@ local function givePlot(player: Player, slot: number)
 	local employees = getEmployees(player)
 	EmployeeService.setEmployeeLevel(employeeSession, "chef", employees.chef)
 	EmployeeService.setEmployeeLevel(employeeSession, "serveur", employees.serveur)
+	EmployeeService.setSpeedMultiplier(
+		employeeSession,
+		Config.getPrestigeEmployeeSpeedMultiplier(getPrestige(player).perks)
+	)
 
-	-- 3. Le joueur apparaît sur sa parcelle, et y revient quand il réapparaît.
-	local function moveCharacter(character: Model)
-		CustomerService.setPlayerCollisionGroup(character)
-		character:PivotTo(CFrame.new(PlotBuilder.getSpawnPosition(center)))
-	end
+	-- 3. Le joueur apparaît sur sa parcelle (il y revient à chaque réapparition via onPlayerAdded).
 	if player.Character then
-		moveCharacter(player.Character)
+		moveCharacterToPlot(player, player.Character)
 	end
-	player.CharacterAdded:Connect(moveCharacter)
 
 	-- 4. On met à jour les attributs et le décor : le four est prêt.
 	refreshPlayer(player)
+	applyAmbiance(data, true)
 end
 
 ------------------------------------------------------------------------------
@@ -1165,11 +1520,14 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 
-	-- 0. Le personnage du joueur ne collisionne pas avec les clients PNJ (il peut les traverser).
+	-- 0. Le personnage du joueur ne collisionne pas avec les clients PNJ (il peut les traverser)
+	--    et revient sur sa parcelle à chaque réapparition.
 	if player.Character then
 		CustomerService.setPlayerCollisionGroup(player.Character)
 	end
-	player.CharacterAdded:Connect(CustomerService.setPlayerCollisionGroup)
+	player.CharacterAdded:Connect(function(character: Model)
+		moveCharacterToPlot(player, character)
+	end)
 
 	-- 1. leaderstats : l'argent affiché dans la liste des joueurs.
 	--    Le nom "leaderstats" est obligatoire pour que Roblox l'affiche.
@@ -1208,6 +1566,11 @@ local function onPlayerAdded(player: Player)
 		}
 		employeesByPlayer[player] = { chef = saved.employees.chef, serveur = saved.employees.serveur }
 		recipesByPlayer[player] = copyRecipes(saved.recipes)
+		prestigeByPlayer[player] = {
+			rebirths = saved.prestige.rebirths,
+			stars = saved.prestige.stars,
+			perks = table.clone(saved.prestige.perks),
+		}
 		saveEnabledByPlayer[player] = true
 		player:SetAttribute("SaveFailed", false)
 		-- Rétention, avis et statistiques (récompense quotidienne, quêtes, réputation, classement).
@@ -1219,6 +1582,7 @@ local function onPlayerAdded(player: Player)
 		upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
 		employeesByPlayer[player] = { chef = 0, serveur = 0 }
 		recipesByPlayer[player] = makeDefaultRecipes()
+		prestigeByPlayer[player] = { rebirths = 0, stars = 0, perks = {} }
 		saveEnabledByPlayer[player] = false
 		-- Le HUD lit cet attribut pour prévenir le joueur.
 		player:SetAttribute("SaveFailed", true)
@@ -1261,10 +1625,14 @@ local function onPlayerRemoving(player: Player)
 	lastUpgradeRequest[player] = nil
 	lastShopRequest[player] = nil
 	lastStateRequest[player] = nil
+	lastPrestigeRequest[player] = nil
+	lastPerkRequest[player] = nil
+	prestigeBusy[player] = nil
 	moneyByPlayer[player] = nil
 	upgradesByPlayer[player] = nil
 	employeesByPlayer[player] = nil
 	recipesByPlayer[player] = nil
+	prestigeByPlayer[player] = nil
 	saveEnabledByPlayer[player] = nil
 
 	-- S'il attendait une parcelle, on le retire de la file d'attente.
@@ -1277,15 +1645,12 @@ local function onPlayerRemoving(player: Player)
 	if data then
 		plotsByPlayer[player] = nil
 
-		-- On déconnecte les invitations, on retire les employés et les clients avant de détruire la parcelle.
-		data.cookPromptConnection:Disconnect()
-		data.takePromptConnection:Disconnect()
-		EmployeeService.destroySession(data.employeeSession)
-		CustomerService.destroySession(data.session)
+		-- On déconnecte les invitations, on retire les employés, les clients et les tables sales,
+		-- puis on détruit la parcelle.
+		destroyPlotRuntime(data)
 
 		-- On libère l'emplacement et on enlève la parcelle de la partie.
 		usedSlots[data.slot] = nil
-		data.model:Destroy()
 
 		-- Une place vient de se libérer : on la donne au premier joueur qui attend.
 		local nextPlayer = table.remove(waitingPlayers, 1)
@@ -1301,6 +1666,215 @@ local function onPlayerRemoving(player: Player)
 		PlayerStore.save(player, snapshot, true)
 		pendingSaves -= 1
 	end
+end
+
+------------------------------------------------------------------------------
+-- Prestige / Rebirth : « Ouvrir une nouvelle franchise »
+------------------------------------------------------------------------------
+
+-- Sauvegarde immédiate (rétention, prestige, perks).
+local function savePlayerNow(player: Player): boolean
+	local snapshot = buildSnapshot(player)
+	return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
+end
+
+-- Prérequis de prestige, dans l'ordre d'affichage du panneau client.
+local PRESTIGE_REQUIREMENT_LIST: { { id: string, label: string, target: number } } = {
+	{ id = "oven", label = "Four", target = Config.Prestige.REQUIREMENTS.oven },
+	{ id = "counter", label = "Comptoir", target = Config.Prestige.REQUIREMENTS.counter },
+	{ id = "display", label = "Présentoir", target = Config.Prestige.REQUIREMENTS.display },
+	{ id = "ovenSpeed", label = "Vitesse de cuisson", target = Config.Prestige.REQUIREMENTS.ovenSpeed },
+	{ id = "terrace", label = "Terrasse", target = Config.Prestige.REQUIREMENTS.terrace },
+	{ id = "tips", label = "Pourboires", target = Config.Prestige.REQUIREMENTS.tips },
+}
+
+-- Toutes les améliorations clés sont-elles au niveau requis ?
+local function upgradesReadyForPrestige(player: Player): boolean
+	local upgrades = getUpgrades(player)
+	for _, req in PRESTIGE_REQUIREMENT_LIST do
+		if getUpgradeLevel(upgrades, req.id) < req.target then
+			return false
+		end
+	end
+	return true
+end
+
+-- Envoie au client l'état essentiel du prestige. Le client recalcule l'affichage des
+-- prérequis à partir de ses attributs (toujours à jour) ; le serveur reste seul juge.
+local function sendPrestigeState(player: Player)
+	local money = moneyByPlayer[player]
+	if not money then
+		return
+	end
+	local prestige = getPrestige(player)
+	local rebirths = prestige.rebirths
+	local maxed = rebirths >= Config.Prestige.MAX_REBIRTHS
+	local cost = Config.getPrestigeCost(rebirths)
+	PrestigeUpdate:FireClient(player, {
+		ok = true,
+		rebirths = rebirths,
+		stars = prestige.stars,
+		maxRebirths = Config.Prestige.MAX_REBIRTHS,
+		cost = cost,
+		canPrestige = not maxed and upgradesReadyForPrestige(player) and money.Value >= cost,
+		maxed = maxed,
+	})
+end
+
+-- Refuse une demande de prestige et prévient le client (le panneau se débloque).
+local function refusePrestige(player: Player, reason: string): boolean
+	PrestigeUpdate:FireClient(player, { ok = false, reason = reason })
+	return false
+end
+
+-- Ouvre une nouvelle franchise : validation complète côté serveur, remise à zéro de la
+-- pizzeria, conservation du prestige, reconstruction par PlotBuilder et sauvegarde immédiate.
+-- En cas d'échec de la reconstruction, l'état d'avant est restauré (aucun Rebirth perdu).
+local function performPrestige(player: Player, data: PlotData): boolean
+	if prestigeBusy[player] then
+		return false
+	end
+	local money = moneyByPlayer[player]
+	if not money then
+		return false
+	end
+	local prestige = getPrestige(player)
+	local rebirths = prestige.rebirths
+	if rebirths >= Config.Prestige.MAX_REBIRTHS then
+		return refusePrestige(player, "Prestige maximum atteint : ta franchise est au sommet !")
+	end
+	if not upgradesReadyForPrestige(player) then
+		return refusePrestige(player, "Toutes les améliorations clés doivent être au niveau maximum.")
+	end
+	local cost = Config.getPrestigeCost(rebirths)
+	if money.Value < cost then
+		return refusePrestige(
+			player,
+			string.format("Il manque %s € pour ouvrir une nouvelle franchise.", Config.formatMoney(cost - money.Value))
+		)
+	end
+	if not isPlayerNear(player, data.center, Config.Prestige.REQUEST_DISTANCE) then
+		return refusePrestige(player, "Reste près de ta pizzeria pour ouvrir une nouvelle franchise.")
+	end
+	local now = os.clock()
+	local last = lastPrestigeRequest[player]
+	if last and now - last < Config.Prestige.COOLDOWN_SECONDS then
+		return refusePrestige(player, "Patiente un instant avant de réessayer.")
+	end
+	prestigeBusy[player] = true
+	lastPrestigeRequest[player] = now
+
+	-- 0. On garde l'état d'avant pour pouvoir tout remettre en place si la reconstruction échoue.
+	local oldMoney = money.Value
+	local oldUpgrades = getUpgrades(player)
+	local oldEmployees = getEmployees(player)
+	local oldRecipes = getRecipes(player)
+	local oldStars = prestige.stars
+	local starsEarned = Config.getPrestigeStarsReward(rebirths)
+
+	-- 1. Récompenses permanentes : Rebirth +1 et Jetons Étoile.
+	prestige.rebirths = rebirths + 1
+	prestige.stars = math.min(Config.Prestige.MAX_STARS, oldStars + starsEarned)
+
+	-- 2. Réinitialisation de la pizzeria actuelle : cash, améliorations, recettes, employés.
+	money.Value = math.min(Config.MAX_MONEY, Config.getPrestigeStartCash(prestige.perks))
+	upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
+	employeesByPlayer[player] = { chef = 0, serveur = 0 }
+	recipesByPlayer[player] = makeDefaultRecipes()
+
+	-- 3. On retire les pizzas tenues en main, on détruit l'ancienne parcelle et on reconstruit tout.
+	local slot = data.slot
+	local ok, err = pcall(function()
+		while true do
+			local tool = findPizzaTool(player)
+			if not tool then
+				break
+			end
+			tool:Destroy()
+		end
+		plotsByPlayer[player] = nil
+		destroyPlotRuntime(data)
+		givePlot(player, slot)
+	end)
+
+	if not ok then
+		warn(string.format("Erreur pendant le prestige de %s : %s", player.Name, tostring(err)))
+		-- Retour à l'état d'avant : aucun Rebirth, Jeton ou achat n'est perdu.
+		prestige.rebirths = rebirths
+		prestige.stars = oldStars
+		money.Value = oldMoney
+		upgradesByPlayer[player] = oldUpgrades
+		employeesByPlayer[player] = oldEmployees
+		recipesByPlayer[player] = oldRecipes
+		if plotsByPlayer[player] == nil then
+			local retryOk = pcall(givePlot, player, slot)
+			if not retryOk then
+				usedSlots[slot] = nil
+			end
+		end
+		prestigeBusy[player] = nil
+		sendPrestigeState(player)
+		return refusePrestige(player, "L'ouverture de la franchise a échoué. Ta pizzeria est conservée, réessaie dans un instant.")
+	end
+
+	prestigeBusy[player] = nil
+	local newData = plotsByPlayer[player]
+
+	-- 4. Célébration côté client + état du panneau Prestige.
+	sendPrestigeState(player)
+	PrestigeCelebration:FireClient(player, {
+		rebirths = prestige.rebirths,
+		stars = prestige.stars,
+		starsEarned = starsEarned,
+		multiplier = Config.getPrestigeRevenueMultiplier(prestige.rebirths),
+		startCash = money.Value,
+		plotCenter = if newData then newData.center else data.center,
+	})
+
+	-- 5. Sauvegarde immédiate dans le DataStore.
+	if saveEnabledByPlayer[player] == true then
+		if not savePlayerNow(player) then
+			warn(string.format("Prestige de %s non sauvegardé tout de suite", player.Name))
+		end
+	end
+	return true
+end
+
+-- Achète un perk permanent avec les Jetons Étoile (validation serveur complète).
+local function buyPrestigePerk(player: Player, perkId: string): boolean
+	local prestige = getPrestige(player)
+	local def = Config.getPrestigePerk(perkId)
+	if not def then
+		return false
+	end
+	local level = Config.getPrestigePerkLevel(prestige.perks, perkId)
+	if level >= def.maxLevel then
+		return false
+	end
+	local cost = Config.getPrestigePerkCost(perkId, level)
+	if cost == math.huge or prestige.stars < cost then
+		return false
+	end
+	prestige.stars -= cost
+	prestige.perks[perkId] = level + 1
+
+	-- Effets immédiats : vitesse des employés, skin d'enseigne, ambiance (déco).
+	local data = plotsByPlayer[player]
+	if data then
+		EmployeeService.setSpeedMultiplier(
+			data.employeeSession,
+			Config.getPrestigeEmployeeSpeedMultiplier(prestige.perks)
+		)
+	end
+	refreshPlayer(player)
+	if data then
+		applyAmbiance(data, true)
+	end
+	sendPrestigeState(player)
+	if saveEnabledByPlayer[player] == true then
+		savePlayerNow(player)
+	end
+	return true
 end
 
 ------------------------------------------------------------------------------
@@ -1364,6 +1938,9 @@ RequestUpgrade.OnServerEvent:Connect(function(player: Player, id: any)
 		end
 	end
 	refreshPlayer(player)
+	-- La déco change avec les améliorations : on recalcule l'ambiance et les prérequis de prestige.
+	applyAmbiance(data)
+	sendPrestigeState(player)
 	-- Quête du jour « Acheter des améliorations ».
 	RetentionService.addProgress(player, "upgrade", 1)
 end)
@@ -1394,6 +1971,11 @@ RequestUnlock.OnServerEvent:Connect(function(player: Player, kind: any, id: any)
 	end
 	lastShopRequest[player] = now
 
+	-- 2b. Le joueur doit rester près de sa parcelle pour acheter.
+	if not isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+		return
+	end
+
 	if kind == "recipe" then
 		-- 3a. Recette : identifiant connu, pas déjà débloquée, prix serveur, argent suffisant.
 		local recipe = Config.getRecipe(id)
@@ -1412,6 +1994,8 @@ RequestUnlock.OnServerEvent:Connect(function(player: Player, kind: any, id: any)
 		-- Les prochains clients pourront commander ce plat.
 		CustomerService.setOrders(data.session, Config.getUnlockedOrders(recipes))
 		refreshPlayer(player)
+		-- Nouvelle recette = nouvelle déco : on recalcule l'ambiance.
+		applyAmbiance(data)
 		return
 	end
 
@@ -1435,6 +2019,49 @@ RequestUnlock.OnServerEvent:Connect(function(player: Player, kind: any, id: any)
 		EmployeeService.setEmployeeLevel(data.employeeSession, id, level + 1)
 		refreshPlayer(player)
 		return
+	end
+end)
+
+------------------------------------------------------------------------------
+-- Prestige : réception des demandes du client (le serveur décide de tout)
+------------------------------------------------------------------------------
+
+RequestPrestige.OnServerEvent:Connect(function(player: Player)
+	if prestigeBusy[player] then
+		return
+	end
+	local data = plotsByPlayer[player]
+	if not data then
+		return refusePrestige(player, "Attends d'avoir ta pizzeria pour ouvrir une franchise.")
+	end
+	performPrestige(player, data)
+end)
+
+RequestPrestigePerk.OnServerEvent:Connect(function(player: Player, perkId: any)
+	if typeof(perkId) ~= "string" then
+		return
+	end
+	if not moneyByPlayer[player] then
+		return
+	end
+	local now = os.clock()
+	local last = lastPerkRequest[player]
+	if last and now - last < Config.Prestige.PERK_COOLDOWN_SECONDS then
+		return
+	end
+	lastPerkRequest[player] = now
+	local bought = false
+	local ok, err = pcall(function()
+		bought = buyPrestigePerk(player, perkId)
+	end)
+	if not ok then
+		warn(string.format("Achat de perk impossible pour %s : %s", player.Name, tostring(err)))
+	end
+	if not ok or not bought then
+		PrestigeUpdate:FireClient(player, {
+			ok = false,
+			reason = "Achat de perk impossible : vérifie tes Jetons Étoile et le niveau du perk.",
+		})
 	end
 end)
 
@@ -1467,6 +2094,33 @@ task.spawn(function()
 						data.statusLabel.Text = text
 					end
 				end
+			end
+		end
+	end
+end)
+
+------------------------------------------------------------------------------
+-- Entretien des parcelles : tables sales et ambiance
+------------------------------------------------------------------------------
+
+-- Chaque seconde : on débarrasse les tables laissées trop longtemps et on rafraîchit
+-- l'ambiance (fin du rush d'ouverture, changement d'événement, décor).
+task.spawn(function()
+	while true do
+		task.wait(1)
+		local now = os.clock()
+		for _, data in plotsByPlayer do
+			if plotsByPlayer[data.owner] == data then
+				local expired: { string } = {}
+				for tableName, dirty in data.dirtyTables do
+					if now >= dirty.cleanAt then
+						table.insert(expired, tableName)
+					end
+				end
+				for _, tableName in expired do
+					clearDirtyTable(data, tableName, true)
+				end
+				applyAmbiance(data)
 			end
 		end
 	end
@@ -1561,11 +2215,7 @@ EventService.init({
 -- Rétention, avis et classement du serveur
 ------------------------------------------------------------------------------
 
-local function savePlayerNow(player: Player): boolean
-	local snapshot = buildSnapshot(player)
-	return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
-end
-
+-- (savePlayerNow est définie plus haut, avec le module Prestige.)
 RetentionService.init({
 	addMoney = function(player: Player, amount: number)
 		addMoney(player, amount)
@@ -1609,6 +2259,8 @@ LeaderboardService.init({
 				revenue = stats.revenue,
 				ratingSum = stats.ratingSum,
 				ratingCount = stats.ratingCount,
+				rebirths = getPrestige(owner).rebirths,
+				ambianceScore = LeaderboardService.getAmbianceScore(owner),
 			})
 		end
 		return list
@@ -1629,6 +2281,7 @@ RequestRetentionState.OnServerEvent:Connect(function(player: Player)
 	RetentionService.sendState(player)
 	ReviewService.sendState(player)
 	LeaderboardService.sendToClient(player)
+	sendPrestigeState(player)
 end)
 
 ------------------------------------------------------------------------------
