@@ -74,6 +74,7 @@ robloxaaaaa/
 │   ├── GAMEPLAY.md
 │   ├── ARCHITECTURE.md
 │   ├── CONFIGURATION.md
+│   ├── AUDIT_FINAL.md
 │   └── archive/
 │       └── plan.md
 └── src/
