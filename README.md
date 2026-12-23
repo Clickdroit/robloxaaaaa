@@ -127,6 +127,7 @@ Le tableau complet des constantes est dans [docs/CONFIGURATION.md](docs/CONFIGUR
 - [Architecture, structure et sauvegarde](docs/ARCHITECTURE.md) — sauvegarde des données, structure complète du dépôt, architecture et sécurité.
 - [Configuration](docs/CONFIGURATION.md) — constantes modifiables.
 - [Réglages Studio](REGLAGES.md) — streaming, éclairage et monde.
+- [Audit final et checklist de test mobile](docs/AUDIT_FINAL.md) — goulots d'étranglement restants et tests à faire dans Studio et sur téléphone.
 - [Plan d'origine du projet (archive)](docs/archive/plan.md) — document historique, peut différer du code actuel.
 
 ## 🧰 Technologies
