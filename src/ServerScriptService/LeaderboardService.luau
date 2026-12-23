@@ -6,12 +6,12 @@
 	- Garde les statistiques de chaque pizzeria (chiffre d'affaires, somme des étoiles,
 	  nombre d'avis). Elles sont enregistrées dans la fiche du joueur par PlayerStore
 	  (champs stats) et survivent donc aux reconnexions.
-	- Toutes les Config.Leaderboard.refreshSeconds (10 s), recalcule le classement des
+	- Toutes les ServerConfig.LEADERBOARD_REFRESH_SECONDS (10 s), recalcule le classement des
 	  parcelles actives du serveur, l'affiche sur le panneau SurfaceGui du Workspace
 	  (« LeaderboardBoard », créé au démarrage) et l'envoie aux clients avec LeaderboardUpdate.
 	- TycoonServer appelle addRevenue à chaque paiement de client et ReviewService appelle
 	  addRating quand un visiteur laisse un avis. La note moyenne donne aussi un léger bonus
-	  de pourboires (Config.getReputationMultiplier).
+	  de pourboires (ServerConfig.getReputationMultiplier).
 ]]
 
 local Players = game:GetService("Players")
@@ -20,6 +20,8 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local LeaderboardUpdate = Remotes:WaitForChild("LeaderboardUpdate") :: RemoteEvent
 
@@ -110,13 +112,13 @@ local function refreshRatingAttributes(player: Player)
 		return
 	end
 	local score = LeaderboardService.getAmbianceScore(player)
-	local ambianceStars = Config.getAmbianceStars(score)
-	local combined = Config.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
+	local ambianceStars = ServerConfig.getAmbianceStars(score)
+	local combined = ServerConfig.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
 	-- Bonus total de pourboires (avis × ambiance) : c'est celui affiché au joueur.
-	local totalBonus = Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
-		* Config.getAmbianceTipMultiplier(score)
+	local totalBonus = ServerConfig.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* ServerConfig.getAmbianceTipMultiplier(score)
 		- 1
-	local ambianceTipBonus = Config.getAmbianceTipMultiplier(score) - 1
+	local ambianceTipBonus = ServerConfig.getAmbianceTipMultiplier(score) - 1
 	player:SetAttribute("Rating", math.floor(combined * 10 + 0.5) / 10)
 	player:SetAttribute("RatingCount", stats.ratingCount)
 	player:SetAttribute("RatingBonus", math.max(0, math.floor(totalBonus * 100 + 0.5)))
@@ -203,8 +205,8 @@ function LeaderboardService.getReputationMultiplier(player: Player): number
 	if not stats then
 		return 1
 	end
-	return Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
-		* Config.getAmbianceTipMultiplier(LeaderboardService.getAmbianceScore(player))
+	return ServerConfig.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* ServerConfig.getAmbianceTipMultiplier(LeaderboardService.getAmbianceScore(player))
 end
 
 -- Résumé de la réputation d'une pizzeria : note globale, nombre d'avis, note d'ambiance
@@ -217,10 +219,10 @@ function LeaderboardService.getReputationInfo(
 		return { average = 0, count = 0, bonusPercent = 0, ambianceStars = 0 }
 	end
 	local score = LeaderboardService.getAmbianceScore(player)
-	local ambianceStars = Config.getAmbianceStars(score)
-	local combined = Config.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
-	local multiplier = Config.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
-		* Config.getAmbianceTipMultiplier(score)
+	local ambianceStars = ServerConfig.getAmbianceStars(score)
+	local combined = ServerConfig.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
+	local multiplier = ServerConfig.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
+		* ServerConfig.getAmbianceTipMultiplier(score)
 	return {
 		average = math.floor(combined * 100 + 0.5) / 100,
 		count = stats.ratingCount,
@@ -235,10 +237,10 @@ end
 
 -- Note globale d'une entrée : avis des visiteurs + note d'ambiance (propreté, déco, vitesse).
 local function entryCombinedRating(entry: Entry): number
-	return Config.getCombinedRating(
+	return ServerConfig.getCombinedRating(
 		entry.ratingSum,
 		entry.ratingCount,
-		Config.getAmbianceStars(math.clamp(entry.ambianceScore, 0, 1))
+		ServerConfig.getAmbianceStars(math.clamp(entry.ambianceScore, 0, 1))
 	)
 end
 
@@ -249,12 +251,12 @@ local function makeTop(list: { Entry }): { EntryView }
 	for index = 1, limit do
 		local entry = list[index]
 		table.insert(top, {
-			name = Config.shortenName(entry.name),
+			name = ServerConfig.shortenName(entry.name),
 			revenue = entry.revenue,
 			average = math.floor(entryCombinedRating(entry) * 100 + 0.5) / 100,
 			ratingCount = entry.ratingCount,
 			rebirths = entry.rebirths,
-			ambianceStars = math.floor(Config.getAmbianceStars(entry.ambianceScore) * 10 + 0.5) / 10,
+			ambianceStars = math.floor(ServerConfig.getAmbianceStars(entry.ambianceScore) * 10 + 0.5) / 10,
 		})
 	end
 	return top
@@ -572,7 +574,7 @@ function LeaderboardService.init(newHooks: Hooks)
 
 	task.spawn(function()
 		while true do
-			task.wait(Config.Leaderboard.refreshSeconds)
+			task.wait(ServerConfig.LEADERBOARD_REFRESH_SECONDS)
 			LeaderboardService.refresh()
 		end
 	end)

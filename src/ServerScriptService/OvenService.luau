@@ -12,6 +12,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
 
@@ -290,9 +292,9 @@ local function completeServe(data: GameState.PlotData, customer: CustomerService
 	-- réputation (avis + ambiance), perk de Prestige, puis Critique Culinaire (×3).
 	local upgrades = GameState.getUpgrades(who)
 	local prestige = GameState.getPrestige(who)
-	local serviceOutcome = Config.getServiceOutcomeScore(customer.remainingPatience, customer.patienceSeconds)
+	local serviceOutcome = ServerConfig.getServiceOutcomeScore(customer.remainingPatience, customer.patienceSeconds)
 	local price = Config.getOrderPrice(customer.order, upgrades.oven)
-	local baseTip = Config.getTip(customer.remainingPatience, customer.patienceSeconds)
+	local baseTip = ServerConfig.getTip(customer.remainingPatience, customer.patienceSeconds)
 	local tipMultiplier = Config.getTipMultiplier(upgrades.tips)
 		* EventService.getTipMultiplier()
 		* RetentionService.getTipMultiplier(who)
@@ -302,10 +304,10 @@ local function completeServe(data: GameState.PlotData, customer: CustomerService
 	if
 		customer.critic
 		and customer.patienceSeconds > 0
-		and customer.remainingPatience / customer.patienceSeconds > Config.Events.criticPatienceThreshold
+		and customer.remainingPatience / customer.patienceSeconds > ServerConfig.Events.criticPatienceThreshold
 	then
-		price *= Config.Events.criticPayMultiplier
-		tip *= Config.Events.criticPayMultiplier
+		price *= ServerConfig.Events.criticPayMultiplier
+		tip *= ServerConfig.Events.criticPayMultiplier
 	end
 
 	if not CustomerService.serve(data.session, customer) then
@@ -462,13 +464,13 @@ function OvenService.onCookPrompt(data: GameState.PlotData, who: Player)
 	end
 
 	-- 2. Le joueur doit être vivant et près du four (position venue du serveur).
-	if not GameState.isPlayerNear(who, data.cookAnchor.Position, Config.OVEN_INTERACT_DISTANCE) then
+	if not GameState.isPlayerNear(who, data.cookAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
 		return
 	end
 
 	-- 3. Anti-spam.
 	local now = os.clock()
-	if now - data.lastCookAction < Config.OVEN_ACTION_COOLDOWN then
+	if now - data.lastCookAction < ServerConfig.OVEN_ACTION_COOLDOWN then
 		return
 	end
 
@@ -490,11 +492,11 @@ function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
 	if GameState.plotsByPlayer[who] ~= data then
 		return
 	end
-	if not GameState.isPlayerNear(who, data.takeAnchor.Position, Config.OVEN_INTERACT_DISTANCE) then
+	if not GameState.isPlayerNear(who, data.takeAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
 		return
 	end
 	local now = os.clock()
-	if now - data.lastTakeAction < Config.OVEN_ACTION_COOLDOWN then
+	if now - data.lastTakeAction < ServerConfig.OVEN_ACTION_COOLDOWN then
 		return
 	end
 
@@ -527,13 +529,13 @@ function OvenService.onServeRequested(data: GameState.PlotData, customer: Custom
 	end
 
 	-- 2. Distance entre le joueur et le client (position du client côté serveur).
-	if not GameState.isPlayerNear(who, customer.root.Position, Config.SERVE_DISTANCE) then
+	if not GameState.isPlayerNear(who, customer.root.Position, ServerConfig.SERVE_DISTANCE) then
 		return
 	end
 
 	-- 3. Anti-spam.
 	local now = os.clock()
-	if now - data.lastServeAction < Config.SERVE_ACTION_COOLDOWN then
+	if now - data.lastServeAction < ServerConfig.SERVE_ACTION_COOLDOWN then
 		return
 	end
 
@@ -621,7 +623,7 @@ function OvenService.onCustomerRemoved(data: GameState.PlotData, customer: Custo
 end
 
 ------------------------------------------------------------------------------
--- Boucle de cuisson : un tic = Config.PRODUCTION_TICK (0,1 s) = un dixième de seconde
+-- Boucle de cuisson : un tic = ServerConfig.PRODUCTION_TICK (0,1 s) = un dixième de seconde
 ------------------------------------------------------------------------------
 
 function OvenService.startCookingLoop()
@@ -632,7 +634,7 @@ function OvenService.startCookingLoop()
 
 	task.spawn(function()
 		while true do
-			task.wait(Config.PRODUCTION_TICK)
+			task.wait(ServerConfig.PRODUCTION_TICK)
 
 			for _, data in GameState.plotsByPlayer do
 				local job = data.cooking

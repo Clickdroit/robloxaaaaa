@@ -14,6 +14,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
@@ -226,7 +228,7 @@ local function handleUpgradeRequest(player: Player, id: string)
 	end
 
 	-- 3. Le joueur doit rester près de sa parcelle pour acheter.
-	if not GameState.isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+	if not GameState.isPlayerNear(player, data.center, ServerConfig.MAX_UPGRADE_DISTANCE) then
 		return
 	end
 
@@ -281,7 +283,7 @@ local function handleUnlockRequest(player: Player, kind: string, id: string)
 	end
 
 	-- 2. Le joueur doit rester près de sa parcelle pour acheter.
-	if not GameState.isPlayerNear(player, data.center, Config.MAX_UPGRADE_DISTANCE) then
+	if not GameState.isPlayerNear(player, data.center, ServerConfig.MAX_UPGRADE_DISTANCE) then
 		return
 	end
 
@@ -363,7 +365,7 @@ function EconomyService.init(newHooks: Hooks)
 	NetworkRouter.register({
 		name = "RequestUpgrade",
 		remote = RequestUpgrade,
-		cooldown = Config.UPGRADE_COOLDOWN,
+		cooldown = ServerConfig.UPGRADE_COOLDOWN,
 		lock = "economy",
 		validate = function(_player: Player, args: NetworkRouter.Args): { any }?
 			local id = NetworkRouter.singleStringArg(args)
@@ -381,7 +383,7 @@ function EconomyService.init(newHooks: Hooks)
 	NetworkRouter.register({
 		name = "RequestUnlock",
 		remote = RequestUnlock,
-		cooldown = Config.UPGRADE_COOLDOWN,
+		cooldown = ServerConfig.UPGRADE_COOLDOWN,
 		lock = "economy",
 		validate = function(_player: Player, args: NetworkRouter.Args): { any }?
 			local kind, id = NetworkRouter.stringPair(args)

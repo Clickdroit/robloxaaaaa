@@ -15,6 +15,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 -- Prestige / Rebirth : demande d'ouverture d'une nouvelle franchise et achat d'un perk.
 local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
@@ -34,7 +36,7 @@ local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
 
 local PrestigeService = {}
 
--- Anti-spam minimal du remote RequestPrestige (le cooldown métier de Config.Prestige.COOLDOWN_SECONDS
+-- Anti-spam minimal du remote RequestPrestige (le cooldown métier de ServerConfig.PRESTIGE_COOLDOWN_SECONDS
 -- reste vérifié dans performPrestige pour pouvoir répondre « Patiente un instant »).
 local PRESTIGE_ANTI_SPAM_COOLDOWN = 0.25
 
@@ -118,7 +120,7 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 			string.format("Il manque %s € pour ouvrir une nouvelle franchise.", Config.formatMoney(cost - money.Value))
 		)
 	end
-	if not GameState.isPlayerNear(player, data.center, Config.Prestige.REQUEST_DISTANCE) then
+	if not GameState.isPlayerNear(player, data.center, ServerConfig.PRESTIGE_REQUEST_DISTANCE) then
 		return refusePrestige(player, "Reste près de ta pizzeria pour ouvrir une nouvelle franchise.")
 	end
 	-- La parcelle doit toujours appartenir au joueur (aucun reset pendant une attente).
@@ -127,7 +129,7 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 	end
 	local now = os.clock()
 	local last = lastPrestigeRequest[player]
-	if last and now - last < Config.Prestige.COOLDOWN_SECONDS then
+	if last and now - last < ServerConfig.PRESTIGE_COOLDOWN_SECONDS then
 		return refusePrestige(player, "Patiente un instant avant de réessayer.")
 	end
 	prestigeBusy[player] = true
@@ -143,7 +145,7 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 
 	-- 1. Récompenses permanentes : Rebirth +1 et Jetons Étoile.
 	prestige.rebirths = rebirths + 1
-	prestige.stars = math.min(Config.Prestige.MAX_STARS, oldStars + starsEarned)
+	prestige.stars = math.min(ServerConfig.PRESTIGE_MAX_STARS, oldStars + starsEarned)
 
 	-- 2. Réinitialisation de la pizzeria actuelle : cash, améliorations, recettes, employés.
 	money.Value = math.min(Config.MAX_MONEY, Config.getPrestigeStartCash(prestige.perks))

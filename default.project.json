@@ -65,7 +65,7 @@
       "$className": "ReplicatedStorage",
       "Shared": {
         "$className": "Folder",
-        "Config": { "$path": "src/ReplicatedStorage/Shared/Config.luau" },
+        "Config": { "$path": "src/ReplicatedStorage/Shared/Config" },
         "Remotes": {
           "$className": "Folder",
           "RequestUpgrade": { "$className": "RemoteEvent" },
@@ -86,6 +86,11 @@
           "PrestigeCelebration": { "$className": "RemoteEvent" }
         }
       }
+    },
+
+    "ServerStorage": {
+      "$className": "ServerStorage",
+      "ServerConfig": { "$path": "src/ServerStorage/ServerConfig" }
     },
 
     "ServerScriptService": {

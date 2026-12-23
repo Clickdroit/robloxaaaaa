@@ -8,7 +8,7 @@
 	  jour 1. Chaque jour donne une récompense croissante : argent, boost temporaire de cuisson
 	  et/ou bonus temporaire de pourboires. Les horodatages (lastClaimAt, day) sont enregistrés
 	  dans la fiche du joueur par PlayerStore (champs daily et quests).
-	- Quêtes quotidiennes : 3 objectifs tirés chaque jour UTC dans Config.QUESTS (mêmes quêtes
+	- Quêtes quotidiennes : 3 objectifs tirés chaque jour UTC dans ServerConfig.QUESTS (mêmes quêtes
 	  pour tous les joueurs du serveur). La progression est suivie côté serveur : TycoonServer
 	  appelle addProgress quand un client paie, qu'une amélioration est achetée ou qu'un avis
 	  est donné. La récompense se réclame avec le RemoteEvent ClaimQuestReward (identifiant
@@ -26,6 +26,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local ClaimDailyReward = Remotes:WaitForChild("ClaimDailyReward") :: RemoteEvent
 local ClaimQuestReward = Remotes:WaitForChild("ClaimQuestReward") :: RemoteEvent
@@ -115,7 +117,7 @@ local function getDailyOffer(daily: DailyState, now: number): DailyOffer
 	if sameUtcDay(daily.lastClaimAt, now) then
 		return { available = false, day = claimed, claimedDay = claimed, nextDay = nextDay }
 	end
-	if now - daily.lastClaimAt > Config.Retention.dailyMissedSeconds then
+	if now - daily.lastClaimAt > ServerConfig.DAILY_MISSED_SECONDS then
 		return { available = true, day = 1, claimedDay = 0, nextDay = if count > 1 then 2 else 1 }
 	end
 	return { available = true, day = nextDay, claimedDay = claimed, nextDay = (nextDay % count) + 1 }
@@ -134,8 +136,8 @@ local function refreshQuestDay(state: RetentionState, now: number): boolean
 end
 
 -- Cherche une quête du jour par son identifiant (nil si elle ne fait pas partie des 3 actives).
-local function findTodayQuest(questId: string, utcDay: number): Config.QuestDef?
-	for _, quest in Config.getDailyQuests(utcDay) do
+local function findTodayQuest(questId: string, utcDay: number): ServerConfig.QuestDef?
+	for _, quest in ServerConfig.getDailyQuests(utcDay) do
 		if quest.id == questId then
 			return quest
 		end
@@ -173,13 +175,13 @@ local function buildView(state: RetentionState, now: number): { [string]: any }
 	local utcDay = utcDayOf(now)
 
 	local questsView: { any } = {}
-	for _, quest in Config.getDailyQuests(utcDay) do
+	for _, quest in ServerConfig.getDailyQuests(utcDay) do
 		local progress = math.clamp(state.quests.progress[quest.id] or 0, 0, quest.target)
 		local claimed = state.quests.claimed[quest.id] == true
 		table.insert(questsView, {
 			id = quest.id,
 			kind = quest.kind,
-			text = Config.getQuestText(quest),
+			text = ServerConfig.getQuestText(quest),
 			target = quest.target,
 			progress = progress,
 			reward = quest.reward,
@@ -259,7 +261,7 @@ function RetentionService.loadPlayer(player: Player, daily: any, quests: any)
 		end
 		if type(quests.progress) == "table" then
 			for id, value in quests.progress do
-				local quest = if type(id) == "string" then Config.getQuest(id) else nil
+				local quest = if type(id) == "string" then ServerConfig.getQuest(id) else nil
 				if quest and type(value) == "number" and value >= 0 and value < math.huge then
 					state.quests.progress[id] = math.min(math.floor(value), quest.target)
 				end
@@ -267,7 +269,7 @@ function RetentionService.loadPlayer(player: Player, daily: any, quests: any)
 		end
 		if type(quests.claimed) == "table" then
 			for id, value in quests.claimed do
-				if value == true and type(id) == "string" and Config.getQuest(id) ~= nil then
+				if value == true and type(id) == "string" and ServerConfig.getQuest(id) ~= nil then
 					state.quests.claimed[id] = true
 				end
 			end
@@ -335,7 +337,7 @@ function RetentionService.addProgress(player: Player, kind: string, amount: numb
 
 	local now = os.time()
 	local changed = refreshQuestDay(state, now)
-	for _, quest in Config.getDailyQuests(utcDayOf(now)) do
+	for _, quest in ServerConfig.getDailyQuests(utcDayOf(now)) do
 		if quest.kind == kind and state.quests.claimed[quest.id] ~= true then
 			local current = state.quests.progress[quest.id] or 0
 			if current < quest.target then
@@ -441,7 +443,7 @@ function RetentionService.claimQuest(player: Player, questId: any): boolean
 		player,
 		"quest",
 		"Quête terminée !",
-		string.format("« %s » — +%s €", Config.getQuestText(quest), Config.formatMoney(quest.reward))
+		string.format("« %s » — +%s €", ServerConfig.getQuestText(quest), Config.formatMoney(quest.reward))
 	)
 	sendState(player)
 	currentHooks.savePlayer(player)

@@ -4,7 +4,7 @@
 	Visite & avis : un joueur qui entre dans la parcelle d'un autre joueur peut laisser une
 	note de 1 à 5 étoiles.
 
-	- Détection : toutes les Config.Reviews.detectInterval (0,5 s), le serveur regarde la
+	- Détection : toutes les ServerConfig.REVIEW_DETECT_INTERVAL (0,5 s), le serveur regarde la
 	  position réelle de chaque joueur. S'il est dans la parcelle d'un autre joueur, le client
 	  reçoit l'état ReviewState (propriétaire, note moyenne, droit de noter, fin du délai).
 	- Envoi : le client envoie seulement le nombre d'étoiles (SubmitReview). Le serveur
@@ -12,10 +12,10 @@
 	  et le délai par couple visiteur/pizzeria (Config.Reviews.cooldownSeconds, 10 min).
 	  L'historique des avis récents est enregistré dans la fiche du joueur (PlayerStore).
 	- Effet : l'avis augmente la note moyenne du propriétaire (LeaderboardService.addRating),
-	  ce qui lui donne un léger bonus de pourboires (Config.getReputationMultiplier), et fait
+	  ce qui lui donne un léger bonus de pourboires (ServerConfig.getReputationMultiplier), et fait
 	  avancer une éventuelle quête « Donner un avis » du visiteur.
 	- La note affichée est une note globale : elle combine les avis des visiteurs et la note
-	  d'ambiance de la pizzeria (propreté, déco, vitesse de service — voir Config.Ambiance).
+	  d'ambiance de la pizzeria (propreté, déco, vitesse de service — voir ServerConfig.Ambiance).
 ]]
 
 local Players = game:GetService("Players")
@@ -23,6 +23,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local SubmitReview = Remotes:WaitForChild("SubmitReview") :: RemoteEvent
 local ReviewState = Remotes:WaitForChild("ReviewState") :: RemoteEvent
@@ -131,7 +133,7 @@ local function buildPresence(player: Player): Presence?
 	local reputation = currentHooks.getReputation(owner)
 	local payload: ReviewPayload = {
 		ownerUserId = owner.UserId,
-		ownerName = Config.shortenName(owner.DisplayName),
+		ownerName = ServerConfig.shortenName(owner.DisplayName),
 		canReview = endsAt == 0,
 		availableAt = endsAt,
 		average = reputation.average,
@@ -247,7 +249,7 @@ function ReviewService.submitReview(player: Player, stars: any): boolean
 	-- 2. Anti-spam des demandes.
 	local nowClock = os.clock()
 	local last = lastSubmitByPlayer[player]
-	if last and nowClock - last < Config.Reviews.submitCooldown then
+	if last and nowClock - last < ServerConfig.REVIEW_SUBMIT_COOLDOWN then
 		return false
 	end
 	lastSubmitByPlayer[player] = nowClock
@@ -277,9 +279,9 @@ function ReviewService.submitReview(player: Player, stars: any): boolean
 
 	-- 5. Messages aux deux joueurs, puis nouvel état pour le visiteur.
 	local reputation = currentHooks.getReputation(owner)
-	local visitorName = Config.shortenName(player.DisplayName)
-	local ownerName = Config.shortenName(owner.DisplayName)
-	local starsText = Config.formatStars(stars)
+	local visitorName = ServerConfig.shortenName(player.DisplayName)
+	local ownerName = ServerConfig.shortenName(owner.DisplayName)
+	local starsText = ServerConfig.formatStars(stars)
 	local averageText = (string.gsub(string.format("%.1f", reputation.average), "%.", ","))
 
 	local ambianceText = (string.gsub(string.format("%.1f", reputation.ambianceStars or 0), "%.", ","))
@@ -325,7 +327,7 @@ function ReviewService.init(newHooks: Hooks)
 	-- Boucle de détection : le joueur vient-il d'entrer dans / sortir de la parcelle d'un autre ?
 	task.spawn(function()
 		while true do
-			task.wait(Config.Reviews.detectInterval)
+			task.wait(ServerConfig.REVIEW_DETECT_INTERVAL)
 			for player in loadedByPlayer do
 				pushState(player, false)
 			end

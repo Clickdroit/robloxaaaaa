@@ -11,6 +11,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
@@ -165,7 +167,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 		plotData.recentOutcomes = {}
 		plotData.shiftStartedAt = os.clock()
 		plotData.ambianceScore = 0.5
-		plotData.ambianceStars = Config.getAmbianceStars(0.5)
+		plotData.ambianceStars = ServerConfig.getAmbianceStars(0.5)
 		plotData.ambianceSignature = ""
 
 		-- Clients PNJ : les rappels retombent sur OvenService (le serveur reste seul juge).
