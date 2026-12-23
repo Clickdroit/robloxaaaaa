@@ -7,8 +7,11 @@
 	  nombre d'avis). Elles sont enregistrées dans la fiche du joueur par PlayerStore
 	  (champs stats) et survivent donc aux reconnexions.
 	- Toutes les ServerConfig.LEADERBOARD_REFRESH_SECONDS (10 s), recalcule le classement des
-	  parcelles actives du serveur, l'affiche sur le panneau SurfaceGui du Workspace
-	  (« LeaderboardBoard », créé au démarrage) et l'envoie aux clients avec LeaderboardUpdate.
+	  parcelles actives du serveur. Le résultat est mis en cache : le panneau SurfaceGui du
+	  Workspace (« LeaderboardBoard », créé au démarrage) et l'envoi LeaderboardUpdate ne sont
+	  refaits que si le classement a réellement changé ; les nouveaux clients reçoivent le cache.
+	- Classement local au serveur uniquement : aucun OrderedDataStore, aucun GetSortedAsync et
+	  aucun appel Players:GetNameFromUserIdAsync (les pseudos viennent des joueurs présents).
 	- TycoonServer appelle addRevenue à chaque paiement de client et ReviewService appelle
 	  addRating quand un visiteur laisse un avis. La note moyenne donne aussi un léger bonus
 	  de pourboires (ServerConfig.getReputationMultiplier).
@@ -69,7 +72,7 @@ export type BoardPayload = {
 	byRevenue: { EntryView },
 	byRating: { EntryView },
 	byPrestige: { EntryView },
-	refreshedAt: number, -- os.time() du calcul
+	refreshedAt: number, -- os.time() du dernier changement diffusé
 }
 
 local statsByPlayer: { [Player]: Stats } = {}
@@ -140,15 +143,20 @@ function LeaderboardService.loadPlayer(player: Player, rawStats: any)
 	refreshRatingAttributes(player)
 end
 
--- Oublie les statistiques d'un joueur qui quitte la partie.
+-- Oublie les statistiques d'un joueur qui quitte la partie (appelé par EconomyService.unloadProfile).
+-- Toutes les tables par joueur sont vidées ici : aucune référence à un joueur parti ne reste.
 function LeaderboardService.unloadPlayer(player: Player)
 	statsByPlayer[player] = nil
 	ambianceScoreByPlayer[player] = nil
 end
 
 -- Met à jour le score d'ambiance (0..1) du joueur : il influence la note globale et la fiche.
+-- Ignoré si le joueur n'a pas de statistiques chargées (évite de recréer une entrée après son départ).
 function LeaderboardService.setAmbiance(player: Player, score: number)
 	if type(score) ~= "number" or score ~= score then
+		return
+	end
+	if not statsByPlayer[player] then
 		return
 	end
 	ambianceScoreByPlayer[player] = math.clamp(score, 0, 1)
@@ -534,16 +542,53 @@ local function createBoard()
 		14,
 		Enum.TextXAlignment.Center
 	)
-	footer.Text = "Note globale = avis des visiteurs + propreté, déco et vitesse de service · mis à jour toutes les 10 s"
+	footer.Text = string.format(
+		"Note globale = avis des visiteurs + propreté, déco et vitesse de service · mis à jour toutes les %d s",
+		ServerConfig.LEADERBOARD_REFRESH_SECONDS
+	)
 end
 
 ------------------------------------------------------------------------------
 -- Rafraîchissement périodique et envoi aux clients
 ------------------------------------------------------------------------------
 
--- Recalcule le classement, met à jour le panneau du Workspace et prévient tous les clients.
+-- Deux lignes du classement affichent-elles exactement les mêmes valeurs ?
+local function sameEntryView(a: EntryView, b: EntryView): boolean
+	return a.name == b.name
+		and a.revenue == b.revenue
+		and a.average == b.average
+		and a.ratingCount == b.ratingCount
+		and a.rebirths == b.rebirths
+		and a.ambianceStars == b.ambianceStars
+end
+
+-- Deux tops affichent-ils exactement les mêmes lignes ?
+local function sameTop(a: { EntryView }, b: { EntryView }): boolean
+	if #a ~= #b then
+		return false
+	end
+	for index = 1, #a do
+		if not sameEntryView(a[index], b[index]) then
+			return false
+		end
+	end
+	return true
+end
+
+-- Le nouveau classement est-il identique au cache (sans tenir compte de l'heure) ?
+local function samePayload(a: BoardPayload, b: BoardPayload): boolean
+	return sameTop(a.byRevenue, b.byRevenue)
+		and sameTop(a.byRating, b.byRating)
+		and sameTop(a.byPrestige, b.byPrestige)
+end
+
+-- Recalcule le classement. Le cache lastPayload sert de référence : si rien n'a changé,
+-- ni le panneau du Workspace ni les clients ne sont mis à jour (moins de trafic réseau).
 function LeaderboardService.refresh()
 	local payload = buildPayload()
+	if samePayload(payload, lastPayload) then
+		return
+	end
 	lastPayload = payload
 	updateBoard(payload)
 	LeaderboardUpdate:FireAllClients(payload)

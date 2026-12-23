@@ -357,7 +357,7 @@ function EconomyService.init(newHooks: Hooks)
 		end,
 		savePlayer = function(player: Player): boolean
 			local snapshot = SaveService.buildSnapshot(player)
-			return snapshot ~= nil and PlayerStore.save(player, snapshot, false)
+			return snapshot ~= nil and PlayerStore.save(player, snapshot, false, true)
 		end,
 	})
 
