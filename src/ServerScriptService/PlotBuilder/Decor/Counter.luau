@@ -84,7 +84,13 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	solid("Top", Vector3.new(2.8, 0.3, 9.4), pos(-0.1, PLOT_TOP + 2.95, cz), COLOR_STONE_TRIM, Enum.Material.Marble)
 
 	-- Planche à pâte, boule de pâte et rouleau à pâtisserie.
-	part("DoughBoard", Vector3.new(1.5, 0.12, 1.9), topPos(-0.15, 0.06, -6.2), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
+		"DoughBoard",
+		Vector3.new(1.5, 0.12, 1.9),
+		topPos(-0.15, 0.06, -6.2),
+		COLOR_WOOD_LIGHT,
+		Enum.Material.WoodPlanks
+	)
 	part(
 		"DoughBall",
 		Vector3.new(0.56, 0.56, 0.56),
@@ -137,7 +143,13 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 
 	-- Caisse enregistreuse tournée vers les clients.
 	part("RegisterBase", Vector3.new(1.2, 0.58, 1.3), topPos(-0.15, 0.29, -2.8), COLOR_IRON, Enum.Material.Metal)
-	part("RegisterScreen", Vector3.new(0.14, 0.65, 0.96), topPos(-0.68, 0.85, -2.8), Color3.fromRGB(110, 212, 238), Enum.Material.Neon)
+	part(
+		"RegisterScreen",
+		Vector3.new(0.14, 0.65, 0.96),
+		topPos(-0.68, 0.85, -2.8),
+		Color3.fromRGB(110, 212, 238),
+		Enum.Material.Neon
+	)
 	part("RegisterStand", Vector3.new(0.22, 0.35, 0.3), topPos(-0.52, 0.62, -2.8), COLOR_IRON, Enum.Material.Metal)
 
 	-- Panneaux de bois sculptés sur la façade sud du comptoir et main courante en bronze.
@@ -159,7 +171,13 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 		Enum.PartType.Cylinder
 	)
 	for _, bx in { -0.85, 0.85 } do
-		part("FootRailBracket", Vector3.new(0.12, 0.34, 0.3), pos(bx, PLOT_TOP + 0.2, -1.26), COLOR_IRON, Enum.Material.Metal)
+		part(
+			"FootRailBracket",
+			Vector3.new(0.12, 0.34, 0.3),
+			pos(bx, PLOT_TOP + 0.2, -1.26),
+			COLOR_IRON,
+			Enum.Material.Metal
+		)
 	end
 
 	-- Accessoires de service sur le comptoir (petits décors non collisionnables, sans ombre).
@@ -191,7 +209,14 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	cyl("PlateStackBase", 0.78, 0.36, topPos(-0.82, 0.18, -8.75), COLOR_ITALY_WHITE, Enum.Material.SmoothPlastic)
 	cyl("PlateStackTop", 0.84, 0.06, topPos(-0.82, 0.39, -8.75), COLOR_STONE_TRIM, Enum.Material.SmoothPlastic)
 	-- Meule de parmesan et deux bouteilles d'huile.
-	cyl("ParmesanWheel", 0.8, 0.44, topPos(-0.68, 0.22, -1.72), Color3.fromRGB(246, 226, 158), Enum.Material.SmoothPlastic)
+	cyl(
+		"ParmesanWheel",
+		0.8,
+		0.44,
+		topPos(-0.68, 0.22, -1.72),
+		Color3.fromRGB(246, 226, 158),
+		Enum.Material.SmoothPlastic
+	)
 	cyl("OilBottle1", 0.22, 0.72, topPos(0.78, 0.36, -4.55), Color3.fromRGB(104, 142, 58), Enum.Material.Glass)
 	cyl("OilBottle2", 0.2, 0.56, topPos(0.75, 0.28, -5.02), Color3.fromRGB(176, 118, 44), Enum.Material.Glass)
 	-- Corbeille de pain et chevalet de menu.
@@ -224,7 +249,13 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	-- Enseigne néon « CAISSE » suspendue au-dessus de la caisse (sous la pergola droite).
 	local signY = PLOT_TOP + 5.95
 	local signZ = -3.4
-	local cashBoard = part("CashNeonBoard", Vector3.new(2.5, 0.86, 0.14), pos(-0.2, signY, signZ), COLOR_SIGN, Enum.Material.SmoothPlastic)
+	local cashBoard = part(
+		"CashNeonBoard",
+		Vector3.new(2.5, 0.86, 0.14),
+		pos(-0.2, signY, signZ),
+		COLOR_SIGN,
+		Enum.Material.SmoothPlastic
+	)
 	Common.addSurfaceText(
 		cashBoard,
 		Enum.NormalId.Front,
@@ -245,7 +276,13 @@ function Counter.buildCounter(plot: Model, center: Vector3)
 	)
 	Common.addPointLight(cashBoard, "CashNeonLight", Color3.fromRGB(150, 255, 190), 0.6, 7)
 	for _, rx in { -0.95, 0.95 } do
-		part("CashSignRod", Vector3.new(0.06, 0.6, 0.06), pos(-0.2 + rx, signY + 0.72, signZ), COLOR_IRON, Enum.Material.Metal)
+		part(
+			"CashSignRod",
+			Vector3.new(0.06, 0.6, 0.06),
+			pos(-0.2 + rx, signY + 0.72, signZ),
+			COLOR_IRON,
+			Enum.Material.Metal
+		)
 	end
 
 	counter.Parent = plot

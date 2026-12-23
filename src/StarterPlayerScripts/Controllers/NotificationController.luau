@@ -85,7 +85,7 @@ local function applyPlacement(frame: Frame)
 	if placement == "right" then
 		frame.AnchorPoint = Vector2.new(1, 0)
 		frame.Position = UDim2.new(1, -12, 0, topOffset)
-		frame.Size = UDim2.new(0.48, 0, 0, 0)
+		frame.Size = UDim2.fromScale(0.48, 0)
 	else
 		frame.AnchorPoint = Vector2.new(0.5, 0)
 		frame.Position = UDim2.new(0.5, 0, 0, topOffset)
@@ -110,7 +110,7 @@ end
 local function buildEntry(): ToastEntry
 	local toast = Instance.new("Frame")
 	toast.Name = "Toast"
-	toast.Size = UDim2.new(1, 0, 0, 0)
+	toast.Size = UDim2.fromScale(1, 0)
 	toast.AutomaticSize = Enum.AutomaticSize.Y
 	toast.BorderSizePixel = 0
 	toast.ZIndex = 20
@@ -134,7 +134,7 @@ local function buildEntry(): ToastEntry
 
 	local label = Instance.new("TextLabel")
 	label.Name = "Message"
-	label.Size = UDim2.new(1, 0, 0, 0)
+	label.Size = UDim2.fromScale(1, 0)
 	label.AutomaticSize = Enum.AutomaticSize.Y
 	label.BackgroundTransparency = 1
 	label.Font = Enum.Font.GothamBold
@@ -321,11 +321,7 @@ function NotificationController.show(message: string, kind: NotificationKind?, d
 	trackTween(entry, TweenService:Create(label, enterInfo, { TextTransparency = 0 }))
 	trackTween(
 		entry,
-		TweenService:Create(
-			scale,
-			TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Scale = 1 }
-		)
+		TweenService:Create(scale, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
 	)
 
 	-- Sortie différée : fondu inverse puis retour au pool (ou réutilisation entre-temps).
@@ -356,12 +352,7 @@ function NotificationController.show(message: string, kind: NotificationKind?, d
 end
 
 -- Bannière avec un titre mis en avant au-dessus du message (achats, prestige, événements).
-function NotificationController.showWithTitle(
-	title: string,
-	body: string,
-	kind: NotificationKind?,
-	duration: number?
-)
+function NotificationController.showWithTitle(title: string, body: string, kind: NotificationKind?, duration: number?)
 	NotificationController.show(title .. "\n" .. body, kind, duration)
 end
 

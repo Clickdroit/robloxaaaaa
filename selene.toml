@@ -1,0 +1,3 @@
+# Configuration Selene pour Pizzeria Tycoon (Luau / Roblox).
+# Vérification : selene src/
+std = "roblox"

@@ -312,9 +312,7 @@ local function findAffordableUpgrade(targets: PlotTargets): UpgradeOffer?
 			return
 		end
 		local current = best
-		if current == nil then
-			best = { id = id, label = label, price = price, target = target }
-		elseif price < current.price then
+		if current == nil or price < current.price then
 			best = { id = id, label = label, price = price, target = target }
 		end
 	end
@@ -546,8 +544,9 @@ local function buildVisuals(objective: Objective, root: BasePart)
 	halo.Name = "TargetHalo"
 	halo.Shape = Enum.PartType.Cylinder
 	halo.Size = Vector3.new(0.08, 2.6, 2.6)
-	halo.CFrame = CFrame.new(Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z))
-		* CFrame.Angles(0, 0, math.pi / 2)
+	halo.CFrame = CFrame.new(
+		Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z)
+	) * CFrame.Angles(0, 0, math.pi / 2)
 	halo.Material = Enum.Material.Neon
 	halo.Color = COLOR_MARKER
 	halo.Transparency = 0.4
@@ -729,7 +728,8 @@ local function update()
 		end
 		local halo = haloPart
 		if halo then
-			local wantedHalo = Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z)
+			local wantedHalo =
+				Vector3.new(target.Position.X, target.Position.Y - target.Size.Y / 2 + 0.05, target.Position.Z)
 			if (halo.Position - wantedHalo).Magnitude > 0.05 then
 				halo.CFrame = CFrame.new(wantedHalo) * CFrame.Angles(0, 0, math.pi / 2)
 			end

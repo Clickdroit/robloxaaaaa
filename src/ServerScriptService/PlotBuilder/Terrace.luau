@@ -64,7 +64,13 @@ local function createBistroChair(parent: Instance, name: string, seatPos: Vector
 
 	local backZ = facingSignZ * 0.54
 	for _, bx in { -0.5, 0.5 } do
-		part("BackPost", Vector3.new(0.15, 1.45, 0.15), Vector3.new(bx, 2.02, backZ), COLOR_WOOD_DARK, Enum.Material.Wood)
+		part(
+			"BackPost",
+			Vector3.new(0.15, 1.45, 0.15),
+			Vector3.new(bx, 2.02, backZ),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood
+		)
 	end
 	part("BackSlat1", Vector3.new(1.05, 0.22, 0.1), Vector3.new(0, 2.15, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
 	part("BackSlat2", Vector3.new(1.05, 0.24, 0.1), Vector3.new(0, 2.58, backZ), COLOR_WOOD_MED, Enum.Material.Wood)
@@ -110,7 +116,16 @@ function Terrace.buildDiningTable(plot: Model, center: Vector3, index: number): 
 		material: Enum.Material,
 		isSolid: boolean?
 	): Part
-		return Common.createUprightCylinder(tableModel, partName, diameter, height, base + rel, color, material, isSolid == true)
+		return Common.createUprightCylinder(
+			tableModel,
+			partName,
+			diameter,
+			height,
+			base + rel,
+			color,
+			material,
+			isSolid == true
+		)
 	end
 
 	-- Pied en fonte en croix (décor au sol) + fût central et plateau (solides).
@@ -138,14 +153,28 @@ function Terrace.buildDiningTable(plot: Model, center: Vector3, index: number): 
 		COLOR_CREAM,
 		Enum.Material.SmoothPlastic
 	)
-	Common.addSurfaceText(card, Enum.NormalId.Back, "MENU", COLOR_CREAM, Color3.fromRGB(60, 44, 34), Enum.Font.GothamBold, 1)
+	Common.addSurfaceText(
+		card,
+		Enum.NormalId.Back,
+		"MENU",
+		COLOR_CREAM,
+		Color3.fromRGB(60, 44, 34),
+		Enum.Font.GothamBold,
+		1
+	)
 	-- Salière, poivrière et deux verres à eau.
 	cyl("SaltShaker", 0.15, 0.3, Vector3.new(0.78, 2.62, 0.55), COLOR_CREAM, Enum.Material.SmoothPlastic)
 	cyl("PepperShaker", 0.15, 0.3, Vector3.new(0.98, 2.62, 0.34), COLOR_IRON, Enum.Material.Metal)
 	cyl("GlassNorth", 0.2, 0.32, Vector3.new(0.35, 2.63, 0.88), COLOR_GLASS, Enum.Material.Glass)
 	cyl("GlassSouth", 0.2, 0.32, Vector3.new(-0.78, 2.63, -0.62), COLOR_GLASS, Enum.Material.Glass)
 	-- Porte-serviettes, corbeille de pain et vase de fleurs.
-	part("NapkinHolder", Vector3.new(0.28, 0.18, 0.16), Vector3.new(-0.18, 2.56, -0.92), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
+	part(
+		"NapkinHolder",
+		Vector3.new(0.28, 0.18, 0.16),
+		Vector3.new(-0.18, 2.56, -0.92),
+		COLOR_WOOD_LIGHT,
+		Enum.Material.WoodPlanks
+	)
 	part("Napkins", Vector3.new(0.24, 0.22, 0.08), Vector3.new(-0.18, 2.63, -0.92), COLOR_CREAM, Enum.Material.Fabric)
 	cyl("BreadBasket", 0.44, 0.18, Vector3.new(0.92, 2.55, 0.88), COLOR_WOOD_LIGHT, Enum.Material.WoodPlanks)
 	part(
@@ -198,8 +227,24 @@ local function buildTerraceSignAndPots(plot: Model, center: Vector3)
 	local signModel = Instance.new("Model")
 	signModel.Name = "TerraceSign"
 	local postPos = center + Vector3.new(-5.05, PLOT_TOP, 9.5)
-	Common.createUprightCylinder(signModel, "Post", 0.18, 2.0, postPos + Vector3.new(0, 1.0, 0), COLOR_WOOD_DARK, Enum.Material.Wood)
-	Common.createUprightCylinder(signModel, "PostFoot", 0.5, 0.14, postPos + Vector3.new(0, 0.07, 0), COLOR_IRON, Enum.Material.Metal)
+	Common.createUprightCylinder(
+		signModel,
+		"Post",
+		0.18,
+		2.0,
+		postPos + Vector3.new(0, 1.0, 0),
+		COLOR_WOOD_DARK,
+		Enum.Material.Wood
+	)
+	Common.createUprightCylinder(
+		signModel,
+		"PostFoot",
+		0.5,
+		0.14,
+		postPos + Vector3.new(0, 0.07, 0),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
 	local board = Common.createPart(
 		signModel,
 		"Board",
@@ -208,8 +253,24 @@ local function buildTerraceSignAndPots(plot: Model, center: Vector3)
 		COLOR_WOOD_DARK,
 		Enum.Material.WoodPlanks
 	)
-	Common.addSurfaceText(board, Enum.NormalId.Front, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)
-	Common.addSurfaceText(board, Enum.NormalId.Back, "← TERRASSE", COLOR_WOOD_DARK, COLOR_SIGN_TEXT, Enum.Font.GothamBold, 1)
+	Common.addSurfaceText(
+		board,
+		Enum.NormalId.Front,
+		"← TERRASSE",
+		COLOR_WOOD_DARK,
+		COLOR_SIGN_TEXT,
+		Enum.Font.GothamBold,
+		1
+	)
+	Common.addSurfaceText(
+		board,
+		Enum.NormalId.Back,
+		"← TERRASSE",
+		COLOR_WOOD_DARK,
+		COLOR_SIGN_TEXT,
+		Enum.Font.GothamBold,
+		1
+	)
 	signModel.Parent = plot
 
 	Common.createPottedPlant(plot, "TerracePot1", center + Vector3.new(-14.55, PLOT_TOP + 0.04, 7.3), 1.0, true)

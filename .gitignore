@@ -1,0 +1,26 @@
+# Lieu compilé par Rojo : il est reconstruit depuis src/ avec `rojo build`.
+# On ne versionne pas PizzeriaTycoon.rbxlx pour éviter les conflits entre les
+# sources et les modifications faites directement dans Roblox Studio.
+PizzeriaTycoon.rbxlx
+*.rbxl
+*.rbxlx
+*.rbxl.lock
+*.rbxlx.lock
+*.rbxlxs
+sourcemap.json
+*.sourcemap.json
+globalTypes.d.luau
+
+# Journaux et résultats d'outils
+selene-result.json
+*.log
+
+# Système et éditeurs
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.code-workspace
+
+# Dépendances éventuelles
+node_modules/

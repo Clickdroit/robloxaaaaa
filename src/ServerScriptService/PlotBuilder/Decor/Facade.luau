@@ -56,15 +56,46 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	): Part
 		return Common.createPartCF(facade, name, size, cf, color, material, shape, nil, castShadow)
 	end
-	local function cyl(name: string, diameter: number, height: number, position: Vector3, color: Color3, material: Enum.Material): Part
+	local function cyl(
+		name: string,
+		diameter: number,
+		height: number,
+		position: Vector3,
+		color: Color3,
+		material: Enum.Material
+	): Part
 		return Common.createUprightCylinder(facade, name, diameter, height, position, color, material)
 	end
 
 	-- Soubassement briques + bandeau pierre + mur enduit chaud + corniche.
-	solid("WallNorthLower", Vector3.new(31.6, 3.2, 0.8), Vector3.new(0, PLOT_TOP + 1.6, -15.6), COLOR_WALL_BRICK, Enum.Material.Brick)
-	part("WallNorthDado", Vector3.new(31.8, 0.35, 1.05), Vector3.new(0, PLOT_TOP + 3.375, -15.55), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	solid("WallNorthUpper", Vector3.new(31.6, 6.8, 0.8), Vector3.new(0, PLOT_TOP + 6.95, -15.6), COLOR_STUCCO, Enum.Material.Concrete)
-	part("WallNorthCornice", Vector3.new(32.0, 0.45, 1.2), Vector3.new(0, PLOT_TOP + 10.575, -15.4), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	solid(
+		"WallNorthLower",
+		Vector3.new(31.6, 3.2, 0.8),
+		Vector3.new(0, PLOT_TOP + 1.6, -15.6),
+		COLOR_WALL_BRICK,
+		Enum.Material.Brick
+	)
+	part(
+		"WallNorthDado",
+		Vector3.new(31.8, 0.35, 1.05),
+		Vector3.new(0, PLOT_TOP + 3.375, -15.55),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	solid(
+		"WallNorthUpper",
+		Vector3.new(31.6, 6.8, 0.8),
+		Vector3.new(0, PLOT_TOP + 6.95, -15.6),
+		COLOR_STUCCO,
+		Enum.Material.Concrete
+	)
+	part(
+		"WallNorthCornice",
+		Vector3.new(32.0, 0.45, 1.2),
+		Vector3.new(0, PLOT_TOP + 10.575, -15.4),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 
 	-- Moulures dentelées sous la corniche (relief architectural toscan).
 	for i = 0, 16 do
@@ -79,9 +110,27 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	end
 
 	-- Encadrement central (met en valeur le four et la future enseigne néon étape 10).
-	part("CenterPanel", Vector3.new(10.1, 6.4, 0.08), Vector3.new(0, PLOT_TOP + 6.95, -15.16), COLOR_STUCCO_PANEL, Enum.Material.Concrete)
-	part("CenterPilasterL", Vector3.new(0.7, 7.0, 0.35), Vector3.new(-5.4, PLOT_TOP + 7.05, -15.05), COLOR_WALL_BRICK, Enum.Material.Brick)
-	part("CenterPilasterR", Vector3.new(0.7, 7.0, 0.35), Vector3.new(5.4, PLOT_TOP + 7.05, -15.05), COLOR_WALL_BRICK, Enum.Material.Brick)
+	part(
+		"CenterPanel",
+		Vector3.new(10.1, 6.4, 0.08),
+		Vector3.new(0, PLOT_TOP + 6.95, -15.16),
+		COLOR_STUCCO_PANEL,
+		Enum.Material.Concrete
+	)
+	part(
+		"CenterPilasterL",
+		Vector3.new(0.7, 7.0, 0.35),
+		Vector3.new(-5.4, PLOT_TOP + 7.05, -15.05),
+		COLOR_WALL_BRICK,
+		Enum.Material.Brick
+	)
+	part(
+		"CenterPilasterR",
+		Vector3.new(0.7, 7.0, 0.35),
+		Vector3.new(5.4, PLOT_TOP + 7.05, -15.05),
+		COLOR_WALL_BRICK,
+		Enum.Material.Brick
+	)
 	-- Chapiteaux et bases de pilastres en pierre claire.
 	for _, pilasterX in { -5.4, 5.4 } do
 		local pTag = if pilasterX < 0 then "L" else "R"
@@ -100,7 +149,13 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 			Enum.Material.Concrete
 		)
 	end
-	part("CenterHeader", Vector3.new(11.6, 0.48, 0.48), Vector3.new(0, PLOT_TOP + 10.05, -15.0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	part(
+		"CenterHeader",
+		Vector3.new(11.6, 0.48, 0.48),
+		Vector3.new(0, PLOT_TOP + 10.05, -15.0),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 
 	-- Toit en pente en tuiles terre cuite (s'arrête à z = -11,5 : 0,6 stud libre devant le four palier 4).
 	local roofAngle = math.rad(20)
@@ -118,7 +173,13 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 		)
 	end
 	-- Planche de rive avant et chevrons apparents sous le toit.
-	part("RearFascia", Vector3.new(32.0, 0.38, 0.28), Vector3.new(0, PLOT_TOP + 10.35, -11.55), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	part(
+		"RearFascia",
+		Vector3.new(32.0, 0.38, 0.28),
+		Vector3.new(0, PLOT_TOP + 10.35, -11.55),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 	for i = -4, 4 do
 		part(
 			"RoofTail" .. (i + 5),
@@ -148,7 +209,13 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	)
 
 	-- Tableau menu ardoise à gauche sur le mur du fond.
-	part("MenuFrame", Vector3.new(4.8, 3.6, 0.22), Vector3.new(-10.8, PLOT_TOP + 6.4, -15.05), COLOR_WOOD_DARK, Enum.Material.Wood)
+	part(
+		"MenuFrame",
+		Vector3.new(4.8, 3.6, 0.22),
+		Vector3.new(-10.8, PLOT_TOP + 6.4, -15.05),
+		COLOR_WOOD_DARK,
+		Enum.Material.Wood
+	)
 	local board = part(
 		"MenuBoard",
 		Vector3.new(4.2, 3.0, 0.26),
@@ -209,13 +276,52 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 
 	-- Étagère à épices, farine et sauces à droite sur le mur du fond.
 	local shelfPos = center + Vector3.new(10.8, PLOT_TOP + 5.6, -14.7)
-	part("SpiceShelf", Vector3.new(4.8, 0.24, 1.0), Vector3.new(10.8, PLOT_TOP + 5.6, -14.7), COLOR_WOOD_MED, Enum.Material.WoodPlanks)
-	part("ShelfBracketL", Vector3.new(0.22, 0.7, 0.85), Vector3.new(9.0, PLOT_TOP + 5.15, -14.75), COLOR_IRON, Enum.Material.Metal)
-	part("ShelfBracketR", Vector3.new(0.22, 0.7, 0.85), Vector3.new(12.6, PLOT_TOP + 5.15, -14.75), COLOR_IRON, Enum.Material.Metal)
-	cyl("SauceCan1", 0.55, 0.75, shelfPos + Vector3.new(-1.4, 0.49, 0.05), Color3.fromRGB(198, 48, 38), Enum.Material.Metal)
-	cyl("SauceCan2", 0.55, 0.75, shelfPos + Vector3.new(-0.7, 0.49, -0.08), Color3.fromRGB(198, 48, 38), Enum.Material.Metal)
+	part(
+		"SpiceShelf",
+		Vector3.new(4.8, 0.24, 1.0),
+		Vector3.new(10.8, PLOT_TOP + 5.6, -14.7),
+		COLOR_WOOD_MED,
+		Enum.Material.WoodPlanks
+	)
+	part(
+		"ShelfBracketL",
+		Vector3.new(0.22, 0.7, 0.85),
+		Vector3.new(9.0, PLOT_TOP + 5.15, -14.75),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
+	part(
+		"ShelfBracketR",
+		Vector3.new(0.22, 0.7, 0.85),
+		Vector3.new(12.6, PLOT_TOP + 5.15, -14.75),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
+	cyl(
+		"SauceCan1",
+		0.55,
+		0.75,
+		shelfPos + Vector3.new(-1.4, 0.49, 0.05),
+		Color3.fromRGB(198, 48, 38),
+		Enum.Material.Metal
+	)
+	cyl(
+		"SauceCan2",
+		0.55,
+		0.75,
+		shelfPos + Vector3.new(-0.7, 0.49, -0.08),
+		Color3.fromRGB(198, 48, 38),
+		Enum.Material.Metal
+	)
 	cyl("OliveOil", 0.42, 1.05, shelfPos + Vector3.new(0.25, 0.64, 0), Color3.fromRGB(96, 138, 56), Enum.Material.Glass)
-	cyl("FlourJar", 0.68, 0.9, shelfPos + Vector3.new(1.3, 0.57, 0), Color3.fromRGB(244, 236, 218), Enum.Material.SmoothPlastic)
+	cyl(
+		"FlourJar",
+		0.68,
+		0.9,
+		shelfPos + Vector3.new(1.3, 0.57, 0),
+		Color3.fromRGB(244, 236, 218),
+		Enum.Material.SmoothPlastic
+	)
 
 	-- Deux pelles à pizza rangées contre le mur à gauche du four.
 	for i, px in { -7.6, -6.5 } do
@@ -238,9 +344,27 @@ function Facade.buildBackFacade(plot: Model, center: Vector3)
 	-- Range-bûches en fer forgé sous le menu.
 	local rackX = -11.4
 	local rackZ = -13.9
-	part("WoodRackFrameL", Vector3.new(0.16, 1.8, 1.6), Vector3.new(rackX - 1.5, PLOT_TOP + 0.9, rackZ), COLOR_IRON, Enum.Material.Metal)
-	part("WoodRackFrameR", Vector3.new(0.16, 1.8, 1.6), Vector3.new(rackX + 1.5, PLOT_TOP + 0.9, rackZ), COLOR_IRON, Enum.Material.Metal)
-	part("WoodRackBase", Vector3.new(3.16, 0.16, 1.6), Vector3.new(rackX, PLOT_TOP + 0.08, rackZ), COLOR_IRON, Enum.Material.Metal)
+	part(
+		"WoodRackFrameL",
+		Vector3.new(0.16, 1.8, 1.6),
+		Vector3.new(rackX - 1.5, PLOT_TOP + 0.9, rackZ),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
+	part(
+		"WoodRackFrameR",
+		Vector3.new(0.16, 1.8, 1.6),
+		Vector3.new(rackX + 1.5, PLOT_TOP + 0.9, rackZ),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
+	part(
+		"WoodRackBase",
+		Vector3.new(3.16, 0.16, 1.6),
+		Vector3.new(rackX, PLOT_TOP + 0.08, rackZ),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
 	for row = 0, 2 do
 		local count = 4 - (row % 2)
 		for col = 0, count - 1 do

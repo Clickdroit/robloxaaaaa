@@ -18,15 +18,17 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
-local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
-local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
 local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
 local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
+
+local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
+local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 
 local ShopController = {}
 

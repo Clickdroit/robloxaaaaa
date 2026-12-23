@@ -305,14 +305,8 @@ function RetentionService.getQuestData(player: Player): QuestSave
 	if not state then
 		return { day = 0, progress = {}, claimed = {} }
 	end
-	local progress: { [string]: number } = {}
-	for id, value in state.quests.progress do
-		progress[id] = value
-	end
-	local claimed: { [string]: boolean } = {}
-	for id, value in state.quests.claimed do
-		claimed[id] = value
-	end
+	local progress: { [string]: number } = table.clone(state.quests.progress)
+	local claimed: { [string]: boolean } = table.clone(state.quests.claimed)
 	return { day = state.quests.day, progress = progress, claimed = claimed }
 end
 

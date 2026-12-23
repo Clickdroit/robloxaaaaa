@@ -43,8 +43,15 @@ export type Hooks = {
 	addRating: (owner: Player, stars: number) -> boolean,
 	-- Ajoute de la progression aux quêtes du visiteur (« review »).
 	addQuestProgress: (visitor: Player, kind: string, amount: number) -> (),
-	-- Note moyenne, nombre d'avis et bonus de pourboires (%) du propriétaire.
-	getReputation: (owner: Player) -> { average: number, count: number, bonusPercent: number },
+	-- Note moyenne, nombre d'avis, note d'ambiance et bonus de pourboires (%) du propriétaire.
+	getReputation: (
+		owner: Player
+	) -> {
+		average: number,
+		count: number,
+		bonusPercent: number,
+		ambianceStars: number,
+	},
 	-- Sauvegarde la fiche du visiteur (historique d'avis pour le délai de 10 minutes).
 	savePlayer: (visitor: Player) -> (),
 }

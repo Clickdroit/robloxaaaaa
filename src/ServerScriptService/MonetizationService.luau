@@ -80,7 +80,13 @@ local function refreshCatalog()
 	for key, product in ServerConfig.DEVELOPER_PRODUCTS do
 		if product.id > 0 then
 			if productById[product.id] ~= nil then
-				warn(string.format("ServerConfig.DEVELOPER_PRODUCTS : l'ID %d est utilisé deux fois (%s)", product.id, key))
+				warn(
+					string.format(
+						"ServerConfig.DEVELOPER_PRODUCTS : l'ID %d est utilisé deux fois (%s)",
+						product.id,
+						key
+					)
+				)
 			end
 			productById[product.id] = product
 		end

@@ -21,16 +21,13 @@ local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
-local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
--- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
--- Une perte de paquet ne change jamais l'état du jeu (argent via leaderstats, événements côté serveur).
-local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
-local EventNotice = Remotes:WaitForChild("EventNotice") :: UnreliableRemoteEvent
 
 -- Contrôleurs client (dossier StarterPlayerScripts/Controllers).
 local Controllers = script.Parent:WaitForChild("Controllers")
+
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
 local AudioController = require(Controllers:WaitForChild("AudioController"))
 local EffectsController = require(Controllers:WaitForChild("EffectsController"))
 local NotificationController = require(Controllers:WaitForChild("NotificationController"))
@@ -39,6 +36,12 @@ local PrestigeController = require(Controllers:WaitForChild("PrestigeController"
 local RetentionController = require(Controllers:WaitForChild("RetentionController"))
 local ShopController = require(Controllers:WaitForChild("ShopController"))
 local NpcController = require(Controllers:WaitForChild("NpcController"))
+
+local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
+-- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
+-- Une perte de paquet ne change jamais l'état du jeu (argent via leaderstats, événements côté serveur).
+local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
+local EventNotice = Remotes:WaitForChild("EventNotice") :: UnreliableRemoteEvent
 
 -- Les éléments de l'interface (créés dans StarterGui/HudGui).
 local hud = playerGui:WaitForChild("HudGui") :: ScreenGui
@@ -418,7 +421,7 @@ local function applyLayout()
 	-- 1. Largeur en Scale (toute la largeur utile moins les marges), plafonnée à 300 px
 	--    par le UISizeConstraint de MainCard. La carte reste en haut à gauche.
 	card.Size = UDim2.new(1, -CARD_MARGIN * 2, 0, 0)
-	card.Position = UDim2.new(0, CARD_MARGIN, 0, if isCompact then CARD_TOP_COMPACT else CARD_TOP_NORMAL)
+	card.Position = UDim2.fromOffset(CARD_MARGIN, if isCompact then CARD_TOP_COMPACT else CARD_TOP_NORMAL)
 
 	-- 2. Marges intérieures et espace entre les lignes.
 	local paddingPx = if isCompact then 8 else 12

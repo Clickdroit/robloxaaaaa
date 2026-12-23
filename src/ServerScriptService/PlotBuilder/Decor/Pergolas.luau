@@ -39,7 +39,14 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 	local function partCF(name: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material): Part
 		return Common.createPartCF(pergolas, name, size, cf, color, material)
 	end
-	local function cyl(name: string, diameter: number, height: number, offset: Vector3, color: Color3, material: Enum.Material): Part
+	local function cyl(
+		name: string,
+		diameter: number,
+		height: number,
+		offset: Vector3,
+		color: Color3,
+		material: Enum.Material
+	): Part
 		return Common.createUprightCylinder(pergolas, name, diameter, height, center + offset, color, material)
 	end
 
@@ -51,7 +58,13 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 		local spanW = math.abs(outerX - innerX)
 
 		-- Poutre longitudinale côté mur.
-		part("LedgerBeam" .. tag, Vector3.new(0.45, 0.52, 11.4), Vector3.new(outerX, PLOT_TOP + 6.95, -8.3), COLOR_WOOD_DARK, Enum.Material.Wood)
+		part(
+			"LedgerBeam" .. tag,
+			Vector3.new(0.45, 0.52, 11.4),
+			Vector3.new(outerX, PLOT_TOP + 6.95, -8.3),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood
+		)
 		-- Chevrons en porte-à-faux au-dessus de la terrasse et du comptoir.
 		for i = 0, 4 do
 			local rz = -12.8 + i * 2.35
@@ -66,14 +79,21 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 		-- Lisses supérieures longitudinales.
 		for _, frac in { 0.25, 0.65, 0.96 } do
 			local lx = outerX + (innerX - outerX) * frac
-			part("Purlin" .. tag, Vector3.new(0.28, 0.24, 11.2), Vector3.new(lx, PLOT_TOP + 7.45, -8.1), COLOR_WOOD_MED, Enum.Material.Wood)
+			part(
+				"Purlin" .. tag,
+				Vector3.new(0.28, 0.24, 11.2),
+				Vector3.new(lx, PLOT_TOP + 7.45, -8.1),
+				COLOR_WOOD_MED,
+				Enum.Material.Wood
+			)
 		end
 		-- Contrefiches inclinées depuis le mur latéral (aucun poteau gênant au sol à droite).
 		for _, bz in { -12.2, -3.2 } do
 			partCF(
 				"Brace" .. tag,
 				Vector3.new(0.32, 3.6, 0.32),
-				CFrame.new(center + Vector3.new(side * 13.7, PLOT_TOP + 5.75, bz)) * CFrame.Angles(0, 0, side * math.rad(42)),
+				CFrame.new(center + Vector3.new(side * 13.7, PLOT_TOP + 5.75, bz))
+					* CFrame.Angles(0, 0, side * math.rad(42)),
 				COLOR_WOOD_DARK,
 				Enum.Material.Wood
 			)
@@ -82,7 +102,13 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 		for i, vz in { -11.6, -7.8, -4.2 } do
 			local vx = side * (9.2 + (i % 2) * 2.6)
 			local col = if i % 2 == 0 then COLOR_FOLIAGE_A else COLOR_FOLIAGE_B
-			part("Vine" .. tag .. i, Vector3.new(2.2, 0.42, 1.5), Vector3.new(vx, PLOT_TOP + 7.58, vz), col, Enum.Material.Grass)
+			part(
+				"Vine" .. tag .. i,
+				Vector3.new(2.2, 0.42, 1.5),
+				Vector3.new(vx, PLOT_TOP + 7.58, vz),
+				col,
+				Enum.Material.Grass
+			)
 		end
 		-- Guirlandes lumineuses : ampoules néon seules (le projecteur de la pergola éclaire déjà la zone).
 		local garlandX = side * 10.4
@@ -109,14 +135,33 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 		)
 
 		-- Projecteur doux orienté vers le bas sous le chevron central (portée et angle réduits).
-		local lampBar = part("LampBar" .. tag, Vector3.new(2.0, 0.14, 0.34), Vector3.new(midX, PLOT_TOP + 6.86, -8.1), COLOR_WOOD_DARK, Enum.Material.Wood)
+		local lampBar = part(
+			"LampBar" .. tag,
+			Vector3.new(2.0, 0.14, 0.34),
+			Vector3.new(midX, PLOT_TOP + 6.86, -8.1),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood
+		)
 		Common.addSpotLight(lampBar, "PergolaSpot", Color3.fromRGB(255, 214, 146), 0.9, 13, 70)
 
 		-- Jardinières suspendues (pot + feuillage) près des poutres.
 		for i, hz in { -10.8, -5.6 } do
 			local hx = side * 12.6
-			part("HangingChain" .. tag .. i, Vector3.new(0.06, 0.42, 0.06), Vector3.new(hx, PLOT_TOP + 6.98, hz), COLOR_IRON, Enum.Material.Metal)
-			cyl("HangingPot" .. tag .. i, 0.72, 0.44, Vector3.new(hx, PLOT_TOP + 6.56, hz), COLOR_TERRACOTTA, Enum.Material.Brick)
+			part(
+				"HangingChain" .. tag .. i,
+				Vector3.new(0.06, 0.42, 0.06),
+				Vector3.new(hx, PLOT_TOP + 6.98, hz),
+				COLOR_IRON,
+				Enum.Material.Metal
+			)
+			cyl(
+				"HangingPot" .. tag .. i,
+				0.72,
+				0.44,
+				Vector3.new(hx, PLOT_TOP + 6.56, hz),
+				COLOR_TERRACOTTA,
+				Enum.Material.Brick
+			)
 			part(
 				"HangingFoliage" .. tag .. i,
 				Vector3.new(0.92, 0.72, 0.92),
@@ -129,7 +174,13 @@ function Pergolas.buildPergolas(plot: Model, center: Vector3)
 
 		-- Contrefiches décoratives sous la poutre longitudinale.
 		for i, cz in { -12.0, -8.3, -4.6 } do
-			part("BeamCorbel" .. tag .. i, Vector3.new(0.62, 0.36, 0.5), Vector3.new(outerX, PLOT_TOP + 6.56, cz), COLOR_WOOD_DARK, Enum.Material.Wood)
+			part(
+				"BeamCorbel" .. tag .. i,
+				Vector3.new(0.62, 0.36, 0.5),
+				Vector3.new(outerX, PLOT_TOP + 6.56, cz),
+				COLOR_WOOD_DARK,
+				Enum.Material.Wood
+			)
 		end
 	end
 

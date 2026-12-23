@@ -20,8 +20,15 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
+
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
+local AudioController = require(script.Parent:WaitForChild("AudioController"))
+local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
+local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
+local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
+
 local ClaimDailyReward = Remotes:WaitForChild("ClaimDailyReward") :: RemoteEvent
 local ClaimQuestReward = Remotes:WaitForChild("ClaimQuestReward") :: RemoteEvent
 local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
@@ -31,11 +38,6 @@ local RetentionUpdate = Remotes:WaitForChild("RetentionUpdate") :: RemoteEvent
 local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 local ReviewState = Remotes:WaitForChild("ReviewState") :: RemoteEvent
 local LeaderboardUpdate = Remotes:WaitForChild("LeaderboardUpdate") :: RemoteEvent
-
-local AudioController = require(script.Parent:WaitForChild("AudioController"))
-local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
-local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
-local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
 
 local RetentionController = {}
 
@@ -443,9 +445,8 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			local ambianceText = if ambiance > 0
 				then string.format(" Ambiance actuelle : ★ %s · propreté %d %%.", formatAverage(ambiance), clean)
 				else ""
-			reputationLabel.Text =
-				"Votre pizzeria n'a encore reçu aucun avis : les visiteurs peuvent la noter de 1 à 5 étoiles !"
-					.. ambianceText
+			reputationLabel.Text = "Votre pizzeria n'a encore reçu aucun avis : les visiteurs peuvent la noter de 1 à 5 étoiles !"
+				.. ambianceText
 			ownSummary.Text = "Votre pizzeria n'a pas encore reçu d'avis." .. ambianceText
 			return
 		end
@@ -485,22 +486,14 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		local daily = view.daily
 		local streakText = if daily.streak > 1 then string.format(" · série : %d jours", daily.streak) else ""
 		if daily.available then
-			dailyStatus.Text = string.format(
-				"Jour %d sur %d — récompense disponible !%s",
-				daily.day,
-				daily.maxDay,
-				streakText
-			)
+			dailyStatus.Text =
+				string.format("Jour %d sur %d — récompense disponible !%s", daily.day, daily.maxDay, streakText)
 			dailyReward.Text = daily.reward.text
 			dailyButton.Text = string.format("Réclamer la récompense du jour %d", daily.day)
 			setButtonLook(dailyButton, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 		else
-			dailyStatus.Text = string.format(
-				"Jour %d sur %d — déjà réclamée aujourd'hui%s",
-				daily.day,
-				daily.maxDay,
-				streakText
-			)
+			dailyStatus.Text =
+				string.format("Jour %d sur %d — déjà réclamée aujourd'hui%s", daily.day, daily.maxDay, streakText)
 			dailyReward.Text = string.format(
 				"Prochaine récompense demain : jour %d (%s)",
 				daily.nextDay,

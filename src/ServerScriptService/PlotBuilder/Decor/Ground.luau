@@ -80,16 +80,58 @@ function Ground.buildGround(plot: Model, center: Vector3)
 	)
 
 	-- Revêtements posés sur le socle (sans Z-fighting, purement décoratifs).
-	part("KitchenFloor", Vector3.new(21.6, 0.04, 13.8), Vector3.new(4.6, PLOT_TOP + 0.02, -8.5), COLOR_KITCHEN_FLOOR, Enum.Material.Cobblestone)
+	part(
+		"KitchenFloor",
+		Vector3.new(21.6, 0.04, 13.8),
+		Vector3.new(4.6, PLOT_TOP + 0.02, -8.5),
+		COLOR_KITCHEN_FLOOR,
+		Enum.Material.Cobblestone
+	)
 	-- Terrasse bois : prolongée vers l'avant pour accueillir la 3e table de l'amélioration « Terrasse ».
-	part("DiningDeck", Vector3.new(9.2, 0.04, 23.8), Vector3.new(-10.8, PLOT_TOP + 0.02, -3.5), COLOR_PATIO_WOOD, Enum.Material.WoodPlanks)
-	part("Walkway", Vector3.new(6.4, 0.06, 12.2), Vector3.new(0, PLOT_TOP + 0.03, 9.7), COLOR_WALKWAY, Enum.Material.Cobblestone)
-	part("WalkwayBorderW", Vector3.new(0.32, 0.07, 12.2), Vector3.new(-3.36, PLOT_TOP + 0.035, 9.7), COLOR_ACCENT_BRICK, Enum.Material.Brick)
-	part("WalkwayBorderE", Vector3.new(0.32, 0.07, 12.2), Vector3.new(3.36, PLOT_TOP + 0.035, 9.7), COLOR_ACCENT_BRICK, Enum.Material.Brick)
+	part(
+		"DiningDeck",
+		Vector3.new(9.2, 0.04, 23.8),
+		Vector3.new(-10.8, PLOT_TOP + 0.02, -3.5),
+		COLOR_PATIO_WOOD,
+		Enum.Material.WoodPlanks
+	)
+	part(
+		"Walkway",
+		Vector3.new(6.4, 0.06, 12.2),
+		Vector3.new(0, PLOT_TOP + 0.03, 9.7),
+		COLOR_WALKWAY,
+		Enum.Material.Cobblestone
+	)
+	part(
+		"WalkwayBorderW",
+		Vector3.new(0.32, 0.07, 12.2),
+		Vector3.new(-3.36, PLOT_TOP + 0.035, 9.7),
+		COLOR_ACCENT_BRICK,
+		Enum.Material.Brick
+	)
+	part(
+		"WalkwayBorderE",
+		Vector3.new(0.32, 0.07, 12.2),
+		Vector3.new(3.36, PLOT_TOP + 0.035, 9.7),
+		COLOR_ACCENT_BRICK,
+		Enum.Material.Brick
+	)
 
 	-- 2. Bordures en terre cuite et frise de la cuisine (repèrent les zones au premier coup d'œil).
-	part("KitchenBorder", Vector3.new(21.6, 0.05, 0.34), Vector3.new(4.6, PLOT_TOP + 0.045, -1.45), COLOR_TERRACOTTA, Enum.Material.Brick)
-	part("KitchenBorderWest", Vector3.new(0.34, 0.05, 13.8), Vector3.new(-6.35, PLOT_TOP + 0.045, -8.5), COLOR_TERRACOTTA, Enum.Material.Brick)
+	part(
+		"KitchenBorder",
+		Vector3.new(21.6, 0.05, 0.34),
+		Vector3.new(4.6, PLOT_TOP + 0.045, -1.45),
+		COLOR_TERRACOTTA,
+		Enum.Material.Brick
+	)
+	part(
+		"KitchenBorderWest",
+		Vector3.new(0.34, 0.05, 13.8),
+		Vector3.new(-6.35, PLOT_TOP + 0.045, -8.5),
+		COLOR_TERRACOTTA,
+		Enum.Material.Brick
+	)
 
 	-- 3. Allée centrale : losanges décoratifs en pierre claire et terre cuite.
 	for i = 0, 3 do
@@ -104,10 +146,22 @@ function Ground.buildGround(plot: Model, center: Vector3)
 	end
 
 	-- 4. Tapis d'accueil « BIENVENUE » devant l'arche d'entrée.
-	mat("WelcomeMat", Vector3.new(4.8, 0.05, 1.35), Vector3.new(0, PLOT_TOP + 0.055, 14.15), COLOR_ITALY_RED, "BIENVENUE")
+	mat(
+		"WelcomeMat",
+		Vector3.new(4.8, 0.05, 1.35),
+		Vector3.new(0, PLOT_TOP + 0.055, 14.15),
+		COLOR_ITALY_RED,
+		"BIENVENUE"
+	)
 
 	-- 5. Tapis « RETRAIT DES PIZZAS » devant le présentoir (repère de pickup).
-	mat("PickupMat", Vector3.new(6.4, 0.05, 1.5), Vector3.new(8.4, PLOT_TOP + 0.04, -1.35), COLOR_ITALY_GREEN, "RETRAIT DES PIZZAS")
+	mat(
+		"PickupMat",
+		Vector3.new(6.4, 0.05, 1.5),
+		Vector3.new(8.4, PLOT_TOP + 0.04, -1.35),
+		COLOR_ITALY_GREEN,
+		"RETRAIT DES PIZZAS"
+	)
 
 	-- 6. Tapis « CAISSE » devant la caisse (le client sait où payer et retirer).
 	mat("CounterMat", Vector3.new(4.0, 0.05, 2.3), Vector3.new(13.4, PLOT_TOP + 0.04, 0.85), COLOR_ITALY_RED, "CAISSE")
@@ -124,14 +178,37 @@ function Ground.buildGround(plot: Model, center: Vector3)
 	end
 
 	-- 8. Lanterne basse discrète au pied de l'allée droite (ambiance chaude, lumière réduite).
-	part("PathLampPost", Vector3.new(0.22, 1.4, 0.22), Vector3.new(4.4, PLOT_TOP + 0.7, 12.6), Common.COLOR_IRON, Enum.Material.Metal)
-	local pathLampGlass =
-		part("PathLampGlass", Vector3.new(0.42, 0.42, 0.42), Vector3.new(4.4, PLOT_TOP + 1.55, 12.6), COLOR_NEON_WARM, Enum.Material.Neon)
+	part(
+		"PathLampPost",
+		Vector3.new(0.22, 1.4, 0.22),
+		Vector3.new(4.4, PLOT_TOP + 0.7, 12.6),
+		Common.COLOR_IRON,
+		Enum.Material.Metal
+	)
+	local pathLampGlass = part(
+		"PathLampGlass",
+		Vector3.new(0.42, 0.42, 0.42),
+		Vector3.new(4.4, PLOT_TOP + 1.55, 12.6),
+		COLOR_NEON_WARM,
+		Enum.Material.Neon
+	)
 	Common.addPointLight(pathLampGlass, "PathLampLight", Color3.fromRGB(255, 212, 140), 0.5, 7)
 
 	-- 9. Volets de terre cuite le long des bordures de l'allée (rappel toscan discret).
-	part("WalkwayEdgeStone", Vector3.new(0.22, 0.08, 0.6), Vector3.new(3.36, PLOT_TOP + 0.075, 7.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	part("WalkwayEdgeStoneL", Vector3.new(0.22, 0.08, 0.6), Vector3.new(-3.36, PLOT_TOP + 0.075, 7.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	part(
+		"WalkwayEdgeStone",
+		Vector3.new(0.22, 0.08, 0.6),
+		Vector3.new(3.36, PLOT_TOP + 0.075, 7.2),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	part(
+		"WalkwayEdgeStoneL",
+		Vector3.new(0.22, 0.08, 0.6),
+		Vector3.new(-3.36, PLOT_TOP + 0.075, 7.2),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 end
 
 return Ground

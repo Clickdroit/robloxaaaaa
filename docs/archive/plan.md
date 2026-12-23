@@ -1,3 +1,5 @@
+> **Document archivé — ne plus mettre à jour.** Ce plan décrit la conception d'origine du projet (étapes 1 à 10) et peut différer du code actuel. Pour l'état actuel, voir le [README](../../README.md) et les guides du dossier [`docs/`](../).
+
 # Plan du projet — Tycoon Pizzeria
 
 Ce document décrit tout le projet Tycoon Pizzeria : ce qui existe déjà (étapes 1 et 2) et toutes les étapes suivantes (3 à 10), dans l'ordre. Il sert de référence unique à toute personne ou IA (Claude, ChatGPT, Gemini…) qui reprend le projet. Chaque étape est assez précise pour être codée sans deviner, sans casser l'existant et sans créer de faille.

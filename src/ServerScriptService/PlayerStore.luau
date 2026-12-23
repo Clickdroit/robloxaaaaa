@@ -225,10 +225,7 @@ local function canUseNonCriticalSave(): boolean
 	if not lowBudgetWarned then
 		lowBudgetWarned = true
 		warn(
-			string.format(
-				"Sauvegarde automatique reportée : budget DataStore faible (%d requêtes restantes)",
-				budget
-			)
+			string.format("Sauvegarde automatique reportée : budget DataStore faible (%d requêtes restantes)", budget)
 		)
 	end
 	return false
@@ -237,12 +234,7 @@ end
 -- Encapsule un appel DataStore dans un pcall : 3 essais maximum, backoff exponentiel.
 -- shouldRetry (optionnel) est vérifié avant chaque nouvel essai : s'il renvoie false, les
 -- essais s'arrêtent (par exemple budget DataStore trop bas pour une sauvegarde non critique).
-local function withRetry(
-	label: string,
-	playerName: string,
-	operation: () -> (),
-	shouldRetry: (() -> boolean)?
-): boolean
+local function withRetry(label: string, playerName: string, operation: () -> (), shouldRetry: (() -> boolean)?): boolean
 	for attempt = 1, MAX_ATTEMPTS do
 		local ok, err = pcall(operation)
 		if ok then
@@ -777,15 +769,15 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 					return nil
 				end
 				lockLost = true
-									return nil -- on annule l'écriture
-				end
+				return nil -- on annule l'écriture
+			end
 
-				old.data = newData
-				old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
-				written = true
-				return old
-			end)
-		end, shouldRetry)
+			old.data = newData
+			old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
+			written = true
+			return old
+		end)
+	end, shouldRetry)
 
 	local saved = ok and written
 	if ok and not written and lockLost then

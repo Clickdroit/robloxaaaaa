@@ -1,8 +1,8 @@
 # Réglages Roblox Studio — streaming, World et éclairage
 
-Ce fichier liste les réglages à appliquer **à la main dans Roblox Studio** sur `PizzeriaTycoon.rbxlx` pour le rendu mobile (2–4 Go de RAM) : activation du streaming, configuration de `World.model.json` et éclairage.
+Ce fichier liste les réglages pour le rendu mobile (2–4 Go de RAM) : activation du streaming, configuration de `World` et éclairage. Ils ne sont pas encore dans `default.project.json` ni dans `src/Workspace/World.model.json`.
 
-> Ces réglages ne sont pas dans `default.project.json` ni dans `src/Workspace/World.model.json`. Un `rojo build default.project.json -o PizzeriaTycoon.rbxlx` les remet aux valeurs par défaut. Il faut donc soit les cocher dans Studio puis sauvegarder le `.rbxlx`, soit les ajouter aux fichiers source.
+> `PizzeriaTycoon.rbxlx` est généré par `rojo build` et n'est plus versionné (voir `.gitignore`). Un réglage coché à la main dans Studio est donc perdu à la reconstruction suivante : reportez chaque réglage dans les fichiers source (`default.project.json` pour les propriétés de `Workspace`, `World.model.json` pour les modèles) au lieu de sauvegarder le `.rbxlx`.
 
 ---
 
@@ -78,7 +78,7 @@ Sélectionner chaque modèle dans l'Explorer, onglet Properties.
 
 ## 4. Réglages Studio — Éclairage
 
-`default.project.json` et `PizzeriaTycoon.rbxlx` utilisent encore l'ancienne propriété `Technology = ShadowMap`. Depuis Unified Lighting, Studio affiche `LightingStyle` et `PrioritizeLightingQuality` : `ShadowMap` correspond à `Soft` + `PrioritizeLightingQuality` coché.
+`default.project.json` (et donc le `PizzeriaTycoon.rbxlx` généré) utilise encore l'ancienne propriété `Technology = ShadowMap`. Depuis Unified Lighting, Studio affiche `LightingStyle` et `PrioritizeLightingQuality` : `ShadowMap` correspond à `Soft` + `PrioritizeLightingQuality` coché.
 
 ### Service `Lighting`
 

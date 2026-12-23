@@ -70,7 +70,7 @@ Employees.Employees = {
 		baseSpeed = 9, -- studs par seconde au niveau 1
 		speedStep = 1.5,
 	},
-} :: { chef: EmployeeDef, serveur: EmployeeDef }
+} :: { [EmployeeKind]: EmployeeDef }
 
 -- Renvoie la définition d'un employé, ou nil si l'identifiant est inconnu.
 function Employees.getEmployee(kind: string): EmployeeDef?

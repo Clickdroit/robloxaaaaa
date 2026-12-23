@@ -26,11 +26,10 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
--- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
-local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EventService = require(script.Parent:WaitForChild("EventService"))
 local RetentionService = require(script.Parent:WaitForChild("RetentionService"))
@@ -45,6 +44,9 @@ local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local PrestigeService = require(script.Parent:WaitForChild("PrestigeService"))
 local PlayerService = require(script.Parent:WaitForChild("PlayerService"))
+
+-- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
+local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
 
 -- Délai minimum entre deux demandes d'état (rétention, avis, classement) (anti-spam).
 local STATE_REQUEST_COOLDOWN = 1
