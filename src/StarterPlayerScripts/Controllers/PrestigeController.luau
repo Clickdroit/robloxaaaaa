@@ -20,18 +20,20 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local player = Players.LocalPlayer
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
-local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
-local RequestPrestigePerk = Remotes:WaitForChild("RequestPrestigePerk") :: RemoteEvent
-local PrestigeUpdate = Remotes:WaitForChild("PrestigeUpdate") :: RemoteEvent
-local PrestigeCelebration = Remotes:WaitForChild("PrestigeCelebration") :: RemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
 local AudioController = require(script.Parent:WaitForChild("AudioController"))
 local EffectsController = require(script.Parent:WaitForChild("EffectsController"))
 local NotificationController = require(script.Parent:WaitForChild("NotificationController"))
 local UiFactory = require(script.Parent:WaitForChild("UiFactory"))
 local CelebrationView = require(script.Parent:WaitForChild("PrestigeCelebrationView"))
+
+local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
+local RequestPrestigePerk = Remotes:WaitForChild("RequestPrestigePerk") :: RemoteEvent
+local PrestigeUpdate = Remotes:WaitForChild("PrestigeUpdate") :: RemoteEvent
+local PrestigeCelebration = Remotes:WaitForChild("PrestigeCelebration") :: RemoteEvent
 
 local PrestigeController = {}
 
@@ -68,7 +70,12 @@ local REQ_ORDER: { ReqDef } = {
 	{ id = "oven", label = "Four", attr = "OvenLevel", target = Config.Prestige.REQUIREMENTS.oven },
 	{ id = "counter", label = "Comptoir", attr = "CounterLevel", target = Config.Prestige.REQUIREMENTS.counter },
 	{ id = "display", label = "Présentoir", attr = "DisplayLevel", target = Config.Prestige.REQUIREMENTS.display },
-	{ id = "ovenSpeed", label = "Vitesse de cuisson", attr = "OvenSpeedLevel", target = Config.Prestige.REQUIREMENTS.ovenSpeed },
+	{
+		id = "ovenSpeed",
+		label = "Vitesse de cuisson",
+		attr = "OvenSpeedLevel",
+		target = Config.Prestige.REQUIREMENTS.ovenSpeed,
+	},
 	{ id = "terrace", label = "Terrasse", attr = "TerraceLevel", target = Config.Prestige.REQUIREMENTS.terrace },
 	{ id = "tips", label = "Pourboires", attr = "TipsLevel", target = Config.Prestige.REQUIREMENTS.tips },
 }
@@ -255,7 +262,11 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			prestigeButton.Text = string.format("★ Prestige max atteint · Franchise n° %d", state.rebirths)
 			setButtonLook(prestigeButton, COLOR_BUTTON_OFF, COLOR_TEXT_OFF)
 		elseif state.canPrestige then
-			prestigeButton.Text = string.format("★ Prestige disponible ! · Franchise n° %d → %d", state.rebirths, state.rebirths + 1)
+			prestigeButton.Text = string.format(
+				"★ Prestige disponible ! · Franchise n° %d → %d",
+				state.rebirths,
+				state.rebirths + 1
+			)
 			setButtonLook(prestigeButton, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 		else
 			prestigeButton.Text = string.format("★ Prestige · Franchise n° %d", state.rebirths)
@@ -361,7 +372,8 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local starsNext = Config.getPrestigeStarsReward(state.rebirths)
 		local startCash = Config.getPrestigeStartCash(perks)
 		loseLabel.Text = "Perdu : cash, améliorations, recettes, employés et décor de cette pizzeria."
-		keepLabel.Text = "Gardé : Rebirths, multiplicateurs, perks, cosmétiques, gamepasses, quêtes, série quotidienne et classement."
+		keepLabel.Text =
+			"Gardé : Rebirths, multiplicateurs, perks, cosmétiques, gamepasses, quêtes, série quotidienne et classement."
 		if state.maxed then
 			gainLabel.Text = "Prestige maximum atteint : ta franchise est au sommet !"
 		else
@@ -380,10 +392,8 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			confirmButton.Text = "Prestige maximum atteint"
 			setButtonLook(confirmButton, COLOR_BUTTON_OFF, COLOR_TEXT_OFF)
 		elseif confirmArmed then
-			confirmButton.Text = string.format(
-				"⚠ Confirmer : ouvrir la franchise n° %d (pizzeria remise à zéro)",
-				nextRebirths
-			)
+			confirmButton.Text =
+				string.format("⚠ Confirmer : ouvrir la franchise n° %d (pizzeria remise à zéro)", nextRebirths)
 			setButtonLook(confirmButton, COLOR_BUTTON_DANGER, COLOR_TEXT_ON)
 		elseif state.canPrestige then
 			confirmButton.Text = string.format("Ouvrir la franchise n° %d", nextRebirths)
@@ -399,10 +409,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local tipBonus = math.floor((Config.getPrestigeTipMultiplier(perks) - 1) * 100 + 0.5)
 		local cookReduction = math.floor((1 - Config.getPrestigeCookTimeMultiplier(perks)) * 100 + 0.5)
 		local skin = Config.getPrestigeSignSkin(perks)
-		local skinText = if skin == "neonSign"
-			then "néon"
-			elseif skin == "goldSign" then "dorée"
-			else "standard"
+		local skinText = if skin == "neonSign" then "néon" elseif skin == "goldSign" then "dorée" else "standard"
 		bonusLabel.Text = string.format(
 			"Bonus permanents actuels : employés +%d %% · pourboires +%d %% · cuisson −%d %% · capital +%s € · enseigne %s",
 			employeeBonus,
@@ -481,7 +488,12 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 					)
 				else
 					NotificationController.show(
-						string.format("%s doit être au niveau %d (actuellement %d).", missing.label, missing.target, missing.current),
+						string.format(
+							"%s doit être au niveau %d (actuellement %d).",
+							missing.label,
+							missing.target,
+							missing.current
+						),
 						"error"
 					)
 				end
@@ -594,7 +606,9 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			return
 		end
 		local rebirths = if type(payload.rebirths) == "number" then math.max(0, math.floor(payload.rebirths)) else 0
-		local starsEarned = if type(payload.starsEarned) == "number" then math.max(0, math.floor(payload.starsEarned)) else 0
+		local starsEarned = if type(payload.starsEarned) == "number"
+			then math.max(0, math.floor(payload.starsEarned))
+			else 0
 		local multiplier = if type(payload.multiplier) == "number" then payload.multiplier else 1
 		local startCash = if type(payload.startCash) == "number" then math.max(0, math.floor(payload.startCash)) else 0
 		local plotCenter: Vector3? = nil

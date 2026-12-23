@@ -104,7 +104,6 @@ export type PlotData = {
 	ambianceSignature: string, -- pour ne pousser les attributs que quand l'ambiance change
 }
 
-
 ------------------------------------------------------------------------------
 -- État du serveur
 ------------------------------------------------------------------------------

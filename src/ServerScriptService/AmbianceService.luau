@@ -10,19 +10,21 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
-local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = Shared:WaitForChild("Remotes")
--- Bannière/son éphémères (payload < 400 octets) : perte sans conséquence.
-local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EventService = require(script.Parent:WaitForChild("EventService"))
 local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardService"))
 local GameState = require(script.Parent:WaitForChild("GameState"))
 local Lifecycle = require(script.Parent:WaitForChild("Lifecycle"))
+
+-- Bannière/son éphémères (payload < 400 octets) : perte sans conséquence.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 local AmbianceService = {}
 

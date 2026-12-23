@@ -13,18 +13,13 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
-local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = Shared:WaitForChild("Remotes")
--- Prestige / Rebirth : demande d'ouverture d'une nouvelle franchise et achat d'un perk.
-local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
-local RequestPrestigePerk = Remotes:WaitForChild("RequestPrestigePerk") :: RemoteEvent
--- État complet du prestige et célébration (serveur -> client).
-local PrestigeUpdate = Remotes:WaitForChild("PrestigeUpdate") :: RemoteEvent
-local PrestigeCelebration = Remotes:WaitForChild("PrestigeCelebration") :: RemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
 local GameState = require(script.Parent:WaitForChild("GameState"))
 local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
@@ -33,6 +28,13 @@ local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
+
+-- Prestige / Rebirth : demande d'ouverture d'une nouvelle franchise et achat d'un perk.
+local RequestPrestige = Remotes:WaitForChild("RequestPrestige") :: RemoteEvent
+local RequestPrestigePerk = Remotes:WaitForChild("RequestPrestigePerk") :: RemoteEvent
+-- État complet du prestige et célébration (serveur -> client).
+local PrestigeUpdate = Remotes:WaitForChild("PrestigeUpdate") :: RemoteEvent
+local PrestigeCelebration = Remotes:WaitForChild("PrestigeCelebration") :: RemoteEvent
 
 local PrestigeService = {}
 
@@ -117,7 +119,10 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 	if money.Value < cost then
 		return refusePrestige(
 			player,
-			string.format("Il manque %s € pour ouvrir une nouvelle franchise.", Config.formatMoney(cost - money.Value))
+			string.format(
+				"Il manque %s € pour ouvrir une nouvelle franchise.",
+				Config.formatMoney(cost - money.Value)
+			)
 		)
 	end
 	if not GameState.isPlayerNear(player, data.center, ServerConfig.PRESTIGE_REQUEST_DISTANCE) then
@@ -180,7 +185,10 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 		end
 		prestigeBusy[player] = nil
 		PrestigeService.sendPrestigeState(player)
-		return refusePrestige(player, "L'ouverture de la franchise a échoué. Ta pizzeria est conservée, réessaie dans un instant.")
+		return refusePrestige(
+			player,
+			"L'ouverture de la franchise a échoué. Ta pizzeria est conservée, réessaie dans un instant."
+		)
 	end
 
 	prestigeBusy[player] = nil

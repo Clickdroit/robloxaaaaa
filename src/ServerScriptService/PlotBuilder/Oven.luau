@@ -422,7 +422,12 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Tablette de cuisson en pierre sous la gueule du four.
-	resizePart(oven, "HearthLedge", Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1), origin + Vector3.new(0, 0.62, bz / 2 + 0.45))
+	resizePart(
+		oven,
+		"HearthLedge",
+		Vector3.new(4.8 + (tierIndex - 1) * 0.4, 0.32, 1.1),
+		origin + Vector3.new(0, 0.62, bz / 2 + 0.45)
+	)
 
 	-- Encadrement en pierre de la bouche du four.
 	local archZ = bz / 2 + 0.16
@@ -463,7 +468,12 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 	end
 
 	-- Lueur du foyer derrière la flamme.
-	resizePart(oven, "FireGlow", Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4), origin + Vector3.new(0, 1.18, frontZ + 0.06))
+	resizePart(
+		oven,
+		"FireGlow",
+		Vector3.new(tier.fireSize.X * 0.9, tier.fireSize.Y * 2.4, 0.4),
+		origin + Vector3.new(0, 1.18, frontZ + 0.06)
+	)
 
 	placePart(
 		oven,
@@ -566,13 +576,24 @@ function Oven.createOven(
 	domeMesh.MeshType = Enum.MeshType.Sphere
 	domeMesh.Parent = dome
 	decor("Chimney", Vector3.new(1.4, 3.0, 1.4), Vector3.new(1.6, 7.51, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
-	local opening = decor("Opening", Vector3.new(3.4, 2.4, 0.3), Vector3.new(0, 1.9, 3.6), COLOR_OPENING, Enum.Material.SmoothPlastic)
+	local opening = decor(
+		"Opening",
+		Vector3.new(3.4, 2.4, 0.3),
+		Vector3.new(0, 1.9, 3.6),
+		COLOR_OPENING,
+		Enum.Material.SmoothPlastic
+	)
 	local fire = decor("Fire", Vector3.new(2.4, 0.6, 0.2), Vector3.new(0, 1.05, 3.78), COLOR_FIRE, Enum.Material.Neon)
 
 	-- Liseré doré (4 côtés, caché au palier 1).
 	for _, trimName in { "Trim", "TrimBack", "TrimLeft", "TrimRight" } do
-		local trimPart =
-			decor(trimName, Vector3.new(8.2, 0.24, 0.2), Vector3.new(0, 4.45, 3.58), COLOR_TRIM_GOLD, Enum.Material.Neon)
+		local trimPart = decor(
+			trimName,
+			Vector3.new(8.2, 0.24, 0.2),
+			Vector3.new(0, 4.45, 3.58),
+			COLOR_TRIM_GOLD,
+			Enum.Material.Neon
+		)
 		trimPart.Transparency = 1
 	end
 
@@ -601,14 +622,44 @@ function Oven.createOven(
 
 	-- Éléments architecturaux coordonnés du four (décoratifs).
 	decor("Plinth", Vector3.new(8.5, 0.45, 7.5), Vector3.new(0, 0.225, 0), COLOR_PLINTH, Enum.Material.Slate)
-	decor("HearthLedge", Vector3.new(4.8, 0.32, 1.1), Vector3.new(0, 0.62, 3.95), COLOR_STONE_TRIM, Enum.Material.Marble)
-	decor("ArchLeft", Vector3.new(0.55, 2.7, 0.42), Vector3.new(-1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	decor("ArchRight", Vector3.new(0.55, 2.7, 0.42), Vector3.new(1.95, 1.95, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	decor("ArchTop", Vector3.new(4.45, 0.52, 0.48), Vector3.new(0, 3.32, 3.66), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor(
+		"HearthLedge",
+		Vector3.new(4.8, 0.32, 1.1),
+		Vector3.new(0, 0.62, 3.95),
+		COLOR_STONE_TRIM,
+		Enum.Material.Marble
+	)
+	decor(
+		"ArchLeft",
+		Vector3.new(0.55, 2.7, 0.42),
+		Vector3.new(-1.95, 1.95, 3.66),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	decor(
+		"ArchRight",
+		Vector3.new(0.55, 2.7, 0.42),
+		Vector3.new(1.95, 1.95, 3.66),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	decor(
+		"ArchTop",
+		Vector3.new(4.45, 0.52, 0.48),
+		Vector3.new(0, 3.32, 3.66),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 	decor("Keystone", Vector3.new(0.7, 0.72, 0.52), Vector3.new(0, 3.45, 3.74), COLOR_ACCENT_BRICK, Enum.Material.Brick)
 	-- Bandeau de pierre à la base, corniche sous le dôme et lueur du foyer.
 	decor("BaseBand", Vector3.new(8.12, 0.3, 7.12), Vector3.new(0, 0.62, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	decor("BaseCornice", Vector3.new(8.34, 0.34, 7.34), Vector3.new(0, 4.48, 0), COLOR_STONE_TRIM, Enum.Material.Concrete)
+	decor(
+		"BaseCornice",
+		Vector3.new(8.34, 0.34, 7.34),
+		Vector3.new(0, 4.48, 0),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
 	local fireGlow = decor(
 		"FireGlow",
 		Vector3.new(2.2, 1.4, 0.4),
@@ -671,11 +722,28 @@ function Oven.createOven(
 	)
 	crest.Transparency = 1
 
-	decor("ChimneyFlue", Vector3.new(1.85, 0.75, 1.85), Vector3.new(1.6, 6.46, -1.2), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	local chimneyCap =
-		decor("ChimneyCap", Vector3.new(2.05, 0.26, 2.05), Vector3.new(1.6, 9.46, -1.2), COLOR_PLINTH, Enum.Material.Slate)
+	decor(
+		"ChimneyFlue",
+		Vector3.new(1.85, 0.75, 1.85),
+		Vector3.new(1.6, 6.46, -1.2),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	local chimneyCap = decor(
+		"ChimneyCap",
+		Vector3.new(2.05, 0.26, 2.05),
+		Vector3.new(1.6, 9.46, -1.2),
+		COLOR_PLINTH,
+		Enum.Material.Slate
+	)
 	for i = 1, 4 do
-		decor("ChimneyStrut" .. i, Vector3.new(0.18, 0.44, 0.18), Vector3.new(1.6, 9.24, -1.2), COLOR_OVEN_DARK, Enum.Material.Brick)
+		decor(
+			"ChimneyStrut" .. i,
+			Vector3.new(0.18, 0.44, 0.18),
+			Vector3.new(1.6, 9.24, -1.2),
+			COLOR_OVEN_DARK,
+			Enum.Material.Brick
+		)
 	end
 
 	-- Pelle à pizza en bois appuyée sur le côté gauche.
@@ -815,7 +883,7 @@ function Oven.createOven(
 	-- Enseigne BillboardGui (toujours lisible au-dessus du four).
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "Sign"
-	billboard.Size = UDim2.new(12, 0, 3, 0)
+	billboard.Size = UDim2.fromScale(12, 3)
 	billboard.StudsOffset = Vector3.new(0, 6.6, 0)
 	billboard.AlwaysOnTop = true
 	billboard.MaxDistance = 120

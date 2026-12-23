@@ -263,6 +263,9 @@ function EffectsController.flash(color: Color3, strength: number?)
 			frame = newFrame
 			flashFrame = newFrame
 		end
+		if not frame then
+			return
+		end
 		if flashTween then
 			flashTween:Cancel()
 			flashTween = nil
@@ -416,7 +419,11 @@ function EffectsController.prestigeCelebrate(plotCenter: Vector3?, rebirths: num
 		EffectsController.burst(burstPos + Vector3.new(7, 2, -3), "prestige")
 	end)
 	EffectsController.flash(COLOR_GOLD, 0.45)
-	EffectsController.floatText(burstPos + Vector3.new(0, 3.2, 0), string.format("★ Prestige %d ★", rebirths), COLOR_GOLD)
+	EffectsController.floatText(
+		burstPos + Vector3.new(0, 3.2, 0),
+		string.format("★ Prestige %d ★", rebirths),
+		COLOR_GOLD
+	)
 	if starsEarned > 0 then
 		EffectsController.floatText(
 			burstPos + Vector3.new(0, 3.9, 0),

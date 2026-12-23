@@ -136,7 +136,7 @@ local function getWidget(hud: ScreenGui): Widget
 		local label = Instance.new("TextLabel")
 		label.Name = "Line" .. index
 		label.Size = UDim2.new(1, -24, 0, style.height)
-		label.Position = UDim2.new(0, 12, 0, style.y)
+		label.Position = UDim2.fromOffset(12, style.y)
 		label.BackgroundTransparency = 1
 		label.TextColor3 = style.color
 		label.Font = style.font
@@ -218,11 +218,7 @@ function PrestigeCelebrationView.play(
 	trackTween(w, TweenService:Create(stroke, TweenInfo.new(0.3), { Transparency = 0.15 }))
 	trackTween(
 		w,
-		TweenService:Create(
-			scale,
-			TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-			{ Scale = 1 }
-		)
+		TweenService:Create(scale, TweenInfo.new(0.42, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
 	)
 
 	-- Sortie différée : fondu inverse puis retour à l'état caché (le widget reste réutilisable).

@@ -12,14 +12,13 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
-local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = Shared:WaitForChild("Remotes")
-local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
-local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
@@ -32,6 +31,9 @@ local GameState = require(script.Parent:WaitForChild("GameState"))
 local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
+
+local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
+local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
 
 -- Rappels fournis par le bootstrap pour éviter les dépendances circulaires.
 export type Hooks = {
@@ -111,7 +113,8 @@ function EconomyService.loadProfile(player: Player): boolean
 		LeaderboardService.loadPlayer(player, saved.stats)
 	else
 		-- Chargement impossible : le joueur peut jouer, mais sa partie ne sera pas sauvegardée.
-		GameState.upgradesByPlayer[player] = { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
+		GameState.upgradesByPlayer[player] =
+			{ oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
 		GameState.employeesByPlayer[player] = { chef = 0, serveur = 0 }
 		GameState.recipesByPlayer[player] = GameState.makeDefaultRecipes()
 		GameState.prestigeByPlayer[player] = { rebirths = 0, stars = 0, perks = {} }
@@ -166,7 +169,10 @@ function EconomyService.refreshPlayer(player: Player)
 	local prestige = GameState.getPrestige(player)
 	player:SetAttribute("Rebirths", prestige.rebirths)
 	player:SetAttribute("PrestigeStars", prestige.stars)
-	player:SetAttribute("PrestigeMultiplier", math.floor(Config.getPrestigeRevenueMultiplier(prestige.rebirths) * 100 + 0.5))
+	player:SetAttribute(
+		"PrestigeMultiplier",
+		math.floor(Config.getPrestigeRevenueMultiplier(prestige.rebirths) * 100 + 0.5)
+	)
 	for _, perkId in Config.PRESTIGE_PERK_IDS do
 		player:SetAttribute("Perk_" .. perkId, Config.getPrestigePerkLevel(prestige.perks, perkId))
 	end

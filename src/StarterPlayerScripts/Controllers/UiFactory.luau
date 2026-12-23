@@ -79,13 +79,7 @@ function UiFactory.rowLabel(
 end
 
 -- Bouton de ligne : même gabarit que les autres panneaux (coins arrondis, texte 9 à 13).
-function UiFactory.rowButton(
-	parent: Instance,
-	name: string,
-	order: number,
-	height: number,
-	text: string?
-): TextButton
+function UiFactory.rowButton(parent: Instance, name: string, order: number, height: number, text: string?): TextButton
 	local button = Instance.new("TextButton")
 	button.Name = name
 	button.LayoutOrder = order

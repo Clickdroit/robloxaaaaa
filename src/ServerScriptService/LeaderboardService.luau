@@ -119,7 +119,7 @@ local function refreshRatingAttributes(player: Player)
 	local combined = ServerConfig.getCombinedRating(stats.ratingSum, stats.ratingCount, ambianceStars)
 	-- Bonus total de pourboires (avis × ambiance) : c'est celui affiché au joueur.
 	local totalBonus = ServerConfig.getReputationMultiplier(stats.ratingSum, stats.ratingCount)
-		* ServerConfig.getAmbianceTipMultiplier(score)
+			* ServerConfig.getAmbianceTipMultiplier(score)
 		- 1
 	local ambianceTipBonus = ServerConfig.getAmbianceTipMultiplier(score) - 1
 	player:SetAttribute("Rating", math.floor(combined * 10 + 0.5) / 10)
@@ -219,9 +219,12 @@ end
 
 -- Résumé de la réputation d'une pizzeria : note globale, nombre d'avis, note d'ambiance
 -- et bonus de pourboires total (avis + ambiance) en %.
-function LeaderboardService.getReputationInfo(
-	player: Player
-): { average: number, count: number, bonusPercent: number, ambianceStars: number }
+function LeaderboardService.getReputationInfo(player: Player): {
+	average: number,
+	count: number,
+	bonusPercent: number,
+	ambianceStars: number,
+}
 	local stats = statsByPlayer[player]
 	if not stats then
 		return { average = 0, count = 0, bonusPercent = 0, ambianceStars = 0 }
@@ -374,8 +377,7 @@ local function updateBoard(payload: BoardPayload)
 		if prestigeLabel then
 			local entry = payload.byPrestige[index]
 			if entry then
-				prestigeLabel.Text =
-					string.format("%d. %s — ★ %d Rebirth", index, entry.name, entry.rebirths)
+				prestigeLabel.Text = string.format("%d. %s — ★ %d Rebirth", index, entry.name, entry.rebirths)
 			else
 				prestigeLabel.Text = "—"
 			end
@@ -577,9 +579,7 @@ end
 
 -- Le nouveau classement est-il identique au cache (sans tenir compte de l'heure) ?
 local function samePayload(a: BoardPayload, b: BoardPayload): boolean
-	return sameTop(a.byRevenue, b.byRevenue)
-		and sameTop(a.byRating, b.byRating)
-		and sameTop(a.byPrestige, b.byPrestige)
+	return sameTop(a.byRevenue, b.byRevenue) and sameTop(a.byRating, b.byRating) and sameTop(a.byPrestige, b.byPrestige)
 end
 
 -- Recalcule le classement. Le cache lastPayload sert de référence : si rien n'a changé,

@@ -492,14 +492,8 @@ local function createWallLantern(
 		Enum.Material.Metal
 	)
 	local glassPos = pos + outDir * 0.52 + Vector3.new(0, -0.22, 0)
-	local glass = createPart(
-		model,
-		"Globe",
-		Vector3.new(0.55, 0.7, 0.55),
-		glassPos,
-		COLOR_WARM_LAMP,
-		Enum.Material.Neon
-	)
+	local glass =
+		createPart(model, "Globe", Vector3.new(0.55, 0.7, 0.55), glassPos, COLOR_WARM_LAMP, Enum.Material.Neon)
 	createPart(
 		model,
 		"Cap",

@@ -76,7 +76,11 @@ local function startRush()
 	EventNotice:FireAllClients(
 		"rush",
 		string.format("%s !", ev.rushName),
-		string.format("Pourboires ×%s pendant %s !", ev.rushTipMultiplier, formatDuration(ev.rushDurationSeconds)),
+		string.format(
+			"Pourboires ×%s pendant %s !",
+			tostring(ev.rushTipMultiplier),
+			formatDuration(ev.rushDurationSeconds)
+		),
 		ev.rushDurationSeconds
 	)
 end
@@ -108,8 +112,8 @@ local function startVipNight()
 		string.format("%s !", ev.vipNightName),
 		string.format(
 			"Clients VIP ×%s et pourboires ×%s pendant %s !",
-			ev.vipChanceMultiplier,
-			ev.vipTipMultiplier,
+			tostring(ev.vipChanceMultiplier),
+			tostring(ev.vipTipMultiplier),
 			formatDuration(ev.vipDurationSeconds)
 		),
 		ev.vipDurationSeconds

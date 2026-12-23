@@ -1412,7 +1412,8 @@ function CustomerService.createSession(plotModel: Model, center: Vector3, hooks:
 		customers = {},
 		orders = orders,
 		nextTicketId = 0,
-		nextSpawnAt = os.clock() + math.min(ServerConfig.CUSTOMER_FIRST_SPAWN_DELAY, ServerConfig.EARLY_FIRST_CLIENT_DELAY),
+		nextSpawnAt = os.clock()
+			+ math.min(ServerConfig.CUSTOMER_FIRST_SPAWN_DELAY, ServerConfig.EARLY_FIRST_CLIENT_DELAY),
 		spawnInterval = ServerConfig.CUSTOMER_SPAWN_INTERVAL,
 		vipChance = ServerConfig.VIP_CHANCE,
 		alive = true,

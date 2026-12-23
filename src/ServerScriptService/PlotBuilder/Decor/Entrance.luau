@@ -68,12 +68,42 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 		local tag = if side < 0 then "W" else "E"
 		local px = side * 5.0
 		-- Pilier d'entrée en briques avec socle et chapiteau pierre.
-		solid("GatePlinth" .. tag, Vector3.new(1.65, 0.55, 1.65), Vector3.new(px, PLOT_TOP + 0.275, pierZ), COLOR_PLINTH, Enum.Material.Slate)
-		solid("GatePier" .. tag, Vector3.new(1.3, 6.7, 1.3), Vector3.new(px, PLOT_TOP + 3.9, pierZ), COLOR_WALL_BRICK, Enum.Material.Brick)
-		part("GateBand" .. tag, Vector3.new(1.5, 0.28, 1.5), Vector3.new(px, PLOT_TOP + 5.6, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
-		part("GateCap" .. tag, Vector3.new(1.72, 0.36, 1.72), Vector3.new(px, PLOT_TOP + 7.42, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		solid(
+			"GatePlinth" .. tag,
+			Vector3.new(1.65, 0.55, 1.65),
+			Vector3.new(px, PLOT_TOP + 0.275, pierZ),
+			COLOR_PLINTH,
+			Enum.Material.Slate
+		)
+		solid(
+			"GatePier" .. tag,
+			Vector3.new(1.3, 6.7, 1.3),
+			Vector3.new(px, PLOT_TOP + 3.9, pierZ),
+			COLOR_WALL_BRICK,
+			Enum.Material.Brick
+		)
+		part(
+			"GateBand" .. tag,
+			Vector3.new(1.5, 0.28, 1.5),
+			Vector3.new(px, PLOT_TOP + 5.6, pierZ),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete
+		)
+		part(
+			"GateCap" .. tag,
+			Vector3.new(1.72, 0.36, 1.72),
+			Vector3.new(px, PLOT_TOP + 7.42, pierZ),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete
+		)
 		-- Collier de pierre à la base du pilier et boule de couronnement.
-		part("GateCollar" .. tag, Vector3.new(1.44, 0.24, 1.44), Vector3.new(px, PLOT_TOP + 1.05, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
+		part(
+			"GateCollar" .. tag,
+			Vector3.new(1.44, 0.24, 1.44),
+			Vector3.new(px, PLOT_TOP + 1.05, pierZ),
+			COLOR_STONE_TRIM,
+			Enum.Material.Concrete
+		)
 		part(
 			"GateFinial" .. tag,
 			Vector3.new(0.5, 0.5, 0.5),
@@ -125,7 +155,13 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 
 		-- Jardinière en briques strictement à l'INTÉRIEUR de la parcelle (z = 14,3).
 		local planterX = side * 9.8
-		solid("PlanterBox" .. tag, Vector3.new(3.6, 1.0, 1.35), Vector3.new(planterX, PLOT_TOP + 0.5, 14.35), COLOR_WALL_BRICK, Enum.Material.Brick)
+		solid(
+			"PlanterBox" .. tag,
+			Vector3.new(3.6, 1.0, 1.35),
+			Vector3.new(planterX, PLOT_TOP + 0.5, 14.35),
+			COLOR_WALL_BRICK,
+			Enum.Material.Brick
+		)
 		part(
 			"PlanterSoil" .. tag,
 			Vector3.new(3.2, 0.2, 1.0),
@@ -133,7 +169,13 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 			Color3.fromRGB(78, 56, 38),
 			Enum.Material.Slate
 		)
-		part("PlanterHedge" .. tag, Vector3.new(3.1, 0.95, 1.05), Vector3.new(planterX, PLOT_TOP + 1.48, 14.35), COLOR_FOLIAGE_A, Enum.Material.Grass)
+		part(
+			"PlanterHedge" .. tag,
+			Vector3.new(3.1, 0.95, 1.05),
+			Vector3.new(planterX, PLOT_TOP + 1.48, 14.35),
+			COLOR_FOLIAGE_A,
+			Enum.Material.Grass
+		)
 		for f = -2, 2 do
 			local flowerColor = if f == 0
 				then COLOR_LEMON
@@ -152,9 +194,30 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 		-- Petit citronnier en pot terre cuite dans chaque coin avant intérieur (décor).
 		local potX = side * 13.4
 		local potZ = 13.4
-		cyl("LemonPot" .. tag, 1.6, 1.3, Vector3.new(potX, PLOT_TOP + 0.65, potZ), COLOR_ACCENT_BRICK, Enum.Material.Brick)
-		cyl("LemonPotRim" .. tag, 1.85, 0.25, Vector3.new(potX, PLOT_TOP + 1.32, potZ), COLOR_ACCENT_BRICK, Enum.Material.Brick)
-		cyl("LemonTrunk" .. tag, 0.34, 2.2, Vector3.new(potX, PLOT_TOP + 2.3, potZ), COLOR_WOOD_DARK, Enum.Material.Wood)
+		cyl(
+			"LemonPot" .. tag,
+			1.6,
+			1.3,
+			Vector3.new(potX, PLOT_TOP + 0.65, potZ),
+			COLOR_ACCENT_BRICK,
+			Enum.Material.Brick
+		)
+		cyl(
+			"LemonPotRim" .. tag,
+			1.85,
+			0.25,
+			Vector3.new(potX, PLOT_TOP + 1.32, potZ),
+			COLOR_ACCENT_BRICK,
+			Enum.Material.Brick
+		)
+		cyl(
+			"LemonTrunk" .. tag,
+			0.34,
+			2.2,
+			Vector3.new(potX, PLOT_TOP + 2.3, potZ),
+			COLOR_WOOD_DARK,
+			Enum.Material.Wood
+		)
 		part(
 			"LemonCrown" .. tag,
 			Vector3.new(2.1, 2.1, 2.1),
@@ -194,8 +257,20 @@ function Entrance.buildEntranceGate(plot: Model, center: Vector3)
 		COLOR_SIGN,
 		Enum.Material.WoodPlanks
 	)
-	part("EntranceSignTop", Vector3.new(9.1, 0.22, 0.62), Vector3.new(0, PLOT_TOP + 8.0, pierZ), COLOR_STONE_TRIM, Enum.Material.Concrete)
-	part("EntranceSignBottom", Vector3.new(9.1, 0.2, 0.58), Vector3.new(0, PLOT_TOP + 6.5, pierZ), COLOR_IRON, Enum.Material.Metal)
+	part(
+		"EntranceSignTop",
+		Vector3.new(9.1, 0.22, 0.62),
+		Vector3.new(0, PLOT_TOP + 8.0, pierZ),
+		COLOR_STONE_TRIM,
+		Enum.Material.Concrete
+	)
+	part(
+		"EntranceSignBottom",
+		Vector3.new(9.1, 0.2, 0.58),
+		Vector3.new(0, PLOT_TOP + 6.5, pierZ),
+		COLOR_IRON,
+		Enum.Material.Metal
+	)
 	Common.addSurfaceText(
 		signBeam,
 		Enum.NormalId.Front,

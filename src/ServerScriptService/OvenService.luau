@@ -10,14 +10,13 @@
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
-local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
+local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = Shared:WaitForChild("Remotes")
--- Effets éphémères : payload < 80 octets, une perte ne change jamais l'état du jeu.
-local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
 
+-- Tous les require() sont regroupés ici, avant les RemoteEvents.
+local Config = require(Shared:WaitForChild("Config"))
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
@@ -27,6 +26,9 @@ local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardServic
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local GameState = require(script.Parent:WaitForChild("GameState"))
 local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
+
+-- Effets éphémères : payload < 80 octets, une perte ne change jamais l'état du jeu.
+local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
 
 local OvenService = {}
 
@@ -651,8 +653,11 @@ function OvenService.startCookingLoop()
 						end
 					else
 						-- Le bandeau du four affiche le temps restant.
-						local text =
-							string.format("Cuisson : %s · %s", job.order.name, Config.formatInterval(job.remainingTenths))
+						local text = string.format(
+							"Cuisson : %s · %s",
+							job.order.name,
+							Config.formatInterval(job.remainingTenths)
+						)
 						if data.statusLabel.Text ~= text then
 							data.statusLabel.Text = text
 						end
