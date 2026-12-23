@@ -48,6 +48,7 @@ export type Prestige = {
 export type ReadyPizza = {
 	ticketId: number, -- numéro du client à servir
 	order: Config.Order, -- commande correspondante
+	readyAt: number, -- os.clock() de sortie du four (bonus « Pizza chaude »)
 }
 
 -- Cuisson en cours dans le four d'une parcelle.
@@ -64,6 +65,9 @@ export type PendingPayment = {
 	price: number, -- prix de la commande (pour les effets côté client)
 	tip: number, -- pourboire (pour les effets côté client)
 	vip: boolean, -- client VIP (effets dorés côté client)
+	badge: string, -- libellé du bonus (« Service éclair », « Pizza chaude », « Critique »…)
+	fast: boolean, -- service éclair réussi (quête « fast »)
+	duringEvent: boolean, -- client servi pendant un événement (quête « rush »)
 }
 
 -- Table salie par un client (assiettes à débarrasser) : baisse la propreté tant qu'elle reste là.

@@ -286,8 +286,9 @@ end
 local bounceTweens: { [GuiObject]: Tween } = {}
 
 -- Fait rebondir un bouton (ou tout objet d'interface) quand on appuie dessus.
+-- strength (1 par défaut) amplifie le rebond : un gros gain fait sauter le badge plus fort.
 -- Le UIScale ne change pas la mise en page des autres éléments.
-function EffectsController.bounce(object: GuiObject)
+function EffectsController.bounce(object: GuiObject, strength: number?)
 	task.spawn(function()
 		local previous = bounceTweens[object]
 		if previous then
@@ -306,11 +307,14 @@ function EffectsController.bounce(object: GuiObject)
 			uiScale.Parent = object
 		end
 
-		uiScale.Scale = 0.9
+		local power = math.clamp(strength or 1, 0.5, 1.8)
+		local peak = 1 + 0.07 * power
+		local dip = 1 - 0.06 * power
+		uiScale.Scale = dip
 		local upTween = TweenService:Create(
 			uiScale,
 			TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{ Scale = 1.07 }
+			{ Scale = peak }
 		)
 		bounceTweens[object] = upTween
 		upTween:Play()
@@ -321,6 +325,51 @@ function EffectsController.bounce(object: GuiObject)
 			local downTween = TweenService:Create(
 				uiScale,
 				TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+				{ Scale = 1 }
+			)
+			bounceTweens[object] = downTween
+			downTween:Play()
+			downTween.Completed:Once(function()
+				if bounceTweens[object] == downTween then
+					bounceTweens[object] = nil
+				end
+			end)
+		end)
+	end)
+end
+
+-- Petite pulsation d'un texte (note, compteur) : gonfle puis revient, sans déplacer la mise en page.
+function EffectsController.pulse(object: GuiObject)
+	task.spawn(function()
+		local previous = bounceTweens[object]
+		if previous then
+			previous:Cancel()
+			bounceTweens[object] = nil
+		end
+		local existing = object:FindFirstChild("BounceScale")
+		local uiScale: UIScale
+		if existing and existing:IsA("UIScale") then
+			uiScale = existing
+		else
+			uiScale = Instance.new("UIScale")
+			uiScale.Name = "BounceScale"
+			uiScale.Scale = 1
+			uiScale.Parent = object
+		end
+		local upTween = TweenService:Create(
+			uiScale,
+			TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+			{ Scale = 1.08 }
+		)
+		bounceTweens[object] = upTween
+		upTween:Play()
+		upTween.Completed:Once(function()
+			if bounceTweens[object] ~= upTween then
+				return
+			end
+			local downTween = TweenService:Create(
+				uiScale,
+				TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
 				{ Scale = 1 }
 			)
 			bounceTweens[object] = downTween
@@ -369,8 +418,17 @@ function EffectsController.onPizzaReady()
 	EffectsController.floatText(position + Vector3.new(0, 1.6, 0), "Pizza prête !", COLOR_TIP)
 end
 
--- Effets quand un client paie : texte "+45 € !", pourboire éventuel et particules.
-function EffectsController.onSale(position: Vector3, amount: number, tip: number, vip: boolean)
+-- Effets quand un client paie : texte "+45 € !", pourboire éventuel, bonus et particules.
+-- badge : libellé serveur facultatif (« Service éclair », « Pizza chaude », « Critique conquis ×3 »…).
+-- price : facture de base (sert à repérer un gros pourboire).
+function EffectsController.onSale(
+	position: Vector3,
+	amount: number,
+	tip: number,
+	vip: boolean,
+	badge: string?,
+	price: number?
+)
 	local top = position + Vector3.new(0, 2.6, 0)
 	local mainColor = if vip then COLOR_GOLD else COLOR_GAIN
 	local amountText = string.format("+%s € !", Config.formatMoney(amount))
@@ -378,10 +436,32 @@ function EffectsController.onSale(position: Vector3, amount: number, tip: number
 		amountText = "★ " .. amountText
 	end
 	EffectsController.floatText(top, amountText, mainColor)
+	local delay = 0
 	if tip > 0 then
-		EffectsController.floatText(top, string.format("Pourboire +%s € !", Config.formatMoney(tip)), COLOR_TIP, 0.3)
+		delay += 0.3
+		local bigTip = tip >= math.max(12, (price or 0) * 0.6)
+		if bigTip then
+			EffectsController.floatText(
+				top,
+				string.format("Gros pourboire +%s € !", Config.formatMoney(tip)),
+				COLOR_GOLD,
+				delay
+			)
+		else
+			EffectsController.floatText(
+				top,
+				string.format("Pourboire +%s € !", Config.formatMoney(tip)),
+				COLOR_TIP,
+				delay
+			)
+		end
 	end
-	EffectsController.burst(position + Vector3.new(0, 1.6, 0), "payment")
+	if badge and badge ~= "" then
+		delay += 0.3
+		EffectsController.floatText(top, badge .. " !", COLOR_CYAN, delay)
+	end
+	-- Un client VIP ou un critique déclenche la grosse gerbe dorée ; sinon la gerbe normale.
+	EffectsController.burst(position + Vector3.new(0, 1.6, 0), if vip then "reward" else "payment")
 end
 
 local function getPlayerRootPosition(): Vector3?

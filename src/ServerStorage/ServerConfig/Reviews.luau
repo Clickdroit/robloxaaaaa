@@ -8,10 +8,15 @@
 local Reviews = {}
 
 -- Paramètres serveur des avis et de la réputation.
-Reviews.TIP_BONUS_MAX = 0.15 -- bonus maximal de pourboires (+15 %) pour une note moyenne de 5 étoiles
+Reviews.TIP_BONUS_MAX = 0.25 -- bonus maximal de pourboires (+25 %) pour une note moyenne de 5 étoiles
 Reviews.TIP_BASE_STARS = 3 -- en dessous de 3 étoiles de moyenne : aucun bonus
 Reviews.MAX_STARS = 5 -- nombre maximal d'étoiles d'une note
 Reviews.AMBIANCE_WEIGHT = 2 -- poids de la note d'ambiance (en « avis virtuels ») dans la note globale
+-- Bonus de chance VIP selon la note globale (avis + ambiance) :
+-- en dessous de 4,0 étoiles : ×1 ; à 4,5 étoiles et plus : ×1,6 (plafonné).
+Reviews.VIP_RATING_MIN = 4.0
+Reviews.VIP_RATING_MAX = 4.5
+Reviews.VIP_RATING_MAX_BONUS = 0.6
 Reviews.LEADERBOARD_REFRESH_SECONDS = 10 -- le classement du serveur est recalculé toutes les 10 secondes
 Reviews.LEADERBOARD_MAX_NAME_LENGTH = 20 -- longueur maximale d'un pseudo affiché
 
@@ -54,9 +59,20 @@ function Reviews.getReputationBonus(ratingSum: number, ratingCount: number): num
 	return ratio * Reviews.TIP_BONUS_MAX
 end
 
--- Multiplicateur de pourboires dû à la réputation (1 = aucun bonus, 1,15 = +15 %).
+-- Multiplicateur de pourboires dû à la réputation (1 = aucun bonus, 1,25 = +25 %).
 function Reviews.getReputationMultiplier(ratingSum: number, ratingCount: number): number
 	return 1 + Reviews.getReputationBonus(ratingSum, ratingCount)
+end
+
+-- Multiplicateur de chance VIP selon la note globale (1 en dessous de 4,0 étoiles,
+-- jusqu'à 1,6 à partir de 4,5 étoiles). Une bonne note attire donc plus de clients VIP.
+function Reviews.getRatingVipFactor(combinedRating: number): number
+	local span = Reviews.VIP_RATING_MAX - Reviews.VIP_RATING_MIN
+	if span <= 0 then
+		return 1 + Reviews.VIP_RATING_MAX_BONUS
+	end
+	local ratio = math.clamp((combinedRating - Reviews.VIP_RATING_MIN) / span, 0, 1)
+	return 1 + ratio * Reviews.VIP_RATING_MAX_BONUS
 end
 
 -- Étoiles lisibles : 4 -> "★★★★☆".

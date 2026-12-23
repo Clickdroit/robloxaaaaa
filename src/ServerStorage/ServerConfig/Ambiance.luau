@@ -113,7 +113,7 @@ function Ambiance.getCustomerSpawnInterval(ambianceScore: number, openingRush: b
 	return math.clamp(interval, a.spawnIntervalMin, a.spawnIntervalMax)
 end
 
--- Probabilité qu'un nouveau client soit VIP : base × ambiance × événement (Soirée VIP).
+-- Probabilité qu'un nouveau client soit VIP : base × ambiance × événement (Heure VIP) × note.
 function Ambiance.getVipChance(ambianceScore: number, eventFactor: number?): number
 	local a = Ambiance.Ambiance
 	local t = math.clamp(ambianceScore, 0, 1)

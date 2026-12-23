@@ -5,7 +5,7 @@
 	Le dossier ServerConfig/ est découpé en modules thématiques :
 	- Security : seuils anti-triche, distances, délais anti-spam et plafonds ;
 	- Customers : patience, apparition, VIP, déplacement, repas, pourboire de base, début de partie ;
-	- Events : Rush du Midi, Critique Culinaire, Soirée VIP ;
+	- Events : Rush du Midi, Critique Gastronomique, Heure VIP ;
 	- Monetization : Gamepasses, Developer Products et Rush Hour ;
 	- Ambiance : propreté, déco, vitesse de service et multiplicateurs ;
 	- Quests : liste des quêtes, textes et tirage des quêtes du jour ;
@@ -58,7 +58,14 @@ ServerConfig.REVIEW_MAX_HISTORY = Security.REVIEW_MAX_HISTORY
 ServerConfig.CUSTOMER_PATIENCE = Customers.CUSTOMER_PATIENCE
 ServerConfig.CUSTOMER_EAT_TIME = Customers.CUSTOMER_EAT_TIME
 ServerConfig.ORDER_MAX_TIP = Customers.ORDER_MAX_TIP
+ServerConfig.ORDER_TIP_RATE = Customers.ORDER_TIP_RATE
 ServerConfig.VIP_CHANCE = Customers.VIP_CHANCE
+ServerConfig.VIP_PAY_MULTIPLIER = Customers.VIP_PAY_MULTIPLIER
+ServerConfig.VIP_TIP_MULTIPLIER = Customers.VIP_TIP_MULTIPLIER
+ServerConfig.MANUAL_FAST_THRESHOLD = Customers.MANUAL_FAST_THRESHOLD
+ServerConfig.MANUAL_FAST_TIP_BONUS = Customers.MANUAL_FAST_TIP_BONUS
+ServerConfig.HOT_PIZZA_WINDOW_SECONDS = Customers.HOT_PIZZA_WINDOW_SECONDS
+ServerConfig.HOT_PIZZA_PRICE_BONUS = Customers.HOT_PIZZA_PRICE_BONUS
 ServerConfig.CUSTOMER_FIRST_SPAWN_DELAY = Customers.CUSTOMER_FIRST_SPAWN_DELAY
 ServerConfig.CUSTOMER_SPAWN_INTERVAL = Customers.CUSTOMER_SPAWN_INTERVAL
 ServerConfig.CUSTOMER_WALK_SPEED = Customers.CUSTOMER_WALK_SPEED
@@ -119,6 +126,9 @@ ServerConfig.REVIEW_TIP_BONUS_MAX = Reviews.TIP_BONUS_MAX
 ServerConfig.REVIEW_TIP_BASE_STARS = Reviews.TIP_BASE_STARS
 ServerConfig.REVIEW_MAX_STARS = Reviews.MAX_STARS
 ServerConfig.REVIEW_AMBIANCE_WEIGHT = Reviews.AMBIANCE_WEIGHT
+ServerConfig.REVIEW_VIP_RATING_MIN = Reviews.VIP_RATING_MIN
+ServerConfig.REVIEW_VIP_RATING_MAX = Reviews.VIP_RATING_MAX
+ServerConfig.getRatingVipFactor = Reviews.getRatingVipFactor
 ServerConfig.LEADERBOARD_REFRESH_SECONDS = Reviews.LEADERBOARD_REFRESH_SECONDS
 ServerConfig.LEADERBOARD_MAX_NAME_LENGTH = Reviews.LEADERBOARD_MAX_NAME_LENGTH
 ServerConfig.getAverageRating = Reviews.getAverageRating

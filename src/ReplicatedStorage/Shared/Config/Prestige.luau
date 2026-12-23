@@ -114,11 +114,46 @@ Prestige.PRESTIGE_PERKS = {
 Prestige.PRESTIGE_PERK_IDS =
 	{ "employeeSpeed", "vipTips", "cookSpeed", "headStart", "goldSign", "neonSign" } :: { string }
 
+-- Ordre d'affichage des prérequis d'amélioration (partagé serveur + client).
+Prestige.REQUIREMENT_IDS = { "oven", "counter", "display", "ovenSpeed", "terrace", "tips" } :: { string }
+
 -- Cash à réunir (en plus des améliorations clés) pour le Rebirth suivant.
 function Prestige.getPrestigeCost(rebirths: number): number
 	local r = math.clamp(math.floor(rebirths), 0, Prestige.Prestige.MAX_REBIRTHS)
 	local cost = Prestige.Prestige.BASE_COST * Prestige.Prestige.COST_GROWTH ^ r
 	return math.min(math.floor(cost + 0.5), Economy.MAX_MONEY)
+end
+
+-- Progression (0 à 1) vers le prochain Prestige : moyenne de l'avancement des 6 améliorations
+-- clés et du cash requis. Sert à la barre de progression du HUD (le serveur reste seul juge).
+-- upgrades : table { oven = niveau, counter = niveau, ... }.
+function Prestige.getPrestigeProgress(upgrades: { [string]: number }, money: number, rebirths: number): number
+	if rebirths >= Prestige.Prestige.MAX_REBIRTHS then
+		return 1
+	end
+	local reqs = Prestige.Prestige.REQUIREMENTS
+	local total = 0
+	local count = 0
+	for _, key in Prestige.REQUIREMENT_IDS do
+		local target = reqs[key]
+		if target and target > 0 then
+			local current = upgrades[key]
+			if type(current) ~= "number" then
+				current = 1
+			end
+			total += math.clamp(current / target, 0, 1)
+			count += 1
+		end
+	end
+	local cost = Prestige.getPrestigeCost(rebirths)
+	if cost > 0 then
+		total += math.clamp(money / cost, 0, 1)
+		count += 1
+	end
+	if count <= 0 then
+		return 1
+	end
+	return math.clamp(total / count, 0, 1)
 end
 
 -- Multiplicateur de revenus permanent (pizzas servies) pour un nombre de Rebirths.

@@ -5,7 +5,8 @@
 	- affiche les données décidées par le serveur (argent, niveaux, pizzas prêtes, commandes) ;
 	- transmet les demandes d'amélioration (RequestUpgrade) ;
 	- écoute SaleCompleted (message serveur -> client) pour les effets de paiement ;
-	- écoute EventNotice (Rush du Midi, Critique Culinaire) pour afficher les bannières ;
+	- écoute EventNotice (Rush du Midi, Heure VIP, Critique Gastronomique) pour afficher les bannières
+	  et le compte à rebours de l'événement en cours ;
 	- laisse RetentionController gérer les récompenses quotidiennes, les quêtes, le classement
 	  du serveur et les avis des visiteurs.
 
@@ -52,7 +53,9 @@ local moneyBadge = moneyLabel:WaitForChild("MoneyBadge") :: Frame
 local divider = card:WaitForChild("Divider") :: Frame
 local eventLabel = card:WaitForChild("EventLabel") :: TextLabel
 local guideLabel = card:WaitForChild("GuideLabel") :: TextLabel
+local ratingLabel = card:WaitForChild("RatingLabel") :: TextLabel
 local readyLabel = card:WaitForChild("ReadyLabel") :: TextLabel
+local shopButton = card:WaitForChild("ShopButton") :: TextButton
 local prestigeButton = card:WaitForChild("PrestigeButton") :: TextButton
 local saveWarningLabel = card:WaitForChild("SaveWarningLabel") :: TextLabel
 local upgradeOvenButton = card:WaitForChild("UpgradeOvenButton") :: TextButton
@@ -71,7 +74,12 @@ local upgradeButtons: { [string]: TextButton } = {
 -- Démarrage des contrôleurs : sons, bannières, guide visuel.
 AudioController.init()
 NotificationController.init(hud)
-OnboardingController.init(upgradeButtons, guideLabel)
+OnboardingController.init({
+	oven = upgradeOvenButton,
+	counter = upgradeCounterButton,
+	display = upgradeDisplayButton,
+	shop = shopButton,
+}, guideLabel)
 -- PNJ (clients et employés) : états de Humanoid désactivés et animation locale près de la caméra.
 NpcController.init()
 
@@ -109,6 +117,14 @@ local isCompact = false
 -- Couleurs et animation du popup d'argent.
 local COLOR_POPUP_GAIN = Color3.fromRGB(102, 230, 115)
 local COLOR_POPUP_SPEND = Color3.fromRGB(240, 95, 85)
+-- Couleurs de la ligne de note (étoiles, service, propreté, décor).
+local COLOR_RATING_GOOD = Color3.fromRGB(255, 214, 120)
+local COLOR_RATING_LOW = Color3.fromRGB(244, 148, 120)
+local COLOR_RATING_GOLD = Color3.fromRGB(255, 224, 110)
+
+-- Seuils de la note globale : au-dessus de 4,5 ★, clients VIP plus fréquents et pourboires renforcés.
+local RATING_HIGH_THRESHOLD = 4.5
+local RATING_OK_THRESHOLD = 3.5
 local activePopupTween: Tween? = nil
 local lastMoney: number? = nil
 local lastOvenLevel: number? = nil
@@ -188,7 +204,8 @@ local function refreshMoney()
 		local delta = current - lastMoney
 		if delta ~= 0 then
 			showMoneyPopup(delta)
-			EffectsController.bounce(moneyBadge)
+			-- Plus le gain est gros, plus le badge d'argent rebondit fort.
+			EffectsController.bounce(moneyBadge, 1 + math.clamp(math.abs(delta) / 250, 0, 0.7))
 			if delta > 0 then
 				-- Seul un client qui paie fait augmenter l'argent : son de caisse.
 				AudioController.play("cashRegister")
@@ -330,6 +347,7 @@ local function refreshOven()
 		AudioController.play("ovenDing")
 		NotificationController.show("Pizza prête !", "success")
 		EffectsController.onPizzaReady()
+		EffectsController.pulse(readyLabel)
 	end
 	lastReady = ready
 
@@ -387,6 +405,92 @@ local function refreshOven()
 	end
 end
 
+-- Dernière note affichée : sert à détecter une hausse ou une baisse de la note globale.
+local lastRatingShown: number? = nil
+local lastRatingToastAt = 0
+local highRatingAnnounced = false
+
+-- Note en une ligne : « ★ 4,6 · Service 82 % · Propreté 100 % · Déco 64 % · VIP ×1,60 ».
+-- Le joueur voit d'un coup d'œil ce qui fait monter (servir vite, débarrasser, améliorer)
+-- ou baisser (clients partis sans payer, tables sales) sa note.
+local function refreshRating()
+	local rawLevel = player:GetAttribute("OvenLevel")
+	if typeof(rawLevel) ~= "number" or rawLevel <= 0 then
+		ratingLabel.Text = ""
+		return
+	end
+	local rawRating = player:GetAttribute("Rating")
+	if typeof(rawRating) ~= "number" then
+		return
+	end
+	local rating: number = rawRating
+	local function readScore(name: string, fallback: number): number
+		local raw = player:GetAttribute(name)
+		if typeof(raw) == "number" then
+			return math.clamp(math.floor(raw + 0.5), 0, 100)
+		end
+		return fallback
+	end
+	local service = readScore("ServiceScore", 55)
+	local clean = readScore("Cleanliness", 100)
+	local decor = readScore("DecorScore", 0)
+	local rawVip = player:GetAttribute("VipBonus")
+	local vipPercent = if typeof(rawVip) == "number" then math.max(100, math.floor(rawVip + 0.5)) else 100
+	local ratingText = (string.gsub(string.format("%.1f", rating), "%.", ","))
+
+	-- Petit écran : libellés abrégés pour tenir sur une seule ligne.
+	local text = if isCompact
+		then string.format("★ %s · Svc %d%% · Propr. %d%% · Déco %d%%", ratingText, service, clean, decor)
+		else string.format(
+			"★ %s · Service %d %% · Propreté %d %% · Déco %d %%",
+			ratingText,
+			service,
+			clean,
+			decor
+		)
+	if vipPercent > 100 then
+		text = string.format("%s · VIP ×%d,%02d", text, math.floor(vipPercent / 100), vipPercent % 100)
+	end
+	ratingLabel.Text = text
+	if rating >= RATING_HIGH_THRESHOLD then
+		ratingLabel.TextColor3 = COLOR_RATING_GOLD
+	elseif rating >= RATING_OK_THRESHOLD then
+		ratingLabel.TextColor3 = COLOR_RATING_GOOD
+	else
+		ratingLabel.TextColor3 = COLOR_RATING_LOW
+	end
+
+	local previous = lastRatingShown
+	lastRatingShown = rating
+	if previous == nil then
+		return
+	end
+	-- Toute hausse fait pulser la ligne ; seules les hausses nettes (≥ 0,1 ★) jouent le son et
+	-- affichent une bannière, au plus une fois toutes les 6 s, pour ne pas noyer les événements.
+	local delta = rating - previous
+	if delta >= 0.05 then
+		EffectsController.pulse(ratingLabel)
+		local now = os.clock()
+		if delta >= 0.1 and now - lastRatingToastAt >= 6 then
+			lastRatingToastAt = now
+			AudioController.play("starUp")
+			NotificationController.show(string.format("Nouvelle note : ★ %s !", ratingText), "reward", 2.6)
+		end
+	end
+	if rating >= RATING_HIGH_THRESHOLD and not highRatingAnnounced then
+		highRatingAnnounced = true
+		NotificationController.showWithTitle(
+			"Note ★ 4,5 atteinte !",
+			"Clients VIP plus fréquents et pourboires renforcés.",
+			"reward",
+			5
+		)
+		AudioController.play("reward")
+	elseif rating < RATING_OK_THRESHOLD - 0.3 then
+		highRatingAnnounced = false
+	end
+end
+
 -- Affiche un avertissement si le serveur n'a pas pu charger la fiche du joueur.
 local function refreshSaveWarning()
 	local failed = player:GetAttribute("SaveFailed") == true
@@ -424,37 +528,50 @@ local function applyLayout()
 	card.Position = UDim2.fromOffset(CARD_MARGIN, if isCompact then CARD_TOP_COMPACT else CARD_TOP_NORMAL)
 
 	-- 2. Marges intérieures et espace entre les lignes.
-	local paddingPx = if isCompact then 8 else 12
+	local paddingPx = if isCompact then 6 else 12
 	padding.PaddingTop = UDim.new(0, paddingPx)
 	padding.PaddingBottom = UDim.new(0, paddingPx)
 	padding.PaddingLeft = UDim.new(0, paddingPx)
 	padding.PaddingRight = UDim.new(0, paddingPx)
-	layout.Padding = UDim.new(0, if isCompact then 4 else 6)
+	layout.Padding = UDim.new(0, if isCompact then 3 else 6)
 
 	-- 3. Petit écran : on cache le décor et on réduit le montant d'argent.
 	--    Les boutons gardent leur hauteur confortable (52 px) pour rester faciles à toucher.
 	moneyCaption.Visible = not isCompact
 	divider.Visible = not isCompact
 	moneyLabel.TextSize = if isCompact then 26 else 30
-	moneyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 34 else 38)
+	moneyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 32 else 38)
 
 	-- 4. Le texte des pizzas tient sur une seule ligne en mode compact
 	--    (le texte est en TextScaled : il s'adapte tout seul à la largeur disponible).
 	readyLabel.TextWrapped = not isCompact
-	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 18 else 32)
+	readyLabel.Size = UDim2.new(1, 0, 0, if isCompact then 16 else 32)
 
-	-- 4b. Bandeau d'événement en cours et consigne du guide : compacts sur petit écran.
+	-- 4b. Bandeau d'événement en cours, note et consigne du guide : compacts sur petit écran.
 	eventLabel.TextSize = if isCompact then 11 else 12
-	eventLabel.Size = UDim2.new(1, 0, 0, if isCompact then 16 else 18)
+	eventLabel.Size = UDim2.new(1, 0, 0, if isCompact then 14 else 18)
 	guideLabel.TextSize = if isCompact then 11 else 13
-	guideLabel.Size = UDim2.new(1, 0, 0, if isCompact then 24 else 30)
-	prestigeButton.Size = UDim2.new(1, 0, 0, if isCompact then 34 else 40)
+	guideLabel.Size = UDim2.new(1, 0, 0, if isCompact then 20 else 30)
+	ratingLabel.TextSize = if isCompact then 10 else 12
+	ratingLabel.Size = UDim2.new(1, 0, 0, if isCompact then 14 else 18)
+	prestigeButton.Size = UDim2.new(1, 0, 0, if isCompact then 32 else 40)
+
+	-- 4c. Boutons : un peu plus bas en mode compact (46 px, au-dessus de la cible tactile de 44 px)
+	--     pour que toute la carte (note et Prestige compris) tienne sur un écran de 360 px de haut.
+	local upgradeHeight = if isCompact then 46 else 52
+	for _, button in { upgradeOvenButton, upgradeCounterButton, upgradeDisplayButton } do
+		button.Size = UDim2.new(1, 0, 0, upgradeHeight)
+	end
+	shopButton.Size = UDim2.new(1, 0, 0, if isCompact then 40 else 44)
 
 	-- 5. L'avertissement de sauvegarde reste lisible en mode compact.
 	saveWarningLabel.TextSize = if isCompact then 11 else 12
 	saveWarningLabel.Size = UDim2.new(1, 0, 0, if isCompact then 28 else 32)
 
+	-- Indique aux contrôleurs (barre de Prestige) si la carte est en mode compact.
+	card:SetAttribute("Compact", isCompact)
 	refreshOven()
+	refreshRating()
 	updateToastOffset()
 end
 
@@ -519,18 +636,33 @@ player:GetAttributeChangedSignal("VipOrders"):Connect(refreshOven)
 -- Si le serveur signale que la fiche n'a pas pu être chargée, on affiche l'avertissement.
 player:GetAttributeChangedSignal("SaveFailed"):Connect(refreshSaveWarning)
 
+-- Note globale et ses composantes (service, propreté, décor, bonus VIP) : ligne du HUD.
+for _, attributeName in
+	{ "OvenLevel", "Rating", "RatingCount", "ServiceScore", "Cleanliness", "DecorScore", "VipBonus" }
+do
+	player:GetAttributeChangedSignal(attributeName):Connect(refreshRating)
+end
+
 -- Paiement d'un client : le serveur prévient uniquement le propriétaire pour les effets 3D.
-SaleCompleted.OnClientEvent:Connect(function(amount: any, _price: any, tip: any, vip: any, position: any)
+SaleCompleted.OnClientEvent:Connect(function(amount: any, price: any, tip: any, vip: any, position: any, badge: any)
 	if typeof(amount) ~= "number" or typeof(tip) ~= "number" then
 		return
 	end
 	if typeof(position) ~= "Vector3" then
 		return
 	end
-	EffectsController.onSale(position, amount, tip, vip == true)
+	local badgeText = if typeof(badge) == "string" then badge else ""
+	local priceNumber = if typeof(price) == "number" then price else 0
+	EffectsController.onSale(position, amount, tip, vip == true, badgeText, priceNumber)
+	-- Gros pourboire, client VIP ou critique : son dédié en plus de la caisse.
+	if tip >= math.max(12, priceNumber * 0.6) or vip == true then
+		task.delay(0.12, function()
+			AudioController.play("bigTip")
+		end)
+	end
 end)
 
--- Événements dynamiques du serveur (Rush du Midi, Soirée VIP, Critique Culinaire) :
+-- Événements dynamiques du serveur (Rush du Midi, Heure VIP, Critique Gastronomique) :
 -- bannière d'information + bandeau « événement en cours » avec compte à rebours dans la carte.
 type ActiveEvent = {
 	name: string,
@@ -547,17 +679,31 @@ local function formatEventRemaining(seconds: number): string
 	return string.format("%d s", total)
 end
 
+-- Retire une clé de l'ordre d'affichage (évite les doublons quand un événement revient).
+local function removeEventFromOrder(key: string)
+	for index = #activeEventOrder, 1, -1 do
+		if activeEventOrder[index] == key then
+			table.remove(activeEventOrder, index)
+		end
+	end
+end
+
 local function refreshEventLabel()
 	local parts: { string } = {}
 	local now = os.clock()
+	-- Retire les événements terminés (et leur clé de l'ordre) avant d'assembler le bandeau.
+	for index = #activeEventOrder, 1, -1 do
+		local key = activeEventOrder[index]
+		local ev = activeEvents[key]
+		if ev == nil or ev.endsAt <= now then
+			activeEvents[key] = nil
+			table.remove(activeEventOrder, index)
+		end
+	end
 	for _, key in activeEventOrder do
 		local ev = activeEvents[key]
 		if ev then
-			if ev.endsAt <= now then
-				activeEvents[key] = nil
-			else
-				table.insert(parts, string.format("%s · %s", ev.name, formatEventRemaining(ev.endsAt - now)))
-			end
+			table.insert(parts, string.format("%s · %s", ev.name, formatEventRemaining(ev.endsAt - now)))
 		end
 	end
 	if #parts > 0 then
@@ -575,34 +721,40 @@ EventNotice.OnClientEvent:Connect(function(kind: any, title: any, message: any, 
 	end
 	local seconds = if type(duration) == "number" and duration > 0 then duration else 0
 	local function startEvent(key: string, fallbackDuration: number)
-		if activeEvents[key] == nil then
-			table.insert(activeEventOrder, key)
-		end
+		removeEventFromOrder(key)
+		table.insert(activeEventOrder, key)
 		activeEvents[key] = { name = title, endsAt = os.clock() + (if seconds > 0 then seconds else fallbackDuration) }
 		refreshEventLabel()
 	end
 	local function stopEvent(key: string)
 		activeEvents[key] = nil
+		removeEventFromOrder(key)
 		refreshEventLabel()
 	end
 
 	if kind == "rush" then
 		startEvent("rush", 75)
-		AudioController.play("eventStart")
+		AudioController.playPitch("eventStart", 1.08)
+		EffectsController.flash(Color3.fromRGB(255, 150, 60), 0.16)
+		EffectsController.burstAtPlayer("upgrade")
 		NotificationController.showWithTitle(title, message, "reward", 6)
 	elseif kind == "rushEnd" then
 		stopEvent("rush")
+		AudioController.play("eventEnd")
 		NotificationController.show(title .. " — " .. message, "info", 4)
 	elseif kind == "vipNight" then
 		startEvent("vipNight", 90)
 		AudioController.play("eventStart")
-		EffectsController.flash(Color3.fromRGB(255, 208, 80), 0.16)
+		EffectsController.flash(Color3.fromRGB(255, 208, 80), 0.2)
+		EffectsController.burstAtPlayer("reward")
 		NotificationController.showWithTitle(title, message, "reward", 6)
 	elseif kind == "vipNightEnd" then
 		stopEvent("vipNight")
+		AudioController.play("eventEnd")
 		NotificationController.show(title .. " — " .. message, "info", 4)
 	elseif kind == "critic" then
-		EffectsController.flash(Color3.fromRGB(255, 120, 90), 0.12)
+		AudioController.playPitch("eventStart", 1.22)
+		EffectsController.flash(Color3.fromRGB(255, 120, 90), 0.14)
 		NotificationController.showWithTitle(title, message, "warning", 6)
 	else
 		NotificationController.show(title .. " — " .. message, "info")
@@ -627,4 +779,5 @@ card:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateToastOffset)
 applyLayout()
 refreshMoney()
 refreshOven()
+refreshRating()
 refreshSaveWarning()

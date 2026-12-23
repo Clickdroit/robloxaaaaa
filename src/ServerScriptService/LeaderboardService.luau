@@ -128,6 +128,8 @@ local function refreshRatingAttributes(player: Player)
 	player:SetAttribute("AmbianceStars", math.floor(ambianceStars * 10 + 0.5) / 10)
 	player:SetAttribute("AmbianceScore", math.floor(score * 100 + 0.5))
 	player:SetAttribute("AmbianceTipBonus", math.floor(ambianceTipBonus * 100 + 0.5))
+	-- Chance VIP liée à la note (100 = ×1,00 ; 160 = ×1,60 à partir de 4,5 ★).
+	player:SetAttribute("VipBonus", math.floor(ServerConfig.getRatingVipFactor(combined) * 100 + 0.5))
 end
 
 -- Charge les statistiques d'un joueur depuis sa fiche PlayerStore.
