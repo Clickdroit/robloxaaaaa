@@ -9,8 +9,9 @@
 	  d'un joueur. S'il est servi avec plus de la moitié de sa patience, il paie ×3.
 
 	Le module ne touche jamais à l'argent : il fournit le multiplicateur de pourboire courant,
-	le multiplicateur de chance VIP (lus par TycoonServer) et prévient les clients avec le
-	RemoteEvent « EventNotice » (kind, titre, message, durée en secondes).
+	le multiplicateur de chance VIP (lus par TycoonServer) et prévient les clients avec
+	l'UnreliableRemoteEvent « EventNotice » (kind, titre, message, durée en secondes ;
+	payload < 250 octets : une bannière perdue n'a aucun effet sur le jeu).
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,7 +20,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
-local EventNotice = Remotes:WaitForChild("EventNotice") :: RemoteEvent
+-- Effets éphémères (bannière + compte à rebours côté client) : perte sans conséquence.
+local EventNotice = Remotes:WaitForChild("EventNotice") :: UnreliableRemoteEvent
 
 local EventService = {}
 

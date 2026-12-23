@@ -15,7 +15,8 @@ local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
-local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
+-- Effets éphémères : payload < 80 octets, une perte ne change jamais l'état du jeu.
+local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
 
 local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))

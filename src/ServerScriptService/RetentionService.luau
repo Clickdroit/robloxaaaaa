@@ -32,7 +32,8 @@ local Remotes = Shared:WaitForChild("Remotes")
 local ClaimDailyReward = Remotes:WaitForChild("ClaimDailyReward") :: RemoteEvent
 local ClaimQuestReward = Remotes:WaitForChild("ClaimQuestReward") :: RemoteEvent
 local RetentionUpdate = Remotes:WaitForChild("RetentionUpdate") :: RemoteEvent
-local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
+-- Bannière/son éphémères (payload < 400 octets) : l'état réel passe par RetentionUpdate.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 -- Délais anti-spam des demandes (secondes, horloge locale du serveur).
 local DAILY_CLAIM_COOLDOWN = 0.5

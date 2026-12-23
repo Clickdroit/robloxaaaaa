@@ -28,7 +28,8 @@ local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local SubmitReview = Remotes:WaitForChild("SubmitReview") :: RemoteEvent
 local ReviewState = Remotes:WaitForChild("ReviewState") :: RemoteEvent
-local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
+-- Bannière/son éphémères (payload < 400 octets) : l'état réel passe par ReviewState.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 local USER_ID_KEY_MAX_LENGTH = 20
 

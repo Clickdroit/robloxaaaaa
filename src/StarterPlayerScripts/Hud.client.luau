@@ -24,8 +24,10 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Remotes = Shared:WaitForChild("Remotes")
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
-local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: RemoteEvent
-local EventNotice = Remotes:WaitForChild("EventNotice") :: RemoteEvent
+-- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
+-- Une perte de paquet ne change jamais l'état du jeu (argent via leaderstats, événements côté serveur).
+local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
+local EventNotice = Remotes:WaitForChild("EventNotice") :: UnreliableRemoteEvent
 
 -- Contrôleurs client (dossier StarterPlayerScripts/Controllers).
 local Controllers = script.Parent:WaitForChild("Controllers")
