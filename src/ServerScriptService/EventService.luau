@@ -16,7 +16,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local EventNotice = Remotes:WaitForChild("EventNotice") :: RemoteEvent
 
@@ -62,7 +63,7 @@ end
 
 -- Démarre le Rush du Midi : prévient tous les clients et active le multiplicateur de pourboire.
 local function startRush()
-	local ev = Config.Events
+	local ev = ServerConfig.Events
 	local now = os.clock()
 	activeRush = {
 		kind = "rush",
@@ -86,14 +87,14 @@ local function stopRush()
 	activeRush = nil
 	EventNotice:FireAllClients(
 		"rushEnd",
-		string.format("%s terminé", Config.Events.rushName),
+		string.format("%s terminé", ServerConfig.Events.rushName),
 		"Les pourboires reviennent à la normale."
 	)
 end
 
 -- Démarre la Soirée VIP : plus de clients VIP et pourboires boostés.
 local function startVipNight()
-	local ev = Config.Events
+	local ev = ServerConfig.Events
 	activeVipNight = {
 		kind = "vipNight",
 		name = ev.vipNightName,
@@ -121,7 +122,7 @@ local function stopVipNight()
 	activeVipNight = nil
 	EventNotice:FireAllClients(
 		"vipNightEnd",
-		string.format("%s terminée", Config.Events.vipNightName),
+		string.format("%s terminée", ServerConfig.Events.vipNightName),
 		"Les pourboires reviennent à la normale."
 	)
 end
@@ -144,7 +145,7 @@ end
 function EventService.getVipChanceMultiplier(): number
 	local vipNight = activeVipNight
 	if vipNight and os.clock() < vipNight.endsAt then
-		return Config.Events.vipChanceMultiplier
+		return ServerConfig.Events.vipChanceMultiplier
 	end
 	return 1
 end
@@ -178,7 +179,7 @@ function EventService.init(newHooks: Hooks)
 	end
 	started = true
 	hooks = newHooks
-	local ev = Config.Events
+	local ev = ServerConfig.Events
 
 	-- 1. Rush du Midi : premier événement après firstDelaySeconds, puis un toutes les
 	--    (rushDurationSeconds + intervalSeconds) secondes.

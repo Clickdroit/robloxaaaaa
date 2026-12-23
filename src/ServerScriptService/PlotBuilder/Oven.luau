@@ -12,6 +12,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 
 local Common = require(script.Parent:WaitForChild("Common"))
 
@@ -580,7 +582,7 @@ function Oven.createOven(
 	cookPrompt.ActionText = "Cuisiner"
 	cookPrompt.ObjectText = "Pizza"
 	cookPrompt.HoldDuration = 0
-	cookPrompt.MaxActivationDistance = Config.OVEN_INTERACT_DISTANCE
+	cookPrompt.MaxActivationDistance = ServerConfig.OVEN_INTERACT_DISTANCE
 	cookPrompt.RequiresLineOfSight = false
 	cookPrompt.Enabled = false
 	cookPrompt.Parent = base
@@ -592,7 +594,7 @@ function Oven.createOven(
 	takePrompt.ActionText = "Récupérer"
 	takePrompt.ObjectText = "Pizza"
 	takePrompt.HoldDuration = 0
-	takePrompt.MaxActivationDistance = Config.OVEN_INTERACT_DISTANCE
+	takePrompt.MaxActivationDistance = ServerConfig.OVEN_INTERACT_DISTANCE
 	takePrompt.RequiresLineOfSight = false
 	takePrompt.Enabled = false
 	takePrompt.Parent = displayStand

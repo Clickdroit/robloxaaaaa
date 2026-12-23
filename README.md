@@ -135,11 +135,11 @@ En plus des trois axes historiques (four, comptoir, présentoir), `Config.Upgrad
 
 - Le **Four rapide** multiplie le temps de cuisson de chaque commande (comptoir et Four rapide se cumulent) ; au niveau 5, la cuisson est 32 % plus courte.
 - La **Terrasse** ajoute une table (avec sa place client) : 2 tables au niveau 1 (3 clients max), 3 tables au niveau 2, 4 tables au niveau 3 (5 clients max). La nouvelle table est construite et son invitation « Servir » est ajoutée dès l'achat.
-- Les **Pourboires** multiplient le pourboire de base (`Config.getTip`) ; le résultat est arrondi à l'euro le plus proche et se cumule avec le Rush du Midi.
+- Les **Pourboires** multiplient le pourboire de base (`ServerConfig.getTip`) ; le résultat est arrondi à l'euro le plus proche et se cumule avec le Rush du Midi.
 
 ### Événements dynamiques
 
-`Config.Events` règle les deux événements, déclenchés par `EventService.luau` :
+`ServerConfig.Events` règle les événements, déclenchés par `EventService.luau` :
 
 | Événement | Déclenchement | Effet |
 | --- | --- | --- |
@@ -184,7 +184,7 @@ Exemples (temps d'attente réel après arrondi du prix) :
 
 Sur tous les niveaux 1 à 50, le temps d'attente réel reste compris entre 10 secondes et 10 minutes.
 
-> Cette formule est la référence de progression du four conservée dans `Config.luau`. Avec la boucle de service client, la cuisson manuelle d'une commande dure 4 à 7 s au comptoir niveau 1 (voir « Commandes clients et service »).
+> Cette formule est la référence de progression du four conservée dans `Config/Economy.luau`. Avec la boucle de service client, la cuisson manuelle d'une commande dure 4 à 7 s au comptoir niveau 1 (voir « Commandes clients et service »).
 
 ### Commandes clients et service
 
@@ -207,7 +207,7 @@ Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix
 
 `RetentionService.luau` gère la rétention côté serveur ; les horodatages UTC (`os.time()`) sont enregistrés dans la fiche du joueur par `PlayerStore.luau` (champs `daily` et `quests`).
 
-**Récompense quotidienne (7 jours).** Une seule récompense par jour UTC. La série avance tant que le joueur réclame au moins une fois toutes les **48 h** (`Config.Retention.dailyMissedSeconds`) ; au-delà, elle est réinitialisée au jour 1. Après le jour 7, le cycle repart au jour 1.
+**Récompense quotidienne (7 jours).** Une seule récompense par jour UTC. La série avance tant que le joueur réclame au moins une fois toutes les **48 h** (`ServerConfig.DAILY_MISSED_SECONDS`) ; au-delà, elle est réinitialisée au jour 1. Après le jour 7, le cycle repart au jour 1.
 
 | Jour | Argent | Boost de cuisson | Bonus de pourboires |
 | ---: | ---: | --- | --- |
@@ -221,7 +221,7 @@ Les valeurs sont calculées côté serveur. Le client ne transmet jamais le prix
 
 Les boosts sont temporaires (non sauvegardés) : le boost de cuisson multiplie le temps de cuisson des commandes, le bonus de pourboires multiplie le pourboire des clients servis. Ils se cumulent avec les autres multiplicateurs.
 
-**Quêtes du jour.** Chaque jour UTC, `Config.getDailyQuests(jour)` tire **3 quêtes** de familles différentes parmi `Config.QUESTS` (mêmes quêtes pour tous les joueurs du serveur) :
+**Quêtes du jour.** Chaque jour UTC, `ServerConfig.getDailyQuests(jour)` tire **3 quêtes** de familles différentes parmi `ServerConfig.QUESTS` (mêmes quêtes pour tous les joueurs du serveur) :
 
 | Famille | Exemples | Progression |
 | --- | --- | --- |
@@ -237,17 +237,17 @@ La progression est plafonnée à l'objectif et remise à zéro chaque jour UTC. 
 - **Détection** : `ReviewService.luau` vérifie toutes les 0,5 s la position réelle de chaque joueur. S'il est dans la parcelle d'un autre joueur (carré de `Config.PLOT_SIZE` autour du centre de la parcelle), le client reçoit `ReviewState` (propriétaire, note moyenne, nombre d'avis, bonus de pourboires, droit de noter, fin du délai). Le bouton « ★ Laisser un avis » apparaît alors ; le panneau `ReviewPanel` permet de choisir 1 à 5 étoiles.
 - **Envoi** : `SubmitReview` n'accepte qu'un entier de 1 à 5. Le serveur revérifie la position, refuse sa propre parcelle et applique un délai par couple visiteur/pizzeria (`Config.Reviews.cooldownSeconds`, 10 min) ainsi qu'un anti-spam de 0,5 s. L'historique des avis récents est sauvegardé dans la fiche (`reviews`) dès qu'un avis est accepté, avec les statistiques ; le délai survit donc aux reconnexions et à un arrêt brutal du serveur.
 - **Effet** : chaque avis augmente la note moyenne du propriétaire (`LeaderboardService.addRating`). Bonus de pourboires = `clamp((moyenne − 3) / 2, 0, 1) × 15 %` : aucun bonus en dessous de 3 étoiles, +7,5 % à 4 étoiles, +15 % à 5 étoiles. Le propriétaire reçoit une bannière « Nouvel avis ! », le visiteur un remerciement, et l'avis fait avancer une éventuelle quête « Donner un avis ».
-- **Classement** : `LeaderboardService.luau` conserve le chiffre d'affaires total, la somme des étoiles et le nombre d'avis (`stats` dans la fiche). Toutes les 10 secondes (`Config.Leaderboard.refreshSeconds`), il calcule le Top 5 des parcelles actives par chiffre d'affaires et par note moyenne (pizzerias notées uniquement), met à jour le panneau `SurfaceGui` `LeaderboardBoard` (part `18 × 10 × 0.6` placée derrière la zone d'apparition, face aux parcelles) et envoie `LeaderboardUpdate` à tous les clients.
+- **Classement** : `LeaderboardService.luau` conserve le chiffre d'affaires total, la somme des étoiles et le nombre d'avis (`stats` dans la fiche). Toutes les 10 secondes (`ServerConfig.LEADERBOARD_REFRESH_SECONDS`), il calcule le Top 5 des parcelles actives par chiffre d'affaires et par note moyenne (pizzerias notées uniquement), met à jour le panneau `SurfaceGui` `LeaderboardBoard` (part `18 × 10 × 0.6` placée derrière la zone d'apparition, face aux parcelles) et envoie `LeaderboardUpdate` à tous les clients.
 
 ### Ambiance, propreté et vitesse de service
 
-Le serveur calcule pour chaque parcelle une **note d'ambiance** (1 à 5 étoiles) à partir de trois éléments (`Config.Ambiance`) :
+Le serveur calcule pour chaque parcelle une **note d'ambiance** (1 à 5 étoiles) à partir de trois éléments (`ServerConfig.Ambiance`) :
 
 - **Vitesse de service** (45 %) : moyenne des 12 derniers clients (1 = servi avec toute sa patience, 0 = parti sans payer) ;
 - **Propreté** (25 %) : part des tables sans assiettes sales. Un client servi à une table y laisse des assiettes (`DirtyDishes`) : le propriétaire peut les débarrasser avec l'invitation « Débarrasser » (ou elles disparaissent seules après 35 s) ;
 - **Déco** (30 %) : améliorations, recettes débloquées et Rebirths.
 
-Cette note d'ambiance compte comme 2 avis virtuels dans la **note globale** (`Config.getCombinedRating`), module le **pourboire** (×0,85 à ×1,25), la **fréquence des clients** (intervalle ×1,25 à ×0,65) et la **chance de VIP** (×0,75 à ×1,4). Le rush d'ouverture des 150 premières secondes divise encore l'intervalle par 0,6.
+Cette note d'ambiance compte comme 2 avis virtuels dans la **note globale** (`ServerConfig.getCombinedRating`), module le **pourboire** (×0,85 à ×1,25), la **fréquence des clients** (intervalle ×1,25 à ×0,65) et la **chance de VIP** (×0,75 à ×1,4). Le rush d'ouverture des 150 premières secondes divise encore l'intervalle par 0,6.
 
 ### Prestige / Rebirth : « Ouvrir une nouvelle franchise »
 
@@ -274,7 +274,7 @@ Les fiches sont en **version 6** (ajout du champ `prestige` : `rebirths`, `stars
 - version 3 : les améliorations, employés et recettes déjà enregistrés sont conservés ; les reçus absents sont initialisés à vide ;
 - version 4 : tout est conservé ; `daily`, `quests`, `stats` et `reviews` sont initialisés (jamais réclamé, aucune quête, statistiques à zéro, aucun avis).
 
-Nettoyage à la sauvegarde : `lastClaimAt` dans le futur est ramené à l'heure actuelle, `day` est borné à 1–7, seules les quêtes de `Config.QUESTS` sont gardées (progression bornée à leur objectif), `ratingSum` est plafonné à 5 × `ratingCount`, et seuls les avis encore dans le délai de 10 minutes sont conservés (clés `UserId` numériques uniquement).
+Nettoyage à la sauvegarde : `lastClaimAt` dans le futur est ramené à l'heure actuelle, `day` est borné à 1–7, seules les quêtes de `ServerConfig.QUESTS` sont gardées (progression bornée à leur objectif), `ratingSum` est plafonné à 5 × `ratingCount`, et seuls les avis encore dans le délai de 10 minutes sont conservés (clés `UserId` numériques uniquement).
 
 ## 👥 Multijoueur
 
@@ -382,7 +382,16 @@ robloxaaaaa/
 └── src/
     ├── ReplicatedStorage/
     │   └── Shared/
-    │       ├── Config.luau
+    │       ├── Config/
+    │       │   ├── init.luau
+    │       │   ├── Customers.luau
+    │       │   ├── Economy.luau
+    │       │   ├── Employees.luau
+    │       │   ├── PlotLayout.luau
+    │       │   ├── Prestige.luau
+    │       │   ├── Retention.luau
+    │       │   ├── Reviews.luau
+    │       │   └── Ui.luau
     │       └── Remotes/
     │           ├── RequestUpgrade
     │           ├── RequestUnlock
@@ -396,6 +405,17 @@ robloxaaaaa/
     │           ├── RetentionNotice
     │           ├── ReviewState
     │           └── LeaderboardUpdate
+    ├── ServerStorage/
+    │   └── ServerConfig/
+    │       ├── init.luau
+    │       ├── Ambiance.luau
+    │       ├── Customers.luau
+    │       ├── Events.luau
+    │       ├── Monetization.luau
+    │       ├── Quests.luau
+    │       ├── Retention.luau
+    │       ├── Reviews.luau
+    │       └── Security.luau
     ├── ServerScriptService/
     │   ├── TycoonServer.server.luau
     │   ├── CustomerService.luau
@@ -438,7 +458,10 @@ robloxaaaaa/
 | Fichier | Responsabilité |
 | --- | --- |
 | **default.project.json** | Décrit l'organisation des instances Roblox et leur correspondance avec les fichiers du projet. |
-| **Config.luau** | Centralise tous les réglages : économie, parcelles, `Recipes` (recettes), `Employees` (Chef, Serveur), `Upgrades` (Four rapide, Terrasse, Pourboires), `Events` (Rush, Critique), commandes et VIP. |
+| **Config/init.luau** | Point d'entrée des réglages partagés serveur + client (`ReplicatedStorage.Shared.Config`) : ré-exporte la même API publique qu'avant (`Recipes`, `Employees`, `Upgrades`, `Prestige`, `Reviews`, commandes, prix, formats…) à partir des sous-modules thématiques. Les `require("Config")` existants ne changent pas. |
+| **Config/*.luau** | Sous-modules partagés : `Economy` (argent, début de partie, four, comptoir, présentoir, recettes, prix), `Employees` (Chef, Serveur, améliorations du restaurant), `Customers` (commandes, prix, capacité d'accueil), `PlotLayout` (parcelles), `Prestige` (Rebirths, Jetons Étoile, perks), `Retention` (récompenses quotidiennes), `Reviews` (limites d'affichage des avis et du classement), `Ui` (formatage des montants et des durées). |
+| **ServerConfig/init.luau** | Point d'entrée des réglages réservés au serveur (`ServerStorage.ServerConfig`, jamais envoyés au client) : ré-exporte les modules ci-dessous. |
+| **ServerConfig/*.luau** | `Security` (distances, délais anti-spam, plafonds anti-triche), `Customers` (patience, apparition, VIP, début de partie), `Events` (Rush du Midi, Critique Culinaire, Soirée VIP), `Monetization` (Gamepasses, Developer Products, Rush Hour), `Ambiance` (propreté, déco, vitesse de service, multiplicateurs), `Quests` (liste et tirage des quêtes du jour), `Retention` (rupture de la série quotidienne), `Reviews` (paramètres et formules de note globale, de réputation et de bonus de pourboires, formats d'étoiles et de pseudo, classement). |
 | **TycoonServer.server.luau** | Gère les joueurs, les parcelles, les commandes (cuisson, retrait, service, paiement), les achats (améliorations, recettes, employés), les événements et les sauvegardes automatiques. |
 | **CustomerService.luau** | Clients PNJ : apparition devant l'entrée, marche (`Humanoid:MoveTo`), BillboardGui (commande + patience), repas et départ ; clients VIP et Critique Culinaire ; ne touche jamais à l'argent. Boucle centrale unique (10 Hz, un client mis à jour un tic sur deux), pool de PNJ et d'invitations par session, trajets en cache, états `Humanoid` inutiles désactivés, animations dessinées côté client. |
 | **EmployeeService.luau** | Employés PNJ de la parcelle : le Chef cuit automatiquement les commandes en attente, le Serveur prend une pizza prête et la porte au client correspondant ; appelle les rappels de `TycoonServer` (aucun prix ni paiement ici). Boucle centrale unique (un rôle mis à jour un tic sur deux, sans fil par employé), livraison en machine à états, points de passage précalculés, états `Humanoid` inutiles désactivés. |
@@ -470,11 +493,11 @@ Le décor d'une parcelle est découpé en modules dans `src/ServerScriptService/
 
 ## ⚙️ Configuration
 
-Les paramètres principaux se trouvent dans :
+Les paramètres partagés serveur + client se trouvent dans **`src/ReplicatedStorage/Shared/Config/`**, répartis par thème (`Economy.luau`, `Customers.luau`, `Employees.luau`, `Prestige.luau`, `Retention.luau`, `Reviews.luau`, `PlotLayout.luau`, `Ui.luau`) et ré-exportés par `init.luau` sous le même nom `Config`.
 
-**src/ReplicatedStorage/Shared/Config.luau**
+Les réglages réservés au serveur (événements, monétisation, ambiance, quêtes, rupture de série quotidienne, avis et classement côté serveur, apparition des clients, seuils anti-triche) se trouvent dans **`src/ServerStorage/ServerConfig/`** (module `ServerConfig`) : ils ne sont jamais envoyés au client.
 
-Quelques valeurs modifiables :
+Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 
 | Constante | Valeur par défaut | Description |
 | --- | ---: | --- |
@@ -511,16 +534,18 @@ Quelques valeurs modifiables :
 | **RECIPE_IDS** | 6 identifiants | Ordre d'affichage des recettes. |
 | **Employees** | `chef`, `serveur` | `maxLevel`, `hireCost`, `costGrowth`, `baseCooldown`, `cooldownStep`, `minCooldown`, `baseSpeed`, `speedStep`. |
 | **Upgrades** | 3 améliorations | `ovenSpeed`, `terrace`, `tips` : `maxLevel`, `baseCost`, `costGrowth`. |
-| **Events** | 2 événements | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`) et du Critique Culinaire (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`). |
+| **Events** | 3 événements (ServerConfig) | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`), du Critique Culinaire (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`) et de la Soirée VIP (`vipFirstDelaySeconds`, `vipDurationSeconds`, `vipIntervalSeconds`, `vipTipMultiplier`, `vipChanceMultiplier`). |
 | **GAMEPASSES** | 3 Gamepasses | Multiplicateurs d'argent et de cuisson ; configurez leurs IDs Roblox avant publication. |
 | **DEVELOPER_PRODUCTS** | 4 produits | Packs d'argent et Rush Hour ; configurez leurs IDs Roblox avant publication. |
-| **Retention** | `questCount = 3`, `dailyMissedSeconds = 172800` | Nombre de quêtes actives par jour et délai (48 h) au-delà duquel la série quotidienne repart au jour 1. |
+| **Retention** | `questCount = 3` | Nombre de quêtes actives par jour. Le délai de 48 h au-delà duquel la série quotidienne repart au jour 1 est `ServerConfig.DAILY_MISSED_SECONDS` (172800). |
 | **DAILY_REWARDS** | 7 récompenses | `{ cash, cookBoostPercent, cookBoostSeconds, tipBoostPercent, tipBoostSeconds }` ; `getDailyReward(day)`, `getDailyRewardText(reward)`. |
-| **QUESTS**, `getDailyQuests(jour)` | 13 quêtes, 3 par jour | `{ id, kind, target, reward }` ; tirage déterministe de 3 familles différentes par jour UTC ; `getQuest(id)`, `getQuestText(quest)`. |
-| **Reviews** | Voir ci-dessus | `cooldownSeconds = 600`, `submitCooldown = 0.5`, `detectInterval = 0.5`, `tipBonusMax = 0.15`, `tipBaseStars = 3` ; `getAverageRating`, `getReputationBonus`, `getReputationMultiplier`, `formatStars`, `shortenName`. |
-| **Leaderboard** | Voir ci-dessus | `refreshSeconds = 10`, `topCount = 5`, `maxNameLength = 20`. |
+| **QUESTS**, `getDailyQuests(jour)` (ServerConfig) | 13 quêtes, 3 par jour | `{ id, kind, target, reward }` ; tirage déterministe de 3 familles différentes par jour UTC ; `getQuest(id)`, `getQuestText(quest)`. |
+| **Reviews** | Voir ci-dessus | Partagé : `cooldownSeconds = 600`, `maxRatings = 1_000_000`. Serveur (ServerConfig) : `REVIEW_TIP_BONUS_MAX = 0.15`, `REVIEW_TIP_BASE_STARS = 3`, `REVIEW_MAX_STARS = 5`, `REVIEW_AMBIANCE_WEIGHT = 2`, `REVIEW_SUBMIT_COOLDOWN = 0.5`, `REVIEW_DETECT_INTERVAL = 0.5`, `REVIEW_MAX_HISTORY = 50` ; `getAverageRating`, `getCombinedRating`, `getReputationBonus`, `getReputationMultiplier`, `formatStars`, `shortenName`. |
+| **Leaderboard** | Voir ci-dessus | Partagé : `topCount = 5`. Serveur (ServerConfig) : `LEADERBOARD_REFRESH_SECONDS = 10`, `LEADERBOARD_MAX_NAME_LENGTH = 20`. |
 
-Les identifiants des sons ne sont pas dans `Config.luau` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
+Les réglages `CUSTOMER_*`, `VIP_CHANCE`, `ORDER_MAX_TIP`, `EARLY_*`, `Events`, `GAMEPASSES`, `DEVELOPER_PRODUCTS`, `RUSH_HOUR`, `QUESTS`, `Ambiance`, `DAILY_MISSED_SECONDS`, `REVIEW_*`, `LEADERBOARD_*` et les seuils anti-triche (`MAX_UPGRADE_DISTANCE`, `OVEN_INTERACT_DISTANCE`, `SERVE_DISTANCE`, délais anti-spam, plafonds de Prestige et d'avis) sont lus via `ServerConfig` (dossier `src/ServerStorage/ServerConfig/`), jamais envoyés au client. Les formats `formatStars` et `shortenName` sont aussi dans `ServerConfig`.
+
+Les identifiants des sons ne sont pas dans `Config/` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
 
 ## 🔒 Architecture et sécurité
 
@@ -539,7 +564,7 @@ Le client :
 
 Pour `RequestUpgrade`, le serveur vérifie que le joueur possède une parcelle, que l'argument est un identifiant connu (`"oven"`, `"counter"`, `"display"`, `"ovenSpeed"`, `"terrace"` ou `"tips"`), que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Pour `RequestUnlock`, il vérifie deux chaînes (`"recipe"` ou `"employee"`, puis un identifiant connu de `Config.Recipes` ou `Config.Employees`), que la recette n'est pas déjà débloquée, que l'employé n'est pas au niveau maximal, et que l'argent suffit ; le prix est toujours recalculé côté serveur. Des délais anti-spam limitent également les demandes répétées.
 
-Pour la rétention, `RetentionService` revérifie tout : `ClaimDailyReward` ignore ses arguments, vérifie le jour UTC (`os.time()`) et refuse une deuxième réclamation le même jour ; `ClaimQuestReward` exige une chaîne courte correspondant à l'une des 3 quêtes du jour, terminée (`progress >= target`) et pas encore réclamée. Les montants et les boosts viennent uniquement de `Config`. Pour les avis, `ReviewService` revérifie la position serveur (le joueur doit être dans la parcelle d'un autre joueur, pas la sienne), n'accepte qu'un entier de 1 à 5, applique un délai de 0,5 s et un seul avis par couple visiteur/pizzeria toutes les 10 minutes (historique sauvegardé). `LeaderboardService` ne reçoit que des paiements et des avis déjà validés par le serveur ; le classement et le panneau du Workspace sont calculés côté serveur et envoyés aux clients.
+Pour la rétention, `RetentionService` revérifie tout : `ClaimDailyReward` ignore ses arguments, vérifie le jour UTC (`os.time()`) et refuse une deuxième réclamation le même jour ; `ClaimQuestReward` exige une chaîne courte correspondant à l'une des 3 quêtes du jour, terminée (`progress >= target`) et pas encore réclamée. Les montants et les boosts viennent uniquement de `Config` et `ServerConfig`. Pour les avis, `ReviewService` revérifie la position serveur (le joueur doit être dans la parcelle d'un autre joueur, pas la sienne), n'accepte qu'un entier de 1 à 5, applique un délai de 0,5 s et un seul avis par couple visiteur/pizzeria toutes les 10 minutes (historique sauvegardé). `LeaderboardService` ne reçoit que des paiements et des avis déjà validés par le serveur ; le classement et le panneau du Workspace sont calculés côté serveur et envoyés aux clients.
 
 `EmployeeService` ne modifie jamais l'argent : le Chef et le Serveur passent par les rappels fournis par `TycoonServer` (mêmes validations et mêmes calculs que pour le joueur, avec le même four et le même présentoir). `EventService` ne fait que fournir le multiplicateur de pourboire courant et demander l'apparition d'un Critique ; le paiement ×3 est décidé par `TycoonServer` au moment du service selon la patience restante.
 
@@ -547,7 +572,9 @@ Pour le service client, toutes les validations sont faites dans `TycoonServer.se
 
 **Optimisation des PNJ (clients et employés).** `CustomerService` et `EmployeeService` tournent chacun sur une seule boucle centrale à 10 Hz : chaque client (ou chaque rôle d'employé) est mis à jour un tic sur deux, avec étalement entre PNJ et entre sessions, et aucun fil n'est créé par PNJ. Côté clients, les modèles (corps, BillboardGui, pizza en main) et les invitations « Servir » sont poolés par session et réutilisés d'une visite à l'autre ; les trajets communs sont calculés une fois et mis en cache ; la barre de patience n'est répliquée que par paliers. Les `HumanoidStateType` inutiles (saut, escalade, natation, ragdoll, chute, relèvement, assise, plateforme, strafe sans physique) sont désactivés sur le serveur et rappliqués côté client par `Controllers/NpcController.luau`, car `SetStateEnabled` ne se réplique pas. Les animations de membres sont dessinées côté client, uniquement pour les PNJ à moins de 90 studs de la caméra, à partir des attributs `Anim` et `AnimSeed` : le serveur ne réplique plus les `Motor6D.C0`. Aucun `PathfindingService` n'est nécessaire : la parcelle est un décor fixe avec des points de passage connus (un blocage est géré par un délai : le Serveur est replacé à destination, un client bloqué abandonne). Les PNJ partagent le groupe de collision `Customers` (aucune collision entre eux ni avec les joueurs) ; leurs pièces sont des blocs, donc déjà en collision « boîte ». Toutes les références, invitations et connexions sont libérées au départ du joueur et au reset de Prestige.
 
-Les Developer Products passent par `MarketplaceService.ProcessReceipt`. Le reçu est enregistré dans la fiche et sauvegardé avant que l'achat soit confirmé à Roblox ; un reçu déjà traité n'accorde pas le produit une seconde fois. Les multiplicateurs des Gamepasses sont appliqués par le serveur aux revenus et à la cuisson. Remplacez les IDs placeholder `0` de `Config.GAMEPASSES` et `Config.DEVELOPER_PRODUCTS` par les IDs réels avant d'activer les achats.
+Les Developer Products passent par `MarketplaceService.ProcessReceipt`. Le reçu est enregistré dans la fiche et sauvegardé avant que l'achat soit confirmé à Roblox ; un reçu déjà traité n'accorde pas le produit une seconde fois. Les multiplicateurs des Gamepasses sont appliqués par le serveur aux revenus et à la cuisson. Remplacez les IDs placeholder `0` de `ServerConfig.GAMEPASSES` et `ServerConfig.DEVELOPER_PRODUCTS` par les IDs réels avant d'activer les achats.
+
+**Réglages partagés et réglages serveur.** `ReplicatedStorage.Shared.Config` est un dossier de modules thématiques (`Economy`, `Employees`, `Customers`, `PlotLayout`, `Prestige`, `Retention`, `Reviews`, `Ui`) dont `init.luau` ré-exporte l'API publique sous le nom `Config` : seuls les prix, coûts, recettes, bonus et textes utiles à l'affichage sont envoyés au client. Tout ce qui ne sert qu'au serveur (événements et leurs probabilités, monétisation, ambiance et ses formules, quêtes, rupture de série quotidienne, apparition des clients, seuils anti-triche, paramètres et formules d'avis, de réputation et de classement) est rangé dans `ServerStorage.ServerConfig` : le client ne les télécharge pas et ne peut pas les lire. Les serveurs qui en ont besoin font `require(ServerStorage:WaitForChild("ServerConfig"))`.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.
 

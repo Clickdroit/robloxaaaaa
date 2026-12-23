@@ -33,6 +33,8 @@ local PhysicsService = game:GetService("PhysicsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Common = require(script.Parent:WaitForChild("PlotBuilder"):WaitForChild("Common"))
 
 local CustomerService = {}
@@ -573,7 +575,7 @@ local function createRig(): Rig
 	local humanoid = Instance.new("Humanoid")
 	humanoid.RigType = Enum.HumanoidRigType.R6
 	humanoid.HipHeight = 0
-	humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
+	humanoid.WalkSpeed = ServerConfig.CUSTOMER_WALK_SPEED
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 	humanoid.NameDisplayDistance = 0
@@ -872,7 +874,7 @@ local function acquireRig(
 		rig.model.Parent = session.plotModel
 	end
 	rig.model:PivotTo(spawnCF)
-	rig.humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
+	rig.humanoid.WalkSpeed = ServerConfig.CUSTOMER_WALK_SPEED
 	if rig.humanoid.Health < rig.humanoid.MaxHealth then
 		rig.humanoid.Health = rig.humanoid.MaxHealth
 	end
@@ -959,7 +961,7 @@ local function createServePrompt(session: Session, customer: Customer)
 		prompt.Name = "ServeCustomerPrompt"
 		prompt.ActionText = "Servir"
 		prompt.HoldDuration = 0
-		prompt.MaxActivationDistance = Config.SERVE_DISTANCE
+		prompt.MaxActivationDistance = ServerConfig.SERVE_DISTANCE
 		prompt.RequiresLineOfSight = false
 		prompt.Enabled = false
 		local newEntry: PromptEntry = { prompt = prompt, customer = nil, connection = nil }
@@ -1078,7 +1080,7 @@ local function standUpCustomer(session: Session, customer: Customer)
 	local standCF = CFrame.new(marker.Position.X, groundY + 3, marker.Position.Z + 1.9)
 	customer.root.Anchored = false
 	customer.model:PivotTo(standCF)
-	customer.humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
+	customer.humanoid.WalkSpeed = ServerConfig.CUSTOMER_WALK_SPEED
 end
 
 -- Retire le client de la session et rend son rig au pool (ou le détruit).
@@ -1266,8 +1268,8 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 		critic = isCritic,
 		state = "walking",
 		spot = spot,
-		patienceSeconds = Config.CUSTOMER_PATIENCE,
-		remainingPatience = Config.CUSTOMER_PATIENCE,
+		patienceSeconds = ServerConfig.CUSTOMER_PATIENCE,
+		remainingPatience = ServerConfig.CUSTOMER_PATIENCE,
 		model = rig.model,
 		humanoid = rig.humanoid,
 		root = rig.root,
@@ -1410,9 +1412,9 @@ function CustomerService.createSession(plotModel: Model, center: Vector3, hooks:
 		customers = {},
 		orders = orders,
 		nextTicketId = 0,
-		nextSpawnAt = os.clock() + math.min(Config.CUSTOMER_FIRST_SPAWN_DELAY, Config.EarlyGame.firstClientDelay),
-		spawnInterval = Config.CUSTOMER_SPAWN_INTERVAL,
-		vipChance = Config.VIP_CHANCE,
+		nextSpawnAt = os.clock() + math.min(ServerConfig.CUSTOMER_FIRST_SPAWN_DELAY, ServerConfig.EARLY_FIRST_CLIENT_DELAY),
+		spawnInterval = ServerConfig.CUSTOMER_SPAWN_INTERVAL,
+		vipChance = ServerConfig.VIP_CHANCE,
 		alive = true,
 		poolFolder = poolFolder,
 		parkCF = CFrame.new(center.X, center.Y + PARK_OFFSET_Y, center.Z + PARK_OFFSET_Z),
@@ -1499,7 +1501,7 @@ function CustomerService.serve(session: Session, customer: Customer): boolean
 		return false
 	end
 	customer.state = "eating"
-	customer.eatUntil = os.clock() + Config.CUSTOMER_EAT_TIME
+	customer.eatUntil = os.clock() + ServerConfig.CUSTOMER_EAT_TIME
 	removePrompt(session, customer)
 	customer.stateLabel.Text = "Bon appétit !"
 	customer.patienceBar.Visible = false

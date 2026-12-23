@@ -12,6 +12,8 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
 local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
 
@@ -27,14 +29,14 @@ local maintenanceStarted = false
 
 -- Vrai pendant le rush d'ouverture (les premières minutes d'une pizzeria neuve).
 local function isOpeningRush(data: GameState.PlotData): boolean
-	return os.clock() - data.shiftStartedAt < Config.EarlyGame.openingRushSeconds
+	return os.clock() - data.shiftStartedAt < ServerConfig.EARLY_OPENING_RUSH_SECONDS
 end
 
 -- Score de service (0..1) : moyenne des derniers clients servis / partis sans payer.
 local function computeServiceScore(data: GameState.PlotData): number
 	local outcomes = data.recentOutcomes
 	if #outcomes == 0 then
-		return Config.Ambiance.neutralService
+		return ServerConfig.Ambiance.neutralService
 	end
 	local total = 0
 	for _, value in outcomes do
@@ -69,17 +71,17 @@ function AmbianceService.applyAmbiance(data: GameState.PlotData, force: boolean?
 			extraRecipes += 1
 		end
 	end
-	local decorScore = Config.getDecorScore(upgrades :: { [string]: number }, extraRecipes, prestige.rebirths)
+	local decorScore = ServerConfig.getDecorScore(upgrades :: { [string]: number }, extraRecipes, prestige.rebirths)
 	local serviceScore = computeServiceScore(data)
 	local cleanliness = computeCleanliness(data)
-	local score = Config.getAmbianceScore(serviceScore, cleanliness, decorScore)
-	local stars = Config.getAmbianceStars(score)
+	local score = ServerConfig.getAmbianceScore(serviceScore, cleanliness, decorScore)
+	local stars = ServerConfig.getAmbianceStars(score)
 	data.ambianceScore = score
 	data.ambianceStars = stars
 
 	-- Fréquence des clients et chance de VIP (mises à jour à chaque calcul).
-	CustomerService.setSpawnInterval(data.session, Config.getCustomerSpawnInterval(score, isOpeningRush(data)))
-	CustomerService.setVipChance(data.session, Config.getVipChance(score, EventService.getVipChanceMultiplier()))
+	CustomerService.setSpawnInterval(data.session, ServerConfig.getCustomerSpawnInterval(score, isOpeningRush(data)))
+	CustomerService.setVipChance(data.session, ServerConfig.getVipChance(score, EventService.getVipChanceMultiplier()))
 
 	local signature = string.format("%.3f|%.3f|%.3f", score, stars, cleanliness)
 	if force == true or signature ~= data.ambianceSignature then
@@ -92,7 +94,7 @@ end
 -- Ajoute le résultat d'un client (service ou abandon) à l'historique puis recalcule l'ambiance.
 function AmbianceService.recordOutcome(data: GameState.PlotData, outcome: number)
 	table.insert(data.recentOutcomes, math.clamp(outcome, 0, 1))
-	while #data.recentOutcomes > Config.Ambiance.historySize do
+	while #data.recentOutcomes > ServerConfig.Ambiance.historySize do
 		table.remove(data.recentOutcomes, 1)
 	end
 	AmbianceService.applyAmbiance(data)
@@ -129,11 +131,11 @@ local function onCleanPrompt(data: GameState.PlotData, tableName: string, who: P
 	local position = if dirty.model.PrimaryPart
 		then dirty.model.PrimaryPart.Position
 		else dirty.model:GetPivot().Position
-	if not GameState.isPlayerNear(who, position, Config.Ambiance.cleanPromptDistance + 4) then
+	if not GameState.isPlayerNear(who, position, ServerConfig.Ambiance.cleanPromptDistance + 4) then
 		return
 	end
 	local now = os.clock()
-	if now - data.lastCleanAction < Config.UPGRADE_COOLDOWN then
+	if now - data.lastCleanAction < ServerConfig.UPGRADE_COOLDOWN then
 		return
 	end
 	data.lastCleanAction = now
@@ -213,7 +215,7 @@ function AmbianceService.markTableDirty(data: GameState.PlotData, tableName: str
 	prompt.ActionText = "Débarrasser"
 	prompt.ObjectText = "Table"
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = Config.Ambiance.cleanPromptDistance
+	prompt.MaxActivationDistance = ServerConfig.Ambiance.cleanPromptDistance
 	prompt.RequiresLineOfSight = false
 	prompt.Parent = stack
 
@@ -228,7 +230,7 @@ function AmbianceService.markTableDirty(data: GameState.PlotData, tableName: str
 	data.dirtyTables[tableName] = {
 		model = dishes,
 		connection = connection,
-		cleanAt = os.clock() + Config.Ambiance.dirtyDurationSeconds,
+		cleanAt = os.clock() + ServerConfig.Ambiance.dirtyDurationSeconds,
 	}
 	AmbianceService.applyAmbiance(data)
 end

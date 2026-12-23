@@ -9,16 +9,15 @@
 	  multiplicateurs d'argent gagné et de temps de cuisson.
 	- Rush Hour : événement serveur temporaire déclenché par un Developer Product.
 
-	Les IDs des Gamepasses et Developer Products sont dans Config.luau.
+	Les IDs des Gamepasses et Developer Products sont dans ServerStorage.ServerConfig
+	(ServerConfig/Monetization.luau), jamais envoyés au client.
 	Un ID égal à 0 est un placeholder : l'objet est ignoré tant qu'il n'est pas remplacé.
 ]]
 
 local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-
-local Shared = ReplicatedStorage:WaitForChild("Shared")
-local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 
 type GamepassConfig = {
@@ -31,7 +30,7 @@ type GamepassConfig = {
 type ProductConfig = {
 	id: number,
 	label: string,
-	kind: string,
+	kind: "cash" | "rushHour",
 	amount: number?,
 }
 
@@ -49,7 +48,7 @@ local MonetizationService = {}
 
 local handlers: Handlers? = nil
 
--- Catalogue construit depuis Config (seuls les IDs > 0 sont actifs).
+-- Catalogue construit depuis ServerConfig (seuls les IDs > 0 sont actifs).
 local gamepassByKey: { [string]: GamepassConfig } = {}
 local gamepassKeyById: { [number]: string } = {}
 local productById: { [number]: ProductConfig } = {}
@@ -61,27 +60,27 @@ local ownedByPlayer: { [Player]: { [string]: boolean } } = {}
 local rushHourEndsAt: number? = nil
 
 ------------------------------------------------------------------------------
--- Catalogue (Config -> tables de recherche)
+-- Catalogue (ServerConfig -> tables de recherche)
 ------------------------------------------------------------------------------
 
 local function refreshCatalog()
 	gamepassByKey = {}
 	gamepassKeyById = {}
-	for key, pass in Config.GAMEPASSES do
+	for key, pass in ServerConfig.GAMEPASSES do
 		gamepassByKey[key] = pass
 		if pass.id > 0 then
 			if gamepassKeyById[pass.id] ~= nil then
-				warn(string.format("Config.GAMEPASSES : l'ID %d est utilisé deux fois (%s)", pass.id, key))
+				warn(string.format("ServerConfig.GAMEPASSES : l'ID %d est utilisé deux fois (%s)", pass.id, key))
 			end
 			gamepassKeyById[pass.id] = key
 		end
 	end
 
 	productById = {}
-	for key, product in Config.DEVELOPER_PRODUCTS do
+	for key, product in ServerConfig.DEVELOPER_PRODUCTS do
 		if product.id > 0 then
 			if productById[product.id] ~= nil then
-				warn(string.format("Config.DEVELOPER_PRODUCTS : l'ID %d est utilisé deux fois (%s)", product.id, key))
+				warn(string.format("ServerConfig.DEVELOPER_PRODUCTS : l'ID %d est utilisé deux fois (%s)", product.id, key))
 			end
 			productById[product.id] = product
 		end
@@ -165,7 +164,7 @@ end
 
 local function startRushHour()
 	local now = os.clock()
-	local duration: number = Config.RUSH_HOUR.DURATION_SECONDS
+	local duration: number = ServerConfig.RUSH_HOUR.DURATION_SECONDS
 	local currentEnd = rushHourEndsAt
 	if currentEnd ~= nil and currentEnd > now then
 		rushHourEndsAt = currentEnd + duration -- prolonge le Rush Hour déjà en cours
@@ -190,7 +189,7 @@ function MonetizationService.getCashMultiplier(player: Player): number
 		end
 	end
 	if isRushHourActive() then
-		multiplier *= Config.RUSH_HOUR.CASH_MULTIPLIER
+		multiplier *= ServerConfig.RUSH_HOUR.CASH_MULTIPLIER
 	end
 	return multiplier
 end
@@ -212,7 +211,7 @@ function MonetizationService.getCookTimeMultiplier(player: Player): number
 		end
 	end
 	if isRushHourActive() then
-		multiplier *= Config.RUSH_HOUR.COOK_TIME_MULTIPLIER
+		multiplier *= ServerConfig.RUSH_HOUR.COOK_TIME_MULTIPLIER
 	end
 	return multiplier
 end
@@ -226,7 +225,7 @@ local function grantProduct(player: Player, product: ProductConfig): boolean
 	if product.kind == "cash" then
 		local amount = product.amount
 		if typeof(amount) ~= "number" or amount < 1 then
-			warn(string.format("Developer Product %s : montant invalide dans Config.luau", product.label))
+			warn(string.format("Developer Product %s : montant invalide dans ServerConfig.Monetization", product.label))
 			return false
 		end
 		local currentHandlers = handlers
@@ -241,7 +240,7 @@ local function grantProduct(player: Player, product: ProductConfig): boolean
 	end
 	warn(
 		string.format(
-			'Developer Product %s : type inconnu "%s" dans Config.luau',
+			'Developer Product %s : type inconnu "%s" dans ServerConfig.Monetization',
 			product.label,
 			tostring(product.kind)
 		)
@@ -300,12 +299,12 @@ local function onProcessReceipt(receiptInfo: any): Enum.ProductPurchaseDecision
 		return Enum.ProductPurchaseDecision.NotProcessedYet
 	end
 
-	-- 3. Le produit doit exister dans Config (ID réel, pas le placeholder 0).
+	-- 3. Le produit doit exister dans ServerConfig (ID réel, pas le placeholder 0).
 	local product = productById[productId]
 	if not product then
 		warn(
 			string.format(
-				"ProcessReceipt : Developer Product inconnu (ID %d) pour %s. Vérifie Config.DEVELOPER_PRODUCTS.",
+				"ProcessReceipt : Developer Product inconnu (ID %d) pour %s. Vérifie ServerConfig.DEVELOPER_PRODUCTS.",
 				productId,
 				player.Name
 			)

@@ -27,6 +27,8 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local ServerStorage = game:GetService("ServerStorage")
+local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
 local DATA_VERSION = 6 -- v6 : ajoute le prestige (rebirths, Jetons Étoile, perks permanents)
@@ -274,7 +276,7 @@ local function sanitizeReviews(raw: any): ReviewHistory
 	table.sort(kept, function(a: { key: string, at: number }, b: { key: string, at: number })
 		return a.at > b.at
 	end)
-	for index = 1, math.min(#kept, Config.Reviews.maxHistory) do
+	for index = 1, math.min(#kept, ServerConfig.REVIEW_MAX_HISTORY) do
 		reviews[kept[index].key] = kept[index].at
 	end
 	return reviews
@@ -351,12 +353,12 @@ local function sanitize(raw: any): PlayerData
 			end
 		end
 
-		-- Quêtes du jour : uniquement des identifiants connus de Config.QUESTS, bornés à leur objectif.
+		-- Quêtes du jour : uniquement des identifiants connus de ServerConfig.QUESTS, bornés à leur objectif.
 		if type(raw.quests) == "table" then
 			quests.day = sanitizeLevel(raw.quests.day, 0, 0, MAX_QUEST_DAY)
 			if type(raw.quests.progress) == "table" then
 				for id, value in raw.quests.progress do
-					local quest = if type(id) == "string" then Config.getQuest(id) else nil
+					local quest = if type(id) == "string" then ServerConfig.getQuest(id) else nil
 					if quest then
 						quests.progress[id] = sanitizeLevel(value, 0, 0, quest.target)
 					end
@@ -364,7 +366,7 @@ local function sanitize(raw: any): PlayerData
 			end
 			if type(raw.quests.claimed) == "table" then
 				for id, value in raw.quests.claimed do
-					if value == true and type(id) == "string" and Config.getQuest(id) ~= nil then
+					if value == true and type(id) == "string" and ServerConfig.getQuest(id) ~= nil then
 						quests.claimed[id] = true
 					end
 				end
@@ -385,7 +387,7 @@ local function sanitize(raw: any): PlayerData
 		-- Prestige : Rebirths, Jetons Étoile et perks permanents.
 		if type(raw.prestige) == "table" then
 			prestige.rebirths = sanitizeLevel(raw.prestige.rebirths, 0, 0, Config.Prestige.MAX_REBIRTHS)
-			prestige.stars = sanitizeLevel(raw.prestige.stars, 0, 0, Config.Prestige.MAX_STARS)
+			prestige.stars = sanitizeLevel(raw.prestige.stars, 0, 0, ServerConfig.PRESTIGE_MAX_STARS)
 			if type(raw.prestige.perks) == "table" then
 				for _, perkId in Config.PRESTIGE_PERK_IDS do
 					local def = Config.getPrestigePerk(perkId)
