@@ -15,7 +15,8 @@ local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Remotes = Shared:WaitForChild("Remotes")
-local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
+-- Bannière/son éphémères (payload < 400 octets) : perte sans conséquence.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EventService = require(script.Parent:WaitForChild("EventService"))

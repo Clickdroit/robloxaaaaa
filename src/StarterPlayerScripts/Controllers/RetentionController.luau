@@ -27,7 +27,8 @@ local ClaimQuestReward = Remotes:WaitForChild("ClaimQuestReward") :: RemoteEvent
 local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
 local SubmitReview = Remotes:WaitForChild("SubmitReview") :: RemoteEvent
 local RetentionUpdate = Remotes:WaitForChild("RetentionUpdate") :: RemoteEvent
-local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: RemoteEvent
+-- Bannière/son éphémères (payload < 400 octets) : l'état réel passe par RetentionUpdate/ReviewState.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 local ReviewState = Remotes:WaitForChild("ReviewState") :: RemoteEvent
 local LeaderboardUpdate = Remotes:WaitForChild("LeaderboardUpdate") :: RemoteEvent
 
@@ -386,6 +387,25 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	local refreshLeaderboardPanel: () -> ()
 	local refreshReviewPanel: () -> ()
 
+	-- Compte à rebours du délai d'avis : ne tourne que lorsque le panneau d'avis est ouvert.
+	local reviewCountdownActive = false
+	local function ensureReviewCountdown()
+		if reviewCountdownActive then
+			return
+		end
+		reviewCountdownActive = true
+		task.spawn(function()
+			while openPanelName == "review" do
+				task.wait(1)
+				local state = reviewState
+				if openPanelName == "review" and state and not state.canReview and not submitPending then
+					refreshReviewPanel()
+				end
+			end
+			reviewCountdownActive = false
+		end)
+	end
+
 	local function setOpenPanel(name: string?)
 		openPanelName = name
 		if shopPanel and shopPanel:IsA("Frame") then
@@ -404,6 +424,7 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			refreshLeaderboardPanel()
 		elseif name == "review" then
 			refreshReviewPanel()
+			ensureReviewCountdown()
 		end
 	end
 
@@ -973,17 +994,6 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	player:GetAttributeChangedSignal("RatingBonus"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("AmbianceStars"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("Cleanliness"):Connect(refreshOwnReputation)
-
-	-- Compte à rebours du délai d'avis pendant que le panneau est ouvert.
-	task.spawn(function()
-		while true do
-			task.wait(1)
-			local state = reviewState
-			if openPanelName == "review" and state and not state.canReview and not submitPending then
-				refreshReviewPanel()
-			end
-		end
-	end)
 
 	refreshRetentionBadge()
 	refreshOwnReputation()

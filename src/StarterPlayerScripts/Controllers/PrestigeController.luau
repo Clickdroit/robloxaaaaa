@@ -198,7 +198,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 	--------------------------------------------------------------------------
 
 	local confirmArmed = false
-	local confirmDeadline = 0
+	local confirmToken = 0
 	local notifiedRebirths: number? = nil
 	local lastPerkClick = 0
 	local panelOpen = false
@@ -241,8 +241,8 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 	end
 
 	local function disarmConfirm()
+		confirmToken += 1
 		confirmArmed = false
-		confirmDeadline = 0
 	end
 
 	--------------------------------------------------------------------------
@@ -493,8 +493,18 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 
 		if not confirmArmed then
 			-- Premier clic : on demande une confirmation claire (deuxième clic sous 6 secondes).
+			-- Un seul callback différé annule la confirmation : aucune boucle de polling permanente.
 			confirmArmed = true
-			confirmDeadline = os.clock() + CONFIRM_DELAY
+			confirmToken += 1
+			local token = confirmToken
+			task.delay(CONFIRM_DELAY, function()
+				if token == confirmToken and confirmArmed then
+					disarmConfirm()
+					if panelOpen then
+						refreshPanel()
+					end
+				end
+			end)
 			AudioController.play("click")
 			refreshPanel()
 			return
@@ -628,19 +638,6 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		player:GetAttributeChangedSignal("Perk_" .. perkId):Connect(onStateChanged)
 	end
 	money:GetPropertyChangedSignal("Value"):Connect(onStateChanged)
-
-	-- Annulation automatique de la confirmation et rafraîchissement de la phrase de bonus.
-	task.spawn(function()
-		while true do
-			task.wait(0.25)
-			if confirmArmed and os.clock() >= confirmDeadline then
-				disarmConfirm()
-				if panelOpen then
-					refreshPanel()
-				end
-			end
-		end
-	end)
 
 	refreshPrestigeButton()
 end
