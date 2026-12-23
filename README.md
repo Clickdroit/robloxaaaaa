@@ -50,7 +50,7 @@ L'environnement adopte une ambiance de pizzeria italienne, avec une terrasse, un
 - Argent affiché dans les statistiques Roblox (leaderstats).
 - **Rétention** : récompense quotidienne sur **7 jours** (argent croissant, boost temporaire de cuisson, bonus temporaire de pourboires ; la série repart au jour 1 après plus de 48 h sans réclamer) et **3 quêtes du jour** (servir des pizzas, encaisser, acheter des améliorations, donner un avis) avec récompense à réclamer.
 - **Visite & avis** : dans la parcelle d'un autre joueur, un bouton « ★ Laisser un avis » permet de donner de **1 à 5 étoiles** (un seul avis par couple visiteur/pizzeria toutes les 10 minutes). La note moyenne donne au propriétaire un léger bonus de pourboires (jusqu'à +15 %).
-- **Classement du serveur** : Top 5 des pizzerias par **chiffre d'affaires total** et par **note moyenne**, recalculé toutes les **10 secondes**, affiché dans le panneau « Classement » du HUD et sur un panneau `SurfaceGui` (`LeaderboardBoard`) dans le Workspace.
+- **Classement du serveur** : Top 5 des pizzerias par **chiffre d'affaires total**, **note globale** et **prestige**, recalculé toutes les **10 secondes**, affiché dans le panneau « Classement » du HUD et sur un panneau `SurfaceGui` (`LeaderboardBoard`) dans le Workspace. Le classement est mis en cache et n'est renvoyé aux clients que lorsqu'il change.
 
 ### Interface utilisateur
 - Affichage de l'argent, des niveaux d'amélioration, des pizzas prêtes, des commandes en attente et de la commande d'exemple (Margherita : cuisson et prix).
@@ -237,7 +237,7 @@ La progression est plafonnée à l'objectif et remise à zéro chaque jour UTC. 
 - **Détection** : `ReviewService.luau` vérifie toutes les 0,5 s la position réelle de chaque joueur. S'il est dans la parcelle d'un autre joueur (carré de `Config.PLOT_SIZE` autour du centre de la parcelle), le client reçoit `ReviewState` (propriétaire, note moyenne, nombre d'avis, bonus de pourboires, droit de noter, fin du délai). Le bouton « ★ Laisser un avis » apparaît alors ; le panneau `ReviewPanel` permet de choisir 1 à 5 étoiles.
 - **Envoi** : `SubmitReview` n'accepte qu'un entier de 1 à 5. Le serveur revérifie la position, refuse sa propre parcelle et applique un délai par couple visiteur/pizzeria (`Config.Reviews.cooldownSeconds`, 10 min) ainsi qu'un anti-spam de 0,5 s. L'historique des avis récents est sauvegardé dans la fiche (`reviews`) dès qu'un avis est accepté, avec les statistiques ; le délai survit donc aux reconnexions et à un arrêt brutal du serveur.
 - **Effet** : chaque avis augmente la note moyenne du propriétaire (`LeaderboardService.addRating`). Bonus de pourboires = `clamp((moyenne − 3) / 2, 0, 1) × 15 %` : aucun bonus en dessous de 3 étoiles, +7,5 % à 4 étoiles, +15 % à 5 étoiles. Le propriétaire reçoit une bannière « Nouvel avis ! », le visiteur un remerciement, et l'avis fait avancer une éventuelle quête « Donner un avis ».
-- **Classement** : `LeaderboardService.luau` conserve le chiffre d'affaires total, la somme des étoiles et le nombre d'avis (`stats` dans la fiche). Toutes les 10 secondes (`ServerConfig.LEADERBOARD_REFRESH_SECONDS`), il calcule le Top 5 des parcelles actives par chiffre d'affaires et par note moyenne (pizzerias notées uniquement), met à jour le panneau `SurfaceGui` `LeaderboardBoard` (part `18 × 10 × 0.6` placée derrière la zone d'apparition, face aux parcelles) et envoie `LeaderboardUpdate` à tous les clients.
+- **Classement** : `LeaderboardService.luau` conserve le chiffre d'affaires total, la somme des étoiles et le nombre d'avis (`stats` dans la fiche). Toutes les 10 secondes (`ServerConfig.LEADERBOARD_REFRESH_SECONDS`), il calcule le Top 5 des parcelles actives par chiffre d'affaires, par note globale (avis + ambiance) et par prestige, met à jour le panneau `SurfaceGui` `LeaderboardBoard` (part `18 × 10 × 0.6` placée derrière la zone d'apparition, face aux parcelles) et envoie `LeaderboardUpdate` à tous les clients uniquement si le classement a changé (le cache `lastPayload` est renvoyé aux nouveaux clients). Le classement est local au serveur : aucun OrderedDataStore ni appel `GetNameFromUserIdAsync`, les pseudos viennent des joueurs présents et les tables par joueur sont nettoyées au départ.
 
 ### Ambiance, propreté et vitesse de service
 
@@ -292,28 +292,32 @@ Les tests multijoueurs peuvent être effectués directement dans Roblox Studio a
 
 Les données persistantes sont gérées avec le service **DataStoreService** de Roblox.
 
-Les informations sauvegardées sont (fiche version 5) :
+Les informations sauvegardées sont (fiche version 6) :
 - L'argent du joueur.
 - Les six niveaux d'amélioration : four, comptoir, présentoir, Four rapide, Terrasse et Pourboires.
 - Les employés : niveau du Chef et niveau du Serveur (0 = pas recruté).
 - Les recettes débloquées (identifiant → débloquée ou non).
 - Les 100 derniers `PurchaseId` Developer Products traités, pour empêcher un double octroi.
 - La rétention : récompense quotidienne (`daily.lastClaimAt` en timestamp UTC `os.time()`, `daily.day`) et quêtes du jour (`quests.day`, `progress`, `claimed`).
+- Le prestige : `prestige` (Rebirths, Jetons Étoile et niveaux des perks permanents).
 - Le classement et les avis : `stats` (chiffre d'affaires, somme des étoiles, nombre d'avis) et `reviews` (dernier avis par pizzeria, pour le délai de 10 minutes).
 
-Chaque joueur possède une fiche identifiée par son **UserId**, avec une clé de la forme **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant.
+Chaque joueur possède une seule fiche, identifiée par son **UserId**, toujours rangée sous la même clé stable **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant. Les données sont enregistrées telles quelles, sans compression manuelle (Roblox compresse automatiquement chaque valeur).
 
 ### Quand les données sont-elles sauvegardées ?
-- Automatiquement toutes les **90 secondes**.
-- Lorsque le joueur quitte la partie.
-- Lorsque le serveur s'arrête.
+- Automatiquement toutes les **180 secondes** (3 minutes), via `PlayerStore.startAutoSave`.
+- Immédiatement après un **achat Robux**, un **Prestige** (ou un achat de perk), une récompense quotidienne, une quête réclamée ou un avis.
+- Lorsque le joueur quitte la partie (`PlayerRemoving`).
+- Lorsque le serveur s'arrête (`BindToClose`, avec une limite de 25 secondes pour laisser à Roblox ses 30 secondes).
 
 ### Protection des données
 
 Le module de sauvegarde utilise notamment :
-- **UpdateAsync** pour mettre à jour les données.
-- Un verrou de session pour éviter que plusieurs serveurs écrivent simultanément sur la même fiche.
-- Jusqu'à **3 tentatives** en cas d'erreur.
+- **UpdateAsync** pour toutes les lectures et écritures (lecture et pose du verrou de session en une seule opération atomique) ; les fonctions passées à `UpdateAsync` ne cèdent jamais le pas (aucun `task.wait` ni appel réseau).
+- Un verrou de session pour éviter que plusieurs serveurs écrivent simultanément sur la même fiche ; un verrou avec un horodatage invalide est considéré comme expiré.
+- Des sauvegardes **sérialisées par joueur et numérotées** : une demande ancienne n'écrase jamais une demande plus récente ; l'instantané est pris sous le verrou du joueur.
+- Une vérification du **budget DataStore** (`DataStoreService:GetRequestBudgetForRequestType`, types modernes `StandardRead` et `StandardWrite`) avant chaque sauvegarde automatique (non critique), et de nouveau avant chaque nouvel essai : si le budget est bas, elle est reportée ou abandonnée pour garder de la marge aux sauvegardes critiques (départ, achat Robux, Prestige, arrêt du serveur), qui ne sont jamais reportées.
+- Jusqu'à **3 tentatives** en cas d'erreur, avec une attente croissante et un peu de hasard entre les essais.
 - Une validation des valeurs chargées pour éviter les données invalides.
 - Un refus de sauvegarder une session dont le chargement a échoué.
 
@@ -475,8 +479,8 @@ robloxaaaaa/
 | **PlotBuilder/Oven.luau** | Four à pizza, présentoir, enseigne, paliers visuels, invitations `CookPrompt` et `TakePrompt`, bandeau d'état. |
 | **RetentionService.luau** | Rétention : récompense quotidienne sur 7 jours (timestamp UTC dans `PlayerStore`, réinitialisation après 48 h), 3 quêtes du jour suivies côté serveur, boosts temporaires de cuisson et de pourboires ; RemoteEvents `ClaimDailyReward`, `ClaimQuestReward`, `RetentionUpdate`, `RetentionNotice`. |
 | **ReviewService.luau** | Visite & avis : détection des visiteurs dans une parcelle (toutes les 0,5 s), validation de `SubmitReview` (1 à 5 étoiles), délai d'un avis par couple toutes les 10 min, historique `reviews`, envoi de `ReviewState`. |
-| **LeaderboardService.luau** | Classement du serveur : statistiques `stats` (chiffre d'affaires, note moyenne), Top 5 recalculé toutes les 10 s, panneau `SurfaceGui` `LeaderboardBoard` dans le Workspace et `LeaderboardUpdate`. |
-| **PlayerStore.luau** | Charge, valide, migre les fiches vers la version 5 et sauvegarde la progression, les reçus d'achat, la rétention (`daily`, `quests`), les statistiques et les avis avec DataStoreService. |
+| **LeaderboardService.luau** | Classement du serveur : statistiques `stats` (chiffre d'affaires, note moyenne), Top 5 par chiffre d'affaires, note globale et prestige recalculé toutes les 10 s, cache serveur diffusé via `LeaderboardUpdate` et panneau `SurfaceGui` `LeaderboardBoard` uniquement quand le classement change ; tables par joueur nettoyées au départ. Classement local au serveur (aucun OrderedDataStore). |
+| **PlayerStore.luau** | Charge, valide, migre les fiches vers la version 6 et sauvegarde la progression, les reçus d'achat, la rétention (`daily`, `quests`), les statistiques, les avis et le prestige avec DataStoreService : clé unique `Player_<UserId>`, verrou de session, `UpdateAsync` uniquement, sauvegardes ordonnées, budget DataStore vérifié avant l'auto-save (180 s) et sauvegarde `BindToClose`. |
 | **MonetizationService.luau** | Gère `ProcessReceipt` idempotent pour les Developer Products, les Gamepasses et le Rush Hour. |
 | **HudGui.model.json** | Définit les éléments de l'interface utilisateur (carte adaptative, badge d'argent, boutons de 52 px, panneau de la boutique, barre du bas, panneaux `RetentionPanel`, `LeaderboardPanel` et `ReviewPanel`). |
 | **Hud.client.luau** | Point d'entrée léger : initialise les contrôleurs (dont la boutique), affiche les données du serveur, transmet les demandes d'amélioration et écoute `SaleCompleted` et `EventNotice`. |
@@ -560,11 +564,11 @@ Le client :
 - Reçoit `SaleCompleted` (message serveur → client réservé au propriétaire) pour afficher le montant gagné, le pourboire et les particules à l'endroit du client ; ce message ne modifie jamais l'argent et le client ne renvoie aucune donnée de paiement.
 - Reçoit `EventNotice` (serveur → clients) pour afficher les bannières des événements (Rush du Midi, Critique Culinaire).
 - Envoie `ClaimDailyReward` (sans argument) et `ClaimQuestReward` (identifiant de quête) pour réclamer les récompenses de rétention, `SubmitReview` (nombre d'étoiles de 1 à 5) pour noter la pizzeria visitée, et `RequestRetentionState` (sans argument, limité à une demande par seconde) pour recevoir l'état complet à son arrivée.
-- Reçoit `RetentionUpdate` et `RetentionNotice` (rétention et avis reçus), `ReviewState` (pizzeria visitée et droit de noter) et `LeaderboardUpdate` (classement du serveur toutes les 10 secondes).
+- Reçoit `RetentionUpdate` et `RetentionNotice` (rétention et avis reçus), `ReviewState` (pizzeria visitée et droit de noter) et `LeaderboardUpdate` (classement du serveur, renvoyé quand il change et à la demande via `RequestRetentionState`).
 
 Pour `RequestUpgrade`, le serveur vérifie que le joueur possède une parcelle, que l'argument est un identifiant connu (`"oven"`, `"counter"`, `"display"`, `"ovenSpeed"`, `"terrace"` ou `"tips"`), que l'axe n'a pas atteint son niveau maximal et que le joueur dispose de suffisamment d'argent. Pour `RequestUnlock`, il vérifie deux chaînes (`"recipe"` ou `"employee"`, puis un identifiant connu de `Config.Recipes` ou `Config.Employees`), que la recette n'est pas déjà débloquée, que l'employé n'est pas au niveau maximal, et que l'argent suffit ; le prix est toujours recalculé côté serveur. Des délais anti-spam limitent également les demandes répétées.
 
-Pour la rétention, `RetentionService` revérifie tout : `ClaimDailyReward` ignore ses arguments, vérifie le jour UTC (`os.time()`) et refuse une deuxième réclamation le même jour ; `ClaimQuestReward` exige une chaîne courte correspondant à l'une des 3 quêtes du jour, terminée (`progress >= target`) et pas encore réclamée. Les montants et les boosts viennent uniquement de `Config` et `ServerConfig`. Pour les avis, `ReviewService` revérifie la position serveur (le joueur doit être dans la parcelle d'un autre joueur, pas la sienne), n'accepte qu'un entier de 1 à 5, applique un délai de 0,5 s et un seul avis par couple visiteur/pizzeria toutes les 10 minutes (historique sauvegardé). `LeaderboardService` ne reçoit que des paiements et des avis déjà validés par le serveur ; le classement et le panneau du Workspace sont calculés côté serveur et envoyés aux clients.
+Pour la rétention, `RetentionService` revérifie tout : `ClaimDailyReward` ignore ses arguments, vérifie le jour UTC (`os.time()`) et refuse une deuxième réclamation le même jour ; `ClaimQuestReward` exige une chaîne courte correspondant à l'une des 3 quêtes du jour, terminée (`progress >= target`) et pas encore réclamée. Les montants et les boosts viennent uniquement de `Config` et `ServerConfig`. Pour les avis, `ReviewService` revérifie la position serveur (le joueur doit être dans la parcelle d'un autre joueur, pas la sienne), n'accepte qu'un entier de 1 à 5, applique un délai de 0,5 s et un seul avis par couple visiteur/pizzeria toutes les 10 minutes (historique sauvegardé). `LeaderboardService` ne reçoit que des paiements et des avis déjà validés par le serveur ; le classement et le panneau du Workspace sont calculés côté serveur, mis en cache, et envoyés aux clients seulement quand ils changent.
 
 `EmployeeService` ne modifie jamais l'argent : le Chef et le Serveur passent par les rappels fournis par `TycoonServer` (mêmes validations et mêmes calculs que pour le joueur, avec le même four et le même présentoir). `EventService` ne fait que fournir le multiplicateur de pourboire courant et demander l'apparition d'un Critique ; le paiement ×3 est décidé par `TycoonServer` au moment du service selon la patience restante.
 

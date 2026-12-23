@@ -9,7 +9,7 @@
 	   - NetworkRouter : RemoteEvents (validation stricte, anti-spam, verrous par joueur) ;
 	   - AmbianceService : ambiance, propreté des tables, entretien ;
 	   - OvenService : four, présentoir, service des clients, paiements ;
-	   - SaveService : instantanés, sauvegarde automatique, BindToClose ;
+	   - SaveService : instantanés, sauvegardes critiques et départ (auto-save et BindToClose via PlayerStore) ;
 	   - EconomyService : fiche du joueur, argent, achats (RequestUpgrade, RequestUnlock) ;
 	   - PlotService : parcelles, file d'attente, terrasses ;
 	   - PrestigeService : Prestige / Rebirth et perks (RequestPrestige, RequestPrestigePerk) ;
