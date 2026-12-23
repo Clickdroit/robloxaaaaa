@@ -13,6 +13,23 @@
 	Ce module ne décide jamais d'un prix, d'un paiement ni d'une commande :
 	il appelle les rappels (hooks) fournis par TycoonServer, qui restent seuls juges.
 	Les employés sont créés et détruits avec la session de la parcelle.
+
+	Optimisations (CPU serveur, mémoire, réseau) :
+	- une seule boucle centrale à 10 Hz ; le Chef et le Serveur sont mis à jour chacun un tic sur deux
+	  (5 Hz effectif, sur des tics différents) avec étalement entre sessions ;
+	- aucune tâche par employé ni par livraison : la livraison du Serveur est une petite machine à
+	  états avancée par la boucle centrale (plus de walkTo bloquant avec task.wait) ;
+	- les animations de membres sont dessinées côté client (Controllers/NpcController) pour les PNJ
+	  proches de la caméra : le serveur ne réplique plus les Motor6D.C0 à 10 Hz ;
+	- les HumanoidStateType inutiles sont désactivés côté serveur et côté client (SetStateEnabled
+	  ne se réplique pas tout seul) ;
+	- les employés partagent le groupe de collision « Customers » (aucune collision entre PNJ ni
+	  avec les joueurs) ; leurs pièces sont des blocs simples, donc déjà en collision « boîte »
+	  (la propriété CollisionFidelity ne concerne que les MeshParts et les PartOperations) ;
+	- aucun PathfindingService n'est utilisé : la parcelle est un décor fixe, les points de passage
+	  sont connus et précalculés une seule fois par session ; un blocage est géré par un délai
+	  (le Serveur est replacé à destination, le Chef réessaie simplement plus tard) ;
+	- toutes les références et connexions sont libérées au départ du joueur ou au reset de Prestige.
 ]]
 
 local PhysicsService = game:GetService("PhysicsService")
@@ -26,10 +43,16 @@ local EmployeeService = {}
 -- Les employés partagent le groupe de collision des clients : ils ne gênent ni les joueurs
 -- ni les clients, mais restent posés sur le décor.
 local CUSTOMER_GROUP = "Customers"
+local PLAYER_GROUP = "Players"
 
 pcall(function()
 	PhysicsService:RegisterCollisionGroup(CUSTOMER_GROUP)
 end)
+pcall(function()
+	PhysicsService:RegisterCollisionGroup(PLAYER_GROUP)
+end)
+PhysicsService:CollisionGroupSetCollidable(CUSTOMER_GROUP, CUSTOMER_GROUP, false)
+PhysicsService:CollisionGroupSetCollidable(CUSTOMER_GROUP, PLAYER_GROUP, false)
 
 export type CookableOrder = {
 	ticketId: number,
@@ -43,23 +66,32 @@ export type DeliverableOrder = {
 }
 
 -- Rappels fournis par TycoonServer (le module ne touche jamais au four ni aux paiements).
+-- Tous sont optionnels : une session détruite vide ses rappels pour libérer ses références.
 export type Hooks = {
 	-- Chef : prochaine commande à cuire (client en attente, ni en cuisson, ni prête, ni prise).
-	findCookableOrder: () -> CookableOrder?,
+	findCookableOrder: (() -> CookableOrder?)?,
 	-- Chef : lance la cuisson au four. Renvoie false si le four est occupé ou le présentoir plein.
-	startCooking: (ticketId: number, order: Config.Order) -> boolean,
+	startCooking: ((ticketId: number, order: Config.Order) -> boolean)?,
 	-- Serveur : pizza prête dont le client attend toujours (target = position d'approche du client).
-	findDeliverable: () -> DeliverableOrder?,
+	findDeliverable: (() -> DeliverableOrder?)?,
 	-- Serveur : retire la pizza du présentoir et la prend en charge.
-	takeReady: (ticketId: number) -> boolean,
+	takeReady: ((ticketId: number) -> boolean)?,
 	-- Serveur : sert le client correspondant. Renvoie false s'il n'attend plus.
-	deliver: (ticketId: number) -> boolean,
+	deliver: ((ticketId: number) -> boolean)?,
 }
 
 type Limb = {
 	joint: Motor6D,
 	baseC0: CFrame,
-	currentAngle: number,
+}
+
+type DeliveryPhase = "toStand" | "toWaypoint" | "toTarget" | "toWaypointBack" | "toHome"
+
+-- Livraison en cours du Serveur (une seule à la fois par employé).
+type Delivery = {
+	ticketId: number,
+	target: Vector3,
+	phase: DeliveryPhase,
 }
 
 type EmployeeRig = {
@@ -77,6 +109,9 @@ type EmployeeRig = {
 	actionUntil: number, -- fin de l'animation de travail (Chef)
 	busy: boolean, -- vrai pendant une livraison du Serveur
 	alive: boolean,
+	delivery: Delivery?, -- livraison en cours (Serveur), nil sinon
+	walkGoal: Vector3?, -- point de passage visé par la marche en cours
+	walkDeadline: number, -- horloge au-delà de laquelle la marche est considérée bloquée
 }
 
 export type Session = {
@@ -87,16 +122,24 @@ export type Session = {
 	serveur: EmployeeRig?,
 	speedMultiplier: number, -- bonus permanent de vitesse (perks de Prestige)
 	alive: boolean,
+	-- Points fixes des postes, calculés une seule fois à la création (trajets communs en cache).
+	chefHome: Vector3,
+	waiterHome: Vector3,
+	waiterStand: Vector3,
+	waiterWaypoint: Vector3,
 }
 
 ------------------------------------------------------------------------------
 -- Réglages de déplacement et apparence
 ------------------------------------------------------------------------------
 
-local TICK_SECONDS = 0.1 -- période de la boucle de l'IA (secondes)
+-- Boucle centrale : tic de 0,1 s (10 Hz). Chaque rôle (Chef, Serveur) est mis à jour un tic sur
+-- deux, soit 5 Hz effectif, et les sessions sont décalées entre elles.
+local TICK_SECONDS = 0.1
 local WALK_TIMEOUT = 6 -- délai maximal pour atteindre un point avant de replacer le PNJ (secondes)
 local ARRIVE_DISTANCE = 1.4 -- distance horizontale considérée comme « arrivé » (studs)
 local CHEF_WORK_TIME = 1.0 -- durée de l'animation du Chef quand il lance une cuisson (secondes)
+local CHEF_RETRY_DELAY = 0.5 -- nouvel essai du Chef quand le four est occupé ou le présentoir plein
 
 -- Positions locales par rapport au centre de la parcelle (axe Z vers l'avant).
 local CHEF_HOME_OFFSET = Vector3.new(-3.6, 0, -0.8) -- devant le four, à gauche
@@ -113,6 +156,19 @@ local COLOR_WAITER_VEST = Color3.fromRGB(40, 36, 44)
 local COLOR_WAITER_SLEEVE = Color3.fromRGB(242, 238, 228)
 local COLOR_WAITER_PANTS = Color3.fromRGB(32, 30, 38)
 local COLOR_BOW_TIE = Color3.fromRGB(198, 48, 42)
+
+-- États du Humanoid inutiles pour un employé (le client applique la même liste).
+local DISABLED_STATES: { Enum.HumanoidStateType } = {
+	Enum.HumanoidStateType.Jumping,
+	Enum.HumanoidStateType.Climbing,
+	Enum.HumanoidStateType.Swimming,
+	Enum.HumanoidStateType.Ragdoll,
+	Enum.HumanoidStateType.FallingDown,
+	Enum.HumanoidStateType.GettingUp,
+	Enum.HumanoidStateType.Seated,
+	Enum.HumanoidStateType.PlatformStanding,
+	Enum.HumanoidStateType.StrafingNoPhysics,
+}
 
 -- Sessions actives (une par parcelle occupée).
 local activeSessions: { Session } = {}
@@ -154,7 +210,7 @@ end
 
 local function makeLimb(name: string, part0: BasePart, part1: BasePart, pivotWorld: Vector3): Limb
 	local joint = makeJoint(name, part0, part1, pivotWorld)
-	return { joint = joint, baseC0 = joint.C0, currentAngle = 0 }
+	return { joint = joint, baseC0 = joint.C0 }
 end
 
 -- Soude un accessoire (toque, nœud papillon) sur une partie du corps pour qu'il suive les mouvements.
@@ -166,8 +222,7 @@ local function weldAccessory(part0: BasePart, accessory: BasePart)
 end
 
 -- Texte au-dessus de la tête de l'employé : « Chef · niv. 2 ».
-local function createLevelBillboard(head: BasePart, kind: Config.EmployeeKind, level: number): TextLabel
-	local def = Config.Employees[kind]
+local function createLevelBillboard(head: BasePart, def: Config.EmployeeDef, level: number): TextLabel
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "EmployeeBillboard"
 	billboard.Size = UDim2.fromOffset(150, 24)
@@ -190,8 +245,13 @@ local function createLevelBillboard(head: BasePart, kind: Config.EmployeeKind, l
 end
 
 -- Crée le PNJ d'un employé à son poste. kind vaut "chef" ou "serveur".
-local function createRig(plotModel: Model, kind: Config.EmployeeKind, level: number, position: Vector3): EmployeeRig
-	local def = Config.Employees[kind]
+local function createRig(
+	plotModel: Model,
+	kind: Config.EmployeeKind,
+	def: Config.EmployeeDef,
+	level: number,
+	position: Vector3
+): EmployeeRig
 	local model = Instance.new("Model")
 	model.Name = "Employee_" .. kind
 
@@ -272,15 +332,18 @@ local function createRig(plotModel: Model, kind: Config.EmployeeKind, level: num
 	humanoid.HealthDisplayDistance = 0
 	humanoid.BreakJointsOnDeath = false
 	humanoid.AutoRotate = true
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
+	for _, state in DISABLED_STATES do
+		humanoid:SetStateEnabled(state, false)
+	end
 	humanoid.Parent = model
 
 	model.PrimaryPart = root
+	-- Attributs lus par le contrôleur client : état d'animation (repos, marche, travail).
+	model:SetAttribute("Anim", "breath")
+	model:SetAttribute("AnimSeed", 0)
 	model.Parent = plotModel
 
-	local levelLabel = createLevelBillboard(head, kind, level)
-	levelLabel.Text = string.format("%s · niv. %d", def.name, level)
+	local levelLabel = createLevelBillboard(head, def, level)
 
 	return {
 		kind = kind,
@@ -297,88 +360,77 @@ local function createRig(plotModel: Model, kind: Config.EmployeeKind, level: num
 		actionUntil = 0,
 		busy = false,
 		alive = true,
+		delivery = nil,
+		walkGoal = nil,
+		walkDeadline = 0,
 	}
 end
 
 local function destroyRig(rig: EmployeeRig)
 	rig.alive = false
 	rig.busy = false
+	rig.delivery = nil
+	rig.walkGoal = nil
 	if rig.model.Parent then
 		rig.model:Destroy()
 	end
 end
 
-------------------------------------------------------------------------------
--- Animation du PNJ
-------------------------------------------------------------------------------
-
-local function setLimb(limb: Limb, angle: number)
-	if math.abs(limb.currentAngle - angle) < 0.001 then
-		return
-	end
-	limb.currentAngle = angle
-	limb.joint.C0 = limb.baseC0 * CFrame.Angles(angle, 0, 0)
-end
-
--- Anime les membres : marche, travail du Chef, ou repos.
-local function updateLimbs(rig: EmployeeRig, now: number)
-	local t = now * 9
-	if rig.humanoid.MoveDirection.Magnitude > 0.1 then
-		local swing = math.sin(t) * 0.55
-		setLimb(rig.leftHip, swing)
-		setLimb(rig.rightHip, -swing)
-		setLimb(rig.leftShoulder, -swing * 0.7)
-		setLimb(rig.rightShoulder, swing * 0.7)
-	elseif now < rig.actionUntil then
-		-- Le Chef « travaille » : les deux bras vont et viennent devant lui.
-		local bob = math.sin(now * 12) * 0.25
-		setLimb(rig.leftHip, 0)
-		setLimb(rig.rightHip, 0)
-		setLimb(rig.leftShoulder, math.rad(72) + bob)
-		setLimb(rig.rightShoulder, math.rad(72) - bob)
-	else
-		local breath = math.sin(now * 2) * 0.05
-		setLimb(rig.leftHip, 0)
-		setLimb(rig.rightHip, 0)
-		setLimb(rig.leftShoulder, breath)
-		setLimb(rig.rightShoulder, -breath)
+-- Change la pose d'animation du PNJ (lue par le contrôleur client) sans réécrire l'attribut inutilement.
+local function setAnim(rig: EmployeeRig, state: string)
+	if rig.model:GetAttribute("Anim") ~= state then
+		rig.model:SetAttribute("Anim", state)
 	end
 end
 
 ------------------------------------------------------------------------------
--- Déplacement
+-- Déplacement (sans PathfindingService : points de passage fixes et mis en cache)
 ------------------------------------------------------------------------------
 
--- Position au sol (racine du PNJ) à partir d'un décalage local autour du centre de la parcelle.
+-- Position au sol (racine du PNJ) à partir d'un décalage local autour de centre de la parcelle.
 local function localPoint(center: Vector3, offset: Vector3): Vector3
 	return Vector3.new(center.X + offset.X, center.Y + 3, center.Z + offset.Z)
 end
 
--- Fait marcher l'employé jusqu'à un point (horizontale uniquement) et attend qu'il arrive.
--- En cas de blocage (délai dépassé), l'employé est replacé au point visé pour ne jamais bloquer
--- le service. Renvoie false seulement si la session ou l'employé vient d'être détruit.
-local function walkTo(session: Session, rig: EmployeeRig, target: Vector3, timeout: number): boolean
-	if not session.alive or not rig.alive then
-		return false
-	end
+-- Demande à l'employé de marcher jusqu'à un point (horizontale uniquement).
+local function beginWalk(session: Session, rig: EmployeeRig, target: Vector3, now: number)
 	local root = rig.root
-	rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(rig.kind, rig.level) * session.speedMultiplier
+	-- Hauteur du Serveur conservée : certaines cibles (client) n'ont pas de Y fiable.
 	local goal = Vector3.new(target.X, root.Position.Y, target.Z)
-	rig.humanoid:MoveTo(goal)
-	local deadline = os.clock() + timeout
-	while session.alive and rig.alive do
-		local offset = root.Position - goal
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude <= ARRIVE_DISTANCE then
-			return true
-		end
-		if os.clock() >= deadline then
-			-- Bloqué par un meuble : on replace l'employé à destination.
-			rig.model:PivotTo(CFrame.new(goal))
-			return true
-		end
-		task.wait(0.1)
+	rig.walkGoal = goal
+	rig.walkDeadline = now + WALK_TIMEOUT
+	if not rig.alive or not session.alive then
+		return
 	end
-	return false
+	rig.humanoid.WalkSpeed = Config.getEmployeeSpeed(rig.kind, rig.level) * session.speedMultiplier
+	rig.humanoid:MoveTo(goal)
+	setAnim(rig, "walk")
+end
+
+-- Fait avancer la marche en cours. Renvoie "moving", "arrived" ou "stopped".
+-- En cas de blocage (délai dépassé), l'employé est replacé au point visé pour ne jamais bloquer
+-- le service : le déplacement est alors considéré comme arrivé.
+local function updateWalk(session: Session, rig: EmployeeRig, now: number): string
+	local goal = rig.walkGoal
+	if not goal then
+		return "stopped"
+	end
+	if not session.alive or not rig.alive then
+		rig.walkGoal = nil
+		return "stopped"
+	end
+	local offset = rig.root.Position - goal
+	if Vector3.new(offset.X, 0, offset.Z).Magnitude <= ARRIVE_DISTANCE then
+		rig.walkGoal = nil
+		return "arrived"
+	end
+	if now >= rig.walkDeadline then
+		-- Bloqué par un meuble : on replace l'employé à destination.
+		rig.model:PivotTo(CFrame.new(goal))
+		rig.walkGoal = nil
+		return "arrived"
+	end
+	return "moving"
 end
 
 ------------------------------------------------------------------------------
@@ -386,21 +438,37 @@ end
 ------------------------------------------------------------------------------
 
 local function updateChef(session: Session, rig: EmployeeRig, now: number)
-	if not rig.alive or now < rig.nextActionAt then
+	if not rig.alive then
 		return
 	end
-	local cookable = session.hooks.findCookableOrder()
+	if now < rig.actionUntil then
+		-- Animation de travail en cours (le client la dessine à partir de l'attribut "Anim").
+		return
+	end
+	if rig.model:GetAttribute("Anim") == "work" then
+		setAnim(rig, "breath")
+	end
+	if now < rig.nextActionAt then
+		return
+	end
+	local findCookableOrder = session.hooks.findCookableOrder
+	if not findCookableOrder then
+		return
+	end
+	local cookable = findCookableOrder()
 	if not cookable then
 		return
 	end
-	if session.hooks.startCooking(cookable.ticketId, cookable.order) then
+	local startCooking = session.hooks.startCooking
+	if startCooking and startCooking(cookable.ticketId, cookable.order) then
 		-- Cuisson acceptée : animation de travail, puis délai selon le niveau du Chef.
 		-- Le bonus de vitesse de Prestige réduit aussi le délai entre deux actions.
 		rig.nextActionAt = now + Config.getEmployeeCooldown("chef", rig.level) / session.speedMultiplier
 		rig.actionUntil = now + CHEF_WORK_TIME
+		setAnim(rig, "work")
 	else
 		-- Four occupé ou présentoir plein : on réessaie très vite.
-		rig.nextActionAt = now + 0.5
+		rig.nextActionAt = now + CHEF_RETRY_DELAY
 	end
 end
 
@@ -408,49 +476,85 @@ end
 -- IA du Serveur : prend une pizza prête et la porte au client
 ------------------------------------------------------------------------------
 
--- Trajet complet d'une livraison (dans sa propre tâche pour ne pas bloquer la boucle).
-local function runDelivery(session: Session, rig: EmployeeRig, deliverable: DeliverableOrder)
-	local center = session.center
-	local home = localPoint(center, WAITER_HOME_OFFSET)
-	local standPoint = localPoint(center, WAITER_STAND_OFFSET)
-	local waypoint = localPoint(center, WAITER_WAYPOINT_OFFSET)
-
-	-- 1. Va au présentoir prendre la pizza.
-	local ok = walkTo(session, rig, standPoint, WALK_TIMEOUT)
-	if ok and session.alive and rig.alive then
-		if session.hooks.takeReady(deliverable.ticketId) then
-			-- 2. Porte la pizza au client en passant par l'allée centrale.
-			ok = walkTo(session, rig, waypoint, WALK_TIMEOUT)
-			if ok then
-				ok = walkTo(session, rig, deliverable.target, WALK_TIMEOUT)
-			end
-			if ok and session.alive and rig.alive then
-				session.hooks.deliver(deliverable.ticketId)
-				rig.nextActionAt = os.clock()
-					+ Config.getEmployeeCooldown("serveur", rig.level) / session.speedMultiplier
-			end
+-- Avance la livraison en cours d'une étape (aucune attente : la boucle centrale rappelle
+-- cette fonction tant que la marche n'est pas terminée).
+local function advanceDelivery(session: Session, rig: EmployeeRig, delivery: Delivery, now: number)
+	if not session.alive or not rig.alive then
+		rig.delivery = nil
+		rig.busy = false
+		rig.walkGoal = nil
+		return
+	end
+	local status = updateWalk(session, rig, now)
+	if status == "moving" then
+		return
+	end
+	if status == "stopped" then
+		rig.delivery = nil
+		rig.busy = false
+		if rig.alive then
+			setAnim(rig, "breath")
 		end
+		return
 	end
 
-	-- 3. Retour au poste (seulement si l'employé existe encore).
-	if session.alive and rig.alive then
-		if walkTo(session, rig, waypoint, WALK_TIMEOUT) then
-			walkTo(session, rig, home, WALK_TIMEOUT)
+	local phase = delivery.phase
+	if phase == "toStand" then
+		-- 1. Au présentoir : on prend la pizza prête (sinon le joueur l'a déjà prise, on rentre).
+		local takeReady = session.hooks.takeReady
+		if takeReady and takeReady(delivery.ticketId) then
+			delivery.phase = "toWaypoint"
+		else
+			delivery.phase = "toWaypointBack"
 		end
+		beginWalk(session, rig, session.waiterWaypoint, now)
+	elseif phase == "toWaypoint" then
+		-- 2. Allée centrale, puis client.
+		delivery.phase = "toTarget"
+		beginWalk(session, rig, delivery.target, now)
+	elseif phase == "toTarget" then
+		-- 3. Service du client, puis retour par l'allée centrale jusqu'au poste.
+		local deliver = session.hooks.deliver
+		if deliver then
+			deliver(delivery.ticketId)
+		end
+		rig.nextActionAt = now + Config.getEmployeeCooldown("serveur", rig.level) / session.speedMultiplier
+		delivery.phase = "toWaypointBack"
+		beginWalk(session, rig, session.waiterWaypoint, now)
+	elseif phase == "toWaypointBack" then
+		delivery.phase = "toHome"
+		beginWalk(session, rig, session.waiterHome, now)
+	else
+		-- "toHome" : livraison terminée, l'employé reprend son repos.
+		rig.delivery = nil
+		rig.busy = false
+		setAnim(rig, "breath")
 	end
-	rig.busy = false
 end
 
 local function updateWaiter(session: Session, rig: EmployeeRig, now: number)
-	if not rig.alive or rig.busy or now < rig.nextActionAt then
+	if not rig.alive then
 		return
 	end
-	local deliverable = session.hooks.findDeliverable()
+	local delivery = rig.delivery
+	if delivery then
+		advanceDelivery(session, rig, delivery, now)
+		return
+	end
+	if rig.busy or now < rig.nextActionAt then
+		return
+	end
+	local findDeliverable = session.hooks.findDeliverable
+	if not findDeliverable then
+		return
+	end
+	local deliverable = findDeliverable()
 	if not deliverable then
 		return
 	end
 	rig.busy = true
-	task.spawn(runDelivery, session, rig, deliverable)
+	rig.delivery = { ticketId = deliverable.ticketId, target = deliverable.target, phase = "toStand" }
+	beginWalk(session, rig, session.waiterStand, now)
 end
 
 ------------------------------------------------------------------------------
@@ -467,14 +571,24 @@ function EmployeeService.createSession(plotModel: Model, center: Vector3, hooks:
 		serveur = nil,
 		speedMultiplier = 1,
 		alive = true,
+		-- Points de passage précalculés une seule fois : aucun recalcul de trajet pendant le jeu.
+		chefHome = localPoint(center, CHEF_HOME_OFFSET),
+		waiterHome = localPoint(center, WAITER_HOME_OFFSET),
+		waiterStand = localPoint(center, WAITER_STAND_OFFSET),
+		waiterWaypoint = localPoint(center, WAITER_WAYPOINT_OFFSET),
 	}
 	table.insert(activeSessions, session)
 	return session
 end
 
 -- Applique un niveau à un employé : 0 = pas recruté (PNJ retiré), 1..max = présent sur la parcelle.
-local function applyLevel(session: Session, rig: EmployeeRig?, kind: Config.EmployeeKind, level: number): EmployeeRig?
-	local def = Config.Employees[kind]
+local function applyLevel(
+	session: Session,
+	rig: EmployeeRig?,
+	kind: Config.EmployeeKind,
+	def: Config.EmployeeDef,
+	level: number
+): EmployeeRig?
 	if level <= 0 then
 		if rig then
 			destroyRig(rig)
@@ -489,9 +603,8 @@ local function applyLevel(session: Session, rig: EmployeeRig?, kind: Config.Empl
 		return rig
 	end
 
-	local offset = if kind == "chef" then CHEF_HOME_OFFSET else WAITER_HOME_OFFSET
-	local position = localPoint(session.center, offset)
-	local newRig = createRig(session.plotModel, kind, level, position)
+	local position = if kind == "chef" then session.chefHome else session.waiterHome
+	local newRig = createRig(session.plotModel, kind, def, level, position)
 	newRig.humanoid.WalkSpeed = Config.getEmployeeSpeed(kind, level) * session.speedMultiplier
 	return newRig
 end
@@ -527,18 +640,20 @@ function EmployeeService.setEmployeeLevel(session: Session, kind: string, level:
 	end
 	local clamped = math.clamp(math.floor(level), 0, def.maxLevel)
 	if kind == "chef" then
-		session.chef = applyLevel(session, session.chef, "chef", clamped)
+		session.chef = applyLevel(session, session.chef, "chef", def, clamped)
 	else
-		session.serveur = applyLevel(session, session.serveur, "serveur", clamped)
+		session.serveur = applyLevel(session, session.serveur, "serveur", def, clamped)
 	end
 end
 
--- Détruit les employés et retire la session (départ du propriétaire, parcelle libérée).
+-- Détruit les employés, leurs livraisons en cours et retire la session
+-- (départ du propriétaire, parcelle libérée ou reset de Prestige).
 function EmployeeService.destroySession(session: Session)
 	if not session.alive then
 		return
 	end
 	session.alive = false
+	session.hooks = {}
 	local index = table.find(activeSessions, session)
 	if index then
 		table.remove(activeSessions, index)
@@ -560,25 +675,25 @@ end
 ------------------------------------------------------------------------------
 
 task.spawn(function()
+	local tick = 0
 	while true do
 		task.wait(TICK_SECONDS)
 		local now = os.clock()
+		tick += 1
 		-- Copie de la liste : une session peut être détruite pendant le parcours.
 		local sessions = table.clone(activeSessions)
-		for _, session in sessions do
+		for sessionIndex, session in sessions do
 			if session.alive then
-				local chef = session.chef
-				if chef then
-					updateChef(session, chef, now)
-					if chef.alive then
-						updateLimbs(chef, now)
+				-- Étalement : un rôle par tic et par session, en alternant selon la session.
+				if (tick + sessionIndex) % 2 == 0 then
+					local chef = session.chef
+					if chef and chef.alive then
+						updateChef(session, chef, now)
 					end
-				end
-				local serveur = session.serveur
-				if serveur then
-					updateWaiter(session, serveur, now)
-					if serveur.alive then
-						updateLimbs(serveur, now)
+				else
+					local serveur = session.serveur
+					if serveur and serveur.alive then
+						updateWaiter(session, serveur, now)
 					end
 				end
 			end

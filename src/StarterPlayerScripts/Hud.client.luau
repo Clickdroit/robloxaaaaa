@@ -36,6 +36,7 @@ local OnboardingController = require(Controllers:WaitForChild("OnboardingControl
 local PrestigeController = require(Controllers:WaitForChild("PrestigeController"))
 local RetentionController = require(Controllers:WaitForChild("RetentionController"))
 local ShopController = require(Controllers:WaitForChild("ShopController"))
+local NpcController = require(Controllers:WaitForChild("NpcController"))
 
 -- Les éléments de l'interface (créés dans StarterGui/HudGui).
 local hud = playerGui:WaitForChild("HudGui") :: ScreenGui
@@ -66,6 +67,8 @@ local upgradeButtons: { [string]: TextButton } = {
 AudioController.init()
 NotificationController.init(hud)
 OnboardingController.init(upgradeButtons, guideLabel)
+-- PNJ (clients et employés) : états de Humanoid désactivés et animation locale près de la caméra.
+NpcController.init()
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")

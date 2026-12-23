@@ -11,6 +11,22 @@
 	- clients VIP (look doré) et Critique Culinaire (look sombre et doré, paiement ×3
 	  décidé par TycoonServer s'il est servi avec assez de patience).
 	Ce module ne touche jamais à l'argent ni aux prix : il prévient TycoonServer par des rappels (hooks).
+
+	Optimisations (CPU serveur, mémoire, réseau) :
+	- une seule boucle centrale à 10 Hz ; chaque client est mis à jour un tic sur deux (5 Hz effectif),
+	  décalé selon la parité de son numéro de ticket. Aucun fil par client (pas de task.spawn par PNJ) ;
+	- les PNJ sont poolés par session : le Model (corps, BillboardGui, pizza en main) et l'invitation
+	  « Servir » sont réutilisés d'une visite à l'autre au lieu d'être recréés puis détruits ;
+	- les animations de membres sont dessinées côté client (Controllers/NpcController) pour les PNJ
+	  proches de la caméra : le serveur ne réplique plus les Motor6D.C0 à 20 Hz ;
+	- la barre de patience n'est réécrite que par paliers de 2 % (au plus ~2 fois par seconde) ;
+	- les HumanoidStateType inutiles sont désactivés côté serveur et côté client (SetStateEnabled
+	  ne se réplique pas tout seul) ;
+	- tous les PNJ partagent le groupe de collision « Customers » (aucune collision entre PNJ ni avec
+	  les joueurs) ; leurs pièces sont des blocs simples, donc déjà en collision « boîte » (la propriété
+	  CollisionFidelity ne concerne que les MeshParts et les PartOperations) ;
+	- les trajets communs (entrée → place, place → sortie) sont calculés une fois et mis en cache par place ;
+	- toutes les références et connexions sont libérées au départ du joueur ou au reset de Prestige.
 ]]
 
 local PhysicsService = game:GetService("PhysicsService")
@@ -49,7 +65,61 @@ export type Spot = {
 type Limb = {
 	joint: Motor6D,
 	baseC0: CFrame,
-	currentAngle: number,
+}
+
+-- Trajet mis en cache pour une place : points d'approche (entrée → place) et début de sortie
+-- (allée / arche). Le dernier point de sortie (la rue) est ajouté au moment du départ.
+type Route = {
+	approach: { Vector3 },
+	exit: { Vector3 },
+}
+
+type BillboardParts = {
+	billboard: BillboardGui,
+	panel: Frame,
+	stroke: UIStroke,
+	orderLabel: TextLabel,
+	stateLabel: TextLabel,
+	patienceBar: Frame,
+	patienceFill: Frame,
+}
+
+-- Pizza tenue en main : créée une seule fois par PNJ, puis cachée/réutilisée à chaque repas.
+type HeldPizza = {
+	model: Model,
+	base: Part,
+	parts: { BasePart },
+	weld: WeldConstraint,
+	attached: boolean,
+}
+
+-- Rig R6 d'un client (corps, joints, interface et pizza en main), réutilisé via le pool de la session.
+type Rig = {
+	model: Model,
+	humanoid: Humanoid,
+	root: BasePart,
+	head: BasePart,
+	torso: BasePart,
+	leftArm: BasePart,
+	rightArm: BasePart,
+	leftLeg: BasePart,
+	rightLeg: BasePart,
+	leftShoulder: Limb,
+	rightShoulder: Limb,
+	leftHip: Limb,
+	rightHip: Limb,
+	ui: BillboardParts,
+	crown: BasePart?,
+	criticParts: { BasePart }?,
+	heldPizza: HeldPizza?,
+}
+
+-- Invitation « Servir » poolée : sa connexion Triggered est créée une seule fois et lit
+-- entry.customer au moment de l'appui (nil quand l'invitation est au repos).
+type PromptEntry = {
+	prompt: ProximityPrompt,
+	customer: Customer?,
+	connection: RBXScriptConnection?,
 }
 
 export type Customer = {
@@ -77,6 +147,17 @@ export type Customer = {
 	heldPizza: Model?,
 	seated: boolean,
 	alive: boolean,
+	-- Champs internes : état de la visite en cours (remis à zéro à chaque apparition).
+	rig: Rig,
+	promptEntry: PromptEntry?,
+	route: { Vector3 },
+	routeIndex: number,
+	walkDeadline: number,
+	eatUntil: number,
+	nextUpdateAt: number,
+	nextBarAt: number,
+	lastUpdateAt: number,
+	shownFraction: number,
 }
 
 export type Hooks = {
@@ -103,6 +184,13 @@ export type Session = {
 	spawnInterval: number, -- délai courant entre deux clients (ambiance + rush d'ouverture)
 	vipChance: number, -- probabilité courante qu'un client soit VIP (ambiance + Soirée VIP)
 	alive: boolean,
+	-- Champs internes : pool de PNJ, invitations et cache de trajets.
+	poolFolder: Folder,
+	parkCF: CFrame,
+	freeRigs: { Rig },
+	freePrompts: { PromptEntry },
+	promptEntries: { PromptEntry },
+	routes: { [BasePart]: Route },
 }
 
 ------------------------------------------------------------------------------
@@ -111,6 +199,7 @@ export type Session = {
 
 local COLOR_PANEL = Color3.fromRGB(44, 28, 22)
 local COLOR_TEXT = Color3.fromRGB(255, 240, 210)
+local COLOR_STATE_TEXT = Color3.fromRGB(232, 204, 172)
 local COLOR_BAR_BG = Color3.fromRGB(78, 60, 52)
 local COLOR_BAR_GOOD = Color3.fromRGB(110, 214, 110)
 local COLOR_BAR_MID = Color3.fromRGB(245, 190, 70)
@@ -135,11 +224,37 @@ local SHIRT_COLORS = {
 	Color3.fromRGB(220, 200, 170),
 }
 
--- Période de la boucle d'animation et de patience (en secondes).
-local TICK_SECONDS = 0.05
+-- États du Humanoid inutiles pour un PNJ de pizzeria (le client applique la même liste).
+local DISABLED_STATES: { Enum.HumanoidStateType } = {
+	Enum.HumanoidStateType.Jumping,
+	Enum.HumanoidStateType.Climbing,
+	Enum.HumanoidStateType.Swimming,
+	Enum.HumanoidStateType.Ragdoll,
+	Enum.HumanoidStateType.FallingDown,
+	Enum.HumanoidStateType.GettingUp,
+	Enum.HumanoidStateType.Seated,
+	Enum.HumanoidStateType.PlatformStanding,
+	Enum.HumanoidStateType.StrafingNoPhysics,
+}
+
+-- Cadence de la boucle centrale et étalement des mises à jour (en secondes).
+local TICK_SECONDS = 0.1 -- tic de la boucle centrale (10 Hz)
+local CUSTOMER_UPDATE_INTERVAL = 0.2 -- un client est mis à jour un tic sur deux (5 Hz effectif)
+local BAR_REFRESH_INTERVAL = 0.5 -- la barre de patience n'est recalculée qu'à cette cadence
+local BAR_STEP = 0.02 -- ... et réécrite seulement si elle change d'au moins 2 %
 
 -- Durée maximale pour atteindre un point de passage (en secondes).
 local WALK_POINT_TIMEOUT = 10
+local ARRIVE_DISTANCE = 1.3
+
+-- Les PNJ en réserve sont garés sous la parcelle, hors du champ de la caméra et sans physique.
+local PARK_OFFSET_Y = -40
+local PARK_OFFSET_Z = -8
+
+-- Décalage de la pizza dans la paume de la main droite.
+local HELD_PIZZA_OFFSET = CFrame.new(0, -1.3, -0.45) * CFrame.Angles(0, 0, math.rad(90))
+
+local EMPTY_ROUTE: { Vector3 } = {}
 
 -- Sessions actives (une par parcelle occupée).
 local activeSessions: { Session } = {}
@@ -170,12 +285,13 @@ local function findSpots(plotModel: Model): (BasePart?, { Spot })
 				promptParent = top
 				lookTarget = top.Position
 			end
-			table.insert(spots, {
+			local counterSpot: Spot = {
 				kind = "counter",
 				marker = serviceSpot,
 				promptParent = promptParent,
 				lookTarget = lookTarget,
-			})
+			}
+			table.insert(spots, counterSpot)
 		end
 	end
 
@@ -209,12 +325,13 @@ local function findSpots(plotModel: Model): (BasePart?, { Spot })
 					end
 				end
 			end
-			table.insert(spots, {
+			local tableSpot: Spot = {
 				kind = "table",
 				marker = marker,
 				promptParent = promptParent,
 				lookTarget = lookTarget,
-			})
+			}
+			table.insert(spots, tableSpot)
 		end
 	end
 
@@ -222,7 +339,44 @@ local function findSpots(plotModel: Model): (BasePart?, { Spot })
 end
 
 ------------------------------------------------------------------------------
--- Construction du PNJ (rig R6 simple, fait de blocs)
+-- Places libres et comptage (utilisés par l'apparition et par le pool)
+------------------------------------------------------------------------------
+
+local function countActive(session: Session): number
+	local count = 0
+	for _, customer in session.customers do
+		if customer.alive and customer.state ~= "leaving" then
+			count += 1
+		end
+	end
+	return count
+end
+
+-- Nombre maximal de clients simultanés : une place par repère libre (comptoir + tables),
+-- plafonné par Config.MAX_CUSTOMERS_PER_PLOT.
+local function getMaxCustomers(session: Session): number
+	return math.min(#session.spots, Config.MAX_CUSTOMERS_PER_PLOT)
+end
+
+local function findFreeSpot(session: Session): Spot?
+	for _, spot in session.spots do
+		local occupied = false
+		for _, customer in session.customers do
+			-- On compare les repères (et non les tables Spot) : refreshSpots recrée les tables Spot.
+			if customer.alive and customer.spot.marker == spot.marker and customer.state ~= "leaving" then
+				occupied = true
+				break
+			end
+		end
+		if not occupied then
+			return spot
+		end
+	end
+	return nil
+end
+
+------------------------------------------------------------------------------
+-- Construction du PNJ (rig R6 simple, fait de blocs) et de son interface
 ------------------------------------------------------------------------------
 
 local function makeBodyPart(model: Model, name: string, size: Vector3, cf: CFrame, color: Color3): Part
@@ -259,206 +413,11 @@ end
 
 local function makeLimb(name: string, part0: BasePart, part1: BasePart, pivotWorld: Vector3): Limb
 	local joint = makeJoint(name, part0, part1, pivotWorld)
-	return { joint = joint, baseC0 = joint.C0, currentAngle = 0 }
+	return { joint = joint, baseC0 = joint.C0 }
 end
 
-type Rig = {
-	model: Model,
-	humanoid: Humanoid,
-	root: BasePart,
-	head: BasePart,
-	rightArm: BasePart,
-	leftShoulder: Limb,
-	rightShoulder: Limb,
-	leftHip: Limb,
-	rightHip: Limb,
-}
-
--- Construit un client R6 : jambes de 2 studs, torse et HumanoidRootPart de 2 studs.
--- Avec RigType R6 et HipHeight = 0, le Humanoid pose les pieds au sol (racine à 3 studs du sol).
--- Un client VIP reçoit en plus une couronne dorée soudée à la tête.
--- Un Critique Culinaire porte un haut-de-forme doré et un nœud papillon doré.
-local function createRig(
-	plotModel: Model,
-	ticketId: number,
-	rootCF: CFrame,
-	shirtColor: Color3,
-	vip: boolean,
-	critic: boolean
-): Rig
-	local model = Instance.new("Model")
-	model.Name = "Customer_" .. ticketId
-
-	local root = Instance.new("Part")
-	root.Name = "HumanoidRootPart"
-	root.Size = Vector3.new(2, 2, 1)
-	root.CFrame = rootCF
-	-- La racine garde la collision avec le décor (pour rester sur le sol) mais son groupe
-	-- « Customers » ne collisionne ni les joueurs ni les autres clients.
-	root.Transparency = 1
-	root.Anchored = false
-	root.CanCollide = true
-	root.CanTouch = false
-	root.CanQuery = false
-	root.CollisionGroup = CUSTOMER_GROUP
-	root.TopSurface = Enum.SurfaceType.Smooth
-	root.BottomSurface = Enum.SurfaceType.Smooth
-	root.Parent = model
-
-	local torso = makeBodyPart(model, "Torso", Vector3.new(2, 2, 1), rootCF, shirtColor)
-	local head = makeBodyPart(model, "Head", Vector3.new(1.5, 1.5, 1.5), rootCF * CFrame.new(0, 1.75, 0), COLOR_SKIN)
-	local hair = makeBodyPart(model, "Hair", Vector3.new(1.56, 0.3, 1.56), rootCF * CFrame.new(0, 2.45, 0), COLOR_HAIR)
-	local leftArm =
-		makeBodyPart(model, "Left Arm", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(-1.45, 0, 0), shirtColor)
-	local rightArm =
-		makeBodyPart(model, "Right Arm", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(1.45, 0, 0), shirtColor)
-	local leftLeg =
-		makeBodyPart(model, "Left Leg", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(-0.5, -2, 0), COLOR_PANTS)
-	local rightLeg =
-		makeBodyPart(model, "Right Leg", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(0.5, -2, 0), COLOR_PANTS)
-
-	if vip then
-		-- Couronne dorée, soudée à la tête pour suivre tous ses mouvements.
-		local crown =
-			makeBodyPart(model, "Crown", Vector3.new(1.2, 0.34, 1.2), rootCF * CFrame.new(0, 2.82, 0), COLOR_VIP_GOLD)
-		crown.Material = Enum.Material.Neon
-		local crownWeld = Instance.new("WeldConstraint")
-		crownWeld.Part0 = head
-		crownWeld.Part1 = crown
-		crownWeld.Parent = crown
-	end
-
-	if critic then
-		-- Haut-de-forme doré et nœud papillon doré, soudés au corps.
-		local brim = makeBodyPart(
-			model,
-			"CriticBrim",
-			Vector3.new(1.85, 0.14, 1.85),
-			rootCF * CFrame.new(0, 2.58, 0),
-			COLOR_CRITIC_GOLD
-		)
-		local hat = makeBodyPart(
-			model,
-			"CriticHat",
-			Vector3.new(1.3, 0.62, 1.3),
-			rootCF * CFrame.new(0, 2.95, 0),
-			COLOR_CRITIC_SUIT
-		)
-		local band = makeBodyPart(
-			model,
-			"CriticBand",
-			Vector3.new(1.34, 0.14, 1.34),
-			rootCF * CFrame.new(0, 2.72, 0),
-			COLOR_CRITIC_GOLD
-		)
-		local bowTie = makeBodyPart(
-			model,
-			"CriticBowTie",
-			Vector3.new(0.76, 0.22, 0.18),
-			rootCF * CFrame.new(0, 0.72, -0.57),
-			COLOR_CRITIC_GOLD
-		)
-		for _, accessory in { brim, hat, band } do
-			local weld = Instance.new("WeldConstraint")
-			weld.Part0 = head
-			weld.Part1 = accessory
-			weld.Parent = accessory
-		end
-		local bowWeld = Instance.new("WeldConstraint")
-		bowWeld.Part0 = torso
-		bowWeld.Part1 = bowTie
-		bowWeld.Parent = bowTie
-	end
-
-	local rootJoint = makeJoint("RootJoint", root, torso, rootCF.Position)
-	rootJoint.C0 = CFrame.new()
-	rootJoint.C1 = CFrame.new()
-	makeJoint("Neck", torso, head, (rootCF * CFrame.new(0, 1.0, 0)).Position)
-	makeJoint("HairJoint", head, hair, (rootCF * CFrame.new(0, 2.4, 0)).Position)
-	local leftShoulder = makeLimb("Left Shoulder", torso, leftArm, (rootCF * CFrame.new(-1.0, 0.8, 0)).Position)
-	local rightShoulder = makeLimb("Right Shoulder", torso, rightArm, (rootCF * CFrame.new(1.0, 0.8, 0)).Position)
-	local leftHip = makeLimb("Left Hip", torso, leftLeg, (rootCF * CFrame.new(-0.5, -0.9, 0)).Position)
-	local rightHip = makeLimb("Right Hip", torso, rightLeg, (rootCF * CFrame.new(0.5, -0.9, 0)).Position)
-
-	local humanoid = Instance.new("Humanoid")
-	humanoid.RigType = Enum.HumanoidRigType.R6
-	humanoid.HipHeight = 0
-	humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
-	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
-	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-	humanoid.NameDisplayDistance = 0
-	humanoid.HealthDisplayDistance = 0
-	humanoid.BreakJointsOnDeath = false
-	humanoid.AutoRotate = true
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Jumping, false)
-	humanoid:SetStateEnabled(Enum.HumanoidStateType.Climbing, false)
-	humanoid.Parent = model
-
-	model.PrimaryPart = root
-	model.Parent = plotModel
-
-	return {
-		model = model,
-		humanoid = humanoid,
-		root = root,
-		head = head,
-		rightArm = rightArm,
-		leftShoulder = leftShoulder,
-		rightShoulder = rightShoulder,
-		leftHip = leftHip,
-		rightHip = rightHip,
-	}
-end
-
--- Pivote un membre autour de son épaule ou de sa hanche (via C0, qui est répliqué aux clients).
-local function setLimb(limb: Limb, angle: number)
-	if math.abs(limb.currentAngle - angle) < 0.001 then
-		return
-	end
-	limb.currentAngle = angle
-	limb.joint.C0 = limb.baseC0 * CFrame.Angles(angle, 0, 0)
-end
-
--- Anime les membres selon l'état du client (marche, attente, repas, assis).
-local function updateLimbs(customer: Customer, now: number)
-	local t = now * 9 + customer.ticketId * 1.7
-	if customer.seated then
-		local bob = if customer.state == "eating" then math.sin(now * 7) * 0.12 else 0
-		setLimb(customer.leftHip, math.rad(85))
-		setLimb(customer.rightHip, math.rad(85))
-		setLimb(customer.leftShoulder, math.rad(75) + bob)
-		setLimb(customer.rightShoulder, math.rad(80) - bob)
-	elseif customer.state == "walking" or customer.state == "leaving" then
-		local swing = math.sin(t) * 0.55
-		setLimb(customer.leftHip, swing)
-		setLimb(customer.rightHip, -swing)
-		setLimb(customer.leftShoulder, -swing * 0.7)
-		setLimb(customer.rightShoulder, swing * 0.7)
-	elseif customer.state == "eating" then
-		local bob = math.sin(now * 7) * 0.15
-		setLimb(customer.leftHip, 0)
-		setLimb(customer.rightHip, 0)
-		setLimb(customer.leftShoulder, math.rad(65) + bob)
-		setLimb(customer.rightShoulder, math.rad(65) - bob)
-	else
-		setLimb(customer.leftHip, 0)
-		setLimb(customer.rightHip, 0)
-		setLimb(customer.leftShoulder, 0)
-		setLimb(customer.rightShoulder, 0)
-	end
-end
-
-------------------------------------------------------------------------------
--- BillboardGui : commande + barre de patience
-------------------------------------------------------------------------------
-
-type BillboardParts = {
-	stateLabel: TextLabel,
-	patienceBar: Frame,
-	patienceFill: Frame,
-}
-
-local function createBillboard(head: BasePart, order: Config.Order, vip: boolean, critic: boolean): BillboardParts
+-- BillboardGui du client (créé une seule fois avec le rig, puis mis à jour à chaque visite).
+local function createBillboard(head: BasePart): BillboardParts
 	local billboard = Instance.new("BillboardGui")
 	billboard.Name = "OrderBillboard"
 	billboard.Size = UDim2.fromOffset(176, 56)
@@ -478,15 +437,13 @@ local function createBillboard(head: BasePart, order: Config.Order, vip: boolean
 	panelCorner.CornerRadius = UDim.new(0, 10)
 	panelCorner.Parent = panel
 
-	if vip or critic then
-		-- Panneau doré (VIP) ou sombre et doré (Critique) pour les reconnaître de loin.
-		panel.BackgroundColor3 = if critic then COLOR_CRITIC_PANEL else COLOR_VIP_PANEL
-		local vipStroke = Instance.new("UIStroke")
-		vipStroke.Color = if critic then COLOR_CRITIC_GOLD else COLOR_VIP_GOLD
-		vipStroke.Thickness = 2
-		vipStroke.Transparency = 0.1
-		vipStroke.Parent = panel
-	end
+	-- Liseré doré (VIP / Critique) : présent sur chaque panneau du pool, activé si besoin.
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = COLOR_VIP_GOLD
+	stroke.Thickness = 2
+	stroke.Transparency = 0.1
+	stroke.Enabled = false
+	stroke.Parent = panel
 
 	-- Icône « pizza » : petit disque orange avec une garniture rouge.
 	local icon = Instance.new("Frame")
@@ -516,10 +473,7 @@ local function createBillboard(head: BasePart, order: Config.Order, vip: boolean
 	orderLabel.Position = UDim2.fromOffset(34, 5)
 	orderLabel.Size = UDim2.new(1, -40, 0, 17)
 	orderLabel.BackgroundTransparency = 1
-	orderLabel.Text = if critic
-		then "★ Critique · " .. order.name
-		elseif vip then "★ VIP · " .. order.name
-		else order.name
+	orderLabel.Text = ""
 	orderLabel.TextColor3 = COLOR_TEXT
 	orderLabel.Font = Enum.Font.GothamBold
 	orderLabel.TextSize = 14
@@ -533,7 +487,7 @@ local function createBillboard(head: BasePart, order: Config.Order, vip: boolean
 	stateLabel.Size = UDim2.new(1, -40, 0, 13)
 	stateLabel.BackgroundTransparency = 1
 	stateLabel.Text = "En route…"
-	stateLabel.TextColor3 = Color3.fromRGB(232, 204, 172)
+	stateLabel.TextColor3 = COLOR_STATE_TEXT
 	stateLabel.Font = Enum.Font.Gotham
 	stateLabel.TextSize = 11
 	stateLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -561,118 +515,532 @@ local function createBillboard(head: BasePart, order: Config.Order, vip: boolean
 	fillCorner.Parent = patienceFill
 
 	return {
+		billboard = billboard,
+		panel = panel,
+		stroke = stroke,
+		orderLabel = orderLabel,
 		stateLabel = stateLabel,
 		patienceBar = patienceBar,
 		patienceFill = patienceFill,
 	}
 end
 
--- Met à jour la barre de patience (remplissage et couleur).
-local function refreshPatienceBar(customer: Customer)
+-- Construit un client R6 neutre (sans apparence ni visite en cours).
+-- Avec RigType R6 et HipHeight = 0, le Humanoid pose les pieds au sol (racine à 3 studs du sol).
+local function createRig(): Rig
+	local model = Instance.new("Model")
+	model.Name = "Customer"
+
+	local rootCF = CFrame.new()
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 2, 1)
+	root.CFrame = rootCF
+	-- La racine garde la collision avec le décor (pour rester sur le sol) mais son groupe
+	-- « Customers » ne collisionne ni les joueurs ni les autres clients.
+	root.Transparency = 1
+	root.Anchored = true
+	root.CanCollide = true
+	root.CanTouch = false
+	root.CanQuery = false
+	root.CollisionGroup = CUSTOMER_GROUP
+	root.TopSurface = Enum.SurfaceType.Smooth
+	root.BottomSurface = Enum.SurfaceType.Smooth
+	root.Parent = model
+
+	local torso = makeBodyPart(model, "Torso", Vector3.new(2, 2, 1), rootCF, SHIRT_COLORS[1])
+	local head = makeBodyPart(model, "Head", Vector3.new(1.5, 1.5, 1.5), rootCF * CFrame.new(0, 1.75, 0), COLOR_SKIN)
+	local hair = makeBodyPart(model, "Hair", Vector3.new(1.56, 0.3, 1.56), rootCF * CFrame.new(0, 2.45, 0), COLOR_HAIR)
+	local leftArm =
+		makeBodyPart(model, "Left Arm", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(-1.45, 0, 0), SHIRT_COLORS[1])
+	local rightArm =
+		makeBodyPart(model, "Right Arm", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(1.45, 0, 0), SHIRT_COLORS[1])
+	local leftLeg =
+		makeBodyPart(model, "Left Leg", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(-0.5, -2, 0), COLOR_PANTS)
+	local rightLeg =
+		makeBodyPart(model, "Right Leg", Vector3.new(0.9, 2, 0.9), rootCF * CFrame.new(0.5, -2, 0), COLOR_PANTS)
+
+	local rootJoint = makeJoint("RootJoint", root, torso, rootCF.Position)
+	rootJoint.C0 = CFrame.new()
+	rootJoint.C1 = CFrame.new()
+	makeJoint("Neck", torso, head, (rootCF * CFrame.new(0, 1.0, 0)).Position)
+	makeJoint("HairJoint", head, hair, (rootCF * CFrame.new(0, 2.4, 0)).Position)
+	local leftShoulder = makeLimb("Left Shoulder", torso, leftArm, (rootCF * CFrame.new(-1.0, 0.8, 0)).Position)
+	local rightShoulder = makeLimb("Right Shoulder", torso, rightArm, (rootCF * CFrame.new(1.0, 0.8, 0)).Position)
+	local leftHip = makeLimb("Left Hip", torso, leftLeg, (rootCF * CFrame.new(-0.5, -0.9, 0)).Position)
+	local rightHip = makeLimb("Right Hip", torso, rightLeg, (rootCF * CFrame.new(0.5, -0.9, 0)).Position)
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RigType = Enum.HumanoidRigType.R6
+	humanoid.HipHeight = 0
+	humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+	humanoid.NameDisplayDistance = 0
+	humanoid.HealthDisplayDistance = 0
+	humanoid.BreakJointsOnDeath = false
+	humanoid.AutoRotate = true
+	for _, state in DISABLED_STATES do
+		humanoid:SetStateEnabled(state, false)
+	end
+	humanoid.Parent = model
+
+	model.PrimaryPart = root
+	-- Attributs lus par le contrôleur client : état d'animation et décalage de phase.
+	model:SetAttribute("Anim", "off")
+	model:SetAttribute("AnimSeed", 0)
+
+	return {
+		model = model,
+		humanoid = humanoid,
+		root = root,
+		head = head,
+		torso = torso,
+		leftArm = leftArm,
+		rightArm = rightArm,
+		leftLeg = leftLeg,
+		rightLeg = rightLeg,
+		leftShoulder = leftShoulder,
+		rightShoulder = rightShoulder,
+		leftHip = leftHip,
+		rightHip = rightHip,
+		ui = createBillboard(head),
+		crown = nil,
+		criticParts = nil,
+		heldPizza = nil,
+	}
+end
+
+-- Couronne dorée (VIP), créée à la demande puis simplement masquée quand le PNJ redevient normal.
+local function ensureCrown(rig: Rig): BasePart
+	if rig.crown then
+		return rig.crown
+	end
+	local crownCF = rig.root.CFrame * CFrame.new(0, 2.82, 0)
+	local crown = makeBodyPart(rig.model, "Crown", Vector3.new(1.2, 0.34, 1.2), crownCF, COLOR_VIP_GOLD)
+	crown.Material = Enum.Material.Neon
+	crown.Transparency = 1
+	local crownWeld = Instance.new("WeldConstraint")
+	crownWeld.Part0 = rig.head
+	crownWeld.Part1 = crown
+	crownWeld.Parent = crown
+	rig.crown = crown
+	return crown
+end
+
+-- Haut-de-forme doré et nœud papillon doré du Critique Culinaire, créés à la demande.
+local function ensureCriticParts(rig: Rig): { BasePart }
+	if rig.criticParts then
+		return rig.criticParts
+	end
+	local rootCF = rig.root.CFrame
+	local brim = makeBodyPart(
+		rig.model,
+		"CriticBrim",
+		Vector3.new(1.85, 0.14, 1.85),
+		rootCF * CFrame.new(0, 2.58, 0),
+		COLOR_CRITIC_GOLD
+	)
+	local hat = makeBodyPart(
+		rig.model,
+		"CriticHat",
+		Vector3.new(1.3, 0.62, 1.3),
+		rootCF * CFrame.new(0, 2.95, 0),
+		COLOR_CRITIC_SUIT
+	)
+	local band = makeBodyPart(
+		rig.model,
+		"CriticBand",
+		Vector3.new(1.34, 0.14, 1.34),
+		rootCF * CFrame.new(0, 2.72, 0),
+		COLOR_CRITIC_GOLD
+	)
+	local bowTie = makeBodyPart(
+		rig.model,
+		"CriticBowTie",
+		Vector3.new(0.76, 0.22, 0.18),
+		rootCF * CFrame.new(0, 0.72, -0.57),
+		COLOR_CRITIC_GOLD
+	)
+	for _, accessory in { brim, hat, band } do
+		accessory.Transparency = 1
+		local weld = Instance.new("WeldConstraint")
+		weld.Part0 = rig.head
+		weld.Part1 = accessory
+		weld.Parent = accessory
+	end
+	bowTie.Transparency = 1
+	local bowWeld = Instance.new("WeldConstraint")
+	bowWeld.Part0 = rig.torso
+	bowWeld.Part1 = bowTie
+	bowWeld.Parent = bowTie
+	local parts: { BasePart } = { brim, hat, band, bowTie }
+	rig.criticParts = parts
+	return parts
+end
+
+-- Applique l'apparence d'une visite (couleur du haut, couronne / costume, panneau et textes).
+local function applyAppearance(rig: Rig, shirtColor: Color3, vip: boolean, critic: boolean, order: Config.Order)
+	if rig.torso.Color ~= shirtColor then
+		rig.torso.Color = shirtColor
+		rig.leftArm.Color = shirtColor
+		rig.rightArm.Color = shirtColor
+	end
+	if rig.leftLeg.Color ~= COLOR_PANTS then
+		rig.leftLeg.Color = COLOR_PANTS
+		rig.rightLeg.Color = COLOR_PANTS
+	end
+
+	local crown = rig.crown
+	if vip then
+		crown = ensureCrown(rig)
+	end
+	if crown then
+		local transparency = if vip then 0 else 1
+		if crown.Transparency ~= transparency then
+			crown.Transparency = transparency
+		end
+	end
+
+	local criticParts = rig.criticParts
+	if critic then
+		criticParts = ensureCriticParts(rig)
+	end
+	if criticParts then
+		local transparency = if critic then 0 else 1
+		for _, part in criticParts do
+			if part.Transparency ~= transparency then
+				part.Transparency = transparency
+			end
+		end
+	end
+
+	local ui = rig.ui
+	ui.billboard.Enabled = true
+	ui.panel.BackgroundColor3 = if critic then COLOR_CRITIC_PANEL elseif vip then COLOR_VIP_PANEL else COLOR_PANEL
+	ui.stroke.Enabled = vip or critic
+	if vip or critic then
+		ui.stroke.Color = if critic then COLOR_CRITIC_GOLD else COLOR_VIP_GOLD
+	end
+	ui.orderLabel.Text = if critic
+		then "★ Critique · " .. order.name
+		elseif vip then "★ VIP · " .. order.name
+		else order.name
+	ui.stateLabel.Text = "En route…"
+	ui.stateLabel.TextColor3 = COLOR_STATE_TEXT
+	ui.patienceBar.Visible = true
+	ui.patienceFill.Size = UDim2.fromScale(1, 1)
+	ui.patienceFill.BackgroundColor3 = COLOR_BAR_GOOD
+	-- Le contrôleur client lit cet attribut pour choisir la pose (marche, assis, repas...).
+	rig.model:SetAttribute("Anim", "walk")
+end
+
+-- Détruit le modèle d'un rig (session détruite ou pool au-delà de la capacité de la parcelle).
+local function destroyRig(rig: Rig)
+	if rig.model.Parent then
+		rig.model:Destroy()
+	end
+	rig.heldPizza = nil
+	rig.crown = nil
+	rig.criticParts = nil
+end
+
+-- Pizza en main : construite une seule fois pour ce rig, puis masquée et réutilisée.
+local function createHeldPizza(rig: Rig): HeldPizza
+	local arm = rig.rightArm
+	local attachCF = arm.CFrame * HELD_PIZZA_OFFSET
+
+	local model = Instance.new("Model")
+	model.Name = "HeldPizza"
+
+	local base = Instance.new("Part")
+	base.Name = "Base"
+	base.Size = Vector3.new(0.22, 1.15, 1.15)
+	base.Shape = Enum.PartType.Cylinder
+	base.Color = COLOR_PIZZA
+	base.Material = Enum.Material.SmoothPlastic
+	base.TopSurface = Enum.SurfaceType.Smooth
+	base.BottomSurface = Enum.SurfaceType.Smooth
+	base.Anchored = true
+	base.CanCollide = false
+	base.CanTouch = false
+	base.CanQuery = false
+	base.Massless = true
+	base.CollisionGroup = CUSTOMER_GROUP
+	base.CFrame = attachCF
+	base.Transparency = 1
+	base.Parent = model
+
+	local parts: { BasePart } = { base }
+	for index, offset in { Vector3.new(0.14, 0.25, 0.15), Vector3.new(0.14, -0.25, -0.1) } do
+		local topping = Instance.new("Part")
+		topping.Name = "Topping" .. index
+		topping.Size = Vector3.new(0.12, 0.32, 0.32)
+		topping.Shape = Enum.PartType.Ball
+		topping.Color = COLOR_PIZZA_TOPPING
+		topping.Material = Enum.Material.SmoothPlastic
+		topping.TopSurface = Enum.SurfaceType.Smooth
+		topping.BottomSurface = Enum.SurfaceType.Smooth
+		topping.Anchored = false
+		topping.CanCollide = false
+		topping.CanTouch = false
+		topping.CanQuery = false
+		topping.Massless = true
+		topping.CollisionGroup = CUSTOMER_GROUP
+		topping.CFrame = attachCF * CFrame.new(offset)
+		topping.Transparency = 1
+		topping.Parent = model
+		table.insert(parts, topping)
+		local weldTopping = Instance.new("WeldConstraint")
+		weldTopping.Part0 = base
+		weldTopping.Part1 = topping
+		weldTopping.Parent = topping
+	end
+
+	-- Soudure main → pizza : désactivée tant que la pizza est rangée.
+	local weld = Instance.new("WeldConstraint")
+	weld.Name = "HandWeld"
+	weld.Part0 = arm
+	weld.Part1 = base
+	weld.Enabled = false
+	weld.Parent = base
+
+	model.PrimaryPart = base
+	model.Parent = rig.model
+
+	local held: HeldPizza = {
+		model = model,
+		base = base,
+		parts = parts,
+		weld = weld,
+		attached = false,
+	}
+	rig.heldPizza = held
+	return held
+end
+
+-- Sort la pizza de la main du client et la range (masquée, ancrée) dans son modèle.
+local function detachHeldPizza(rig: Rig)
+	local held = rig.heldPizza
+	if not held or not held.attached then
+		return
+	end
+	held.attached = false
+	held.weld.Enabled = false
+	held.base.Anchored = true
+	for _, part in held.parts do
+		part.Transparency = 1
+	end
+end
+
+-- Pose la pizza dans la main droite du client pendant le repas.
+local function attachHeldPizza(customer: Customer)
+	local rig = customer.rig
+	local held: HeldPizza = rig.heldPizza or createHeldPizza(rig)
+	rig.heldPizza = held
+	if held.attached then
+		customer.heldPizza = held.model
+		return
+	end
+	local attachCF = rig.rightArm.CFrame * HELD_PIZZA_OFFSET
+	held.weld.Enabled = false
+	held.base.Anchored = true
+	held.model:PivotTo(attachCF)
+	for _, part in held.parts do
+		part.Transparency = 0
+	end
+	held.base.Anchored = false
+	held.weld.Enabled = true
+	held.attached = true
+	customer.heldPizza = held.model
+end
+
+-- Prend un rig dans le pool de la session (ou en construit un nouveau) et l'habille pour la visite.
+local function acquireRig(
+	session: Session,
+	ticketId: number,
+	spawnCF: CFrame,
+	shirtColor: Color3,
+	vip: boolean,
+	critic: boolean,
+	order: Config.Order
+): Rig
+	local rig: Rig = table.remove(session.freeRigs) or createRig()
+	rig.model.Name = "Customer_" .. ticketId
+	rig.root.Anchored = true
+	if rig.model.Parent ~= session.plotModel then
+		rig.model.Parent = session.plotModel
+	end
+	rig.model:PivotTo(spawnCF)
+	rig.humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
+	if rig.humanoid.Health < rig.humanoid.MaxHealth then
+		rig.humanoid.Health = rig.humanoid.MaxHealth
+	end
+	applyAppearance(rig, shirtColor, vip, critic, order)
+	rig.model:SetAttribute("AnimSeed", ticketId)
+	rig.root.Anchored = false
+	return rig
+end
+
+-- Rend un rig au pool de la session (garé sous la parcelle) ou le détruit si le pool est plein.
+local function releaseRig(session: Session, rig: Rig)
+	detachHeldPizza(rig)
+	rig.model:SetAttribute("Anim", "off")
+	-- Panneau masqué pendant le stationnement : un BillboardGui « AlwaysOnTop » resterait
+	-- visible à travers le décor sous la parcelle.
+	rig.ui.billboard.Enabled = false
+	if not session.alive or #session.freeRigs >= getMaxCustomers(session) then
+		destroyRig(rig)
+		return
+	end
+	rig.root.Anchored = true
+	rig.model:PivotTo(session.parkCF)
+	rig.model.Name = "CustomerPooled"
+	rig.model.Parent = session.poolFolder
+	table.insert(session.freeRigs, rig)
+end
+
+------------------------------------------------------------------------------
+-- Barre de patience (mise à jour par paliers pour limiter la réplication)
+------------------------------------------------------------------------------
+
+local function refreshPatienceBar(customer: Customer, force: boolean?)
 	local fraction = 0
 	if customer.patienceSeconds > 0 then
 		fraction = math.clamp(customer.remainingPatience / customer.patienceSeconds, 0, 1)
 	end
+	if not force and math.abs(fraction - customer.shownFraction) < BAR_STEP then
+		return
+	end
+	customer.shownFraction = fraction
 	customer.patienceFill.Size = UDim2.fromScale(fraction, 1)
-	if fraction > 0.5 then
-		customer.patienceFill.BackgroundColor3 = COLOR_BAR_GOOD
-	elseif fraction > 0.2 then
-		customer.patienceFill.BackgroundColor3 = COLOR_BAR_MID
-	else
-		customer.patienceFill.BackgroundColor3 = COLOR_BAR_LOW
+	local color = COLOR_BAR_GOOD
+	if fraction <= 0.2 then
+		color = COLOR_BAR_LOW
+	elseif fraction <= 0.5 then
+		color = COLOR_BAR_MID
+	end
+	if customer.patienceFill.BackgroundColor3 ~= color then
+		customer.patienceFill.BackgroundColor3 = color
 	end
 end
 
 ------------------------------------------------------------------------------
--- Invitation « Servir » posée sur le comptoir ou la table du client
+-- Invitation « Servir » (poolée) posée sur le comptoir ou la table du client
 ------------------------------------------------------------------------------
 
-local function removePrompt(customer: Customer)
-	if customer.promptConnection then
-		customer.promptConnection:Disconnect()
-		customer.promptConnection = nil
+local function removePrompt(session: Session, customer: Customer)
+	local entry = customer.promptEntry
+	if not entry then
+		return
 	end
-	if customer.prompt then
-		if customer.prompt.Parent then
-			customer.prompt:Destroy()
-		end
-		customer.prompt = nil
+	customer.promptEntry = nil
+	customer.prompt = nil
+	customer.promptConnection = nil
+	entry.customer = nil
+	local prompt = entry.prompt
+	prompt.Enabled = false
+	if session.alive then
+		prompt.Parent = session.poolFolder
+		table.insert(session.freePrompts, entry)
 	end
 end
 
 local function createServePrompt(session: Session, customer: Customer)
-	if customer.prompt then
+	if customer.promptEntry then
 		return
 	end
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "ServeCustomerPrompt"
-	prompt.ActionText = "Servir"
+	local pooled = table.remove(session.freePrompts)
+	local entry: PromptEntry
+	if pooled then
+		entry = pooled
+	else
+		local prompt = Instance.new("ProximityPrompt")
+		prompt.Name = "ServeCustomerPrompt"
+		prompt.ActionText = "Servir"
+		prompt.HoldDuration = 0
+		prompt.MaxActivationDistance = Config.SERVE_DISTANCE
+		prompt.RequiresLineOfSight = false
+		prompt.Enabled = false
+		local newEntry: PromptEntry = { prompt = prompt, customer = nil, connection = nil }
+		-- Connexion créée une seule fois : elle lit le client actif rangé dans l'entrée du pool.
+		newEntry.connection = prompt.Triggered:Connect(function(player: Player)
+			local target = newEntry.customer
+			if not target or not target.alive or not session.alive then
+				return
+			end
+			if target.state ~= "waiting" then
+				return
+			end
+			local hook = session.hooks.onServeRequested
+			if hook then
+				local ok, err = pcall(function(): any?
+					hook(target, player)
+					return nil
+				end)
+				if not ok then
+					warn("CustomerService : onServeRequested en erreur : " .. tostring(err))
+				end
+			end
+		end)
+		table.insert(session.promptEntries, newEntry)
+		entry = newEntry
+	end
+	local prompt = entry.prompt
+	entry.customer = customer
 	prompt.ObjectText = customer.order.name
-	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = Config.SERVE_DISTANCE
-	prompt.RequiresLineOfSight = false
 	prompt.Enabled = true
 	prompt.Parent = customer.spot.promptParent
-
 	customer.prompt = prompt
-	customer.promptConnection = prompt.Triggered:Connect(function(player: Player)
-		if not session.alive or not customer.alive then
-			return
-		end
-		if customer.state ~= "waiting" then
-			return
-		end
-		local hook = session.hooks.onServeRequested
-		if hook then
-			local ok, err = pcall(function(): any?
-				hook(customer, player)
-				return nil
-			end)
-			if not ok then
-				warn("CustomerService : onServeRequested en erreur : " .. tostring(err))
-			end
-		end
-	end)
+	customer.promptConnection = entry.connection
+	customer.promptEntry = entry
 end
 
 ------------------------------------------------------------------------------
--- Déplacement, assise et repas
+-- Trajets en cache, déplacement, assise et repas
 ------------------------------------------------------------------------------
 
--- Points de passage à pied depuis l'entrée jusqu'à la place du client.
-local function getApproachPoints(session: Session, customer: Customer): { Vector3 }
+-- Trajet d'une place : calculé une seule fois par repère puis réutilisé par tous les clients.
+local function getRoute(session: Session, spot: Spot): Route
+	local cached = session.routes[spot.marker]
+	if cached then
+		return cached
+	end
 	local cx = session.center.X
 	local cz = session.center.Z
 	local gateIn = Vector3.new(cx, 0, cz + 12.4)
-	local markerPos = customer.spot.marker.Position
-	if customer.spot.kind == "table" then
-		local approach = Vector3.new(markerPos.X, 0, markerPos.Z + 1.7)
-		local aisle = Vector3.new(cx - 6.2, 0, approach.Z + 0.6)
-		return { gateIn, aisle, approach }
+	local markerPos = spot.marker.Position
+	local approach: { Vector3 }
+	local exit: { Vector3 }
+	if spot.kind == "table" then
+		-- Approche : arche → allée à droite des tables → devant la chaise.
+		local approachZ = markerPos.Z + 1.7
+		local aisle = Vector3.new(cx - 6.2, 0, approachZ + 0.6)
+		approach = { gateIn, aisle, Vector3.new(markerPos.X, 0, approachZ) }
+		-- Sortie : allée à droite des tables (jamais à travers une autre table) → arche.
+		exit = { Vector3.new(cx - 6.2, 0, markerPos.Z + 2.3), gateIn }
+	else
+		approach = { gateIn, Vector3.new(markerPos.X, 0, markerPos.Z) }
+		exit = { gateIn }
 	end
-	return { gateIn, Vector3.new(markerPos.X, 0, markerPos.Z) }
+	local route: Route = { approach = approach, exit = exit }
+	session.routes[spot.marker] = route
+	return route
 end
 
--- Fait marcher le client jusqu'à un point (Horizontalement) et attend qu'il arrive.
-local function walkTo(session: Session, customer: Customer, target: Vector3, expectedState: CustomerState): boolean
-	if not customer.alive or not session.alive or customer.state ~= expectedState then
-		return false
-	end
+-- Demande au Humanoid d'aller au point courant du trajet (horizontale uniquement).
+local function moveToRoutePoint(customer: Customer, now: number)
+	local point = customer.route[customer.routeIndex]
 	local root = customer.root
-	local goal = Vector3.new(target.X, root.Position.Y, target.Z)
-	customer.humanoid:MoveTo(goal)
-	local deadline = os.clock() + WALK_POINT_TIMEOUT
-	while customer.alive and session.alive and customer.state == expectedState do
-		local offset = root.Position - goal
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude <= 1.3 then
-			return true
-		end
-		if os.clock() >= deadline then
-			return false
-		end
-		task.wait(0.1)
-	end
-	return false
+	customer.walkDeadline = now + WALK_POINT_TIMEOUT
+	customer.humanoid:MoveTo(Vector3.new(point.X, root.Position.Y, point.Z))
+end
+
+-- Démarre un trajet : la liste de points vient du cache et n'est jamais modifiée.
+local function startRoute(customer: Customer, route: { Vector3 }, now: number)
+	customer.route = route
+	customer.routeIndex = 1
+	moveToRoutePoint(customer, now)
 end
 
 -- Tourne le client debout vers son point d'intérêt (comptoir ou table).
@@ -713,114 +1081,31 @@ local function standUpCustomer(session: Session, customer: Customer)
 	customer.humanoid.WalkSpeed = Config.CUSTOMER_WALK_SPEED
 end
 
--- Pose une petite pizza dans la main droite du client pendant le repas.
-local function attachHeldPizza(customer: Customer)
-	if customer.heldPizza then
+-- Retire le client de la session et rend son rig au pool (ou le détruit).
+local function removeCustomer(session: Session, customer: Customer)
+	if not customer.alive then
 		return
 	end
-	local arm = customer.rightArm
-	-- Position finale de la pizza (paume de la main droite) AVANT de créer les soudures.
-	local attachCF = arm.CFrame * CFrame.new(0, -1.3, -0.45) * CFrame.Angles(0, 0, math.rad(90))
-
-	local model = Instance.new("Model")
-	model.Name = "HeldPizza"
-
-	local base = Instance.new("Part")
-	base.Name = "Base"
-	base.Size = Vector3.new(0.22, 1.15, 1.15)
-	base.Shape = Enum.PartType.Cylinder
-	base.Color = COLOR_PIZZA
-	base.Material = Enum.Material.SmoothPlastic
-	base.TopSurface = Enum.SurfaceType.Smooth
-	base.BottomSurface = Enum.SurfaceType.Smooth
-	base.Anchored = false
-	base.CanCollide = false
-	base.CanTouch = false
-	base.CanQuery = false
-	base.Massless = true
-	base.CFrame = attachCF
-	base.Parent = model
-
-	for index, offset in { Vector3.new(0.14, 0.25, 0.15), Vector3.new(0.14, -0.25, -0.1) } do
-		local topping = Instance.new("Part")
-		topping.Name = "Topping" .. index
-		topping.Size = Vector3.new(0.12, 0.32, 0.32)
-		topping.Shape = Enum.PartType.Ball
-		topping.Color = COLOR_PIZZA_TOPPING
-		topping.Material = Enum.Material.SmoothPlastic
-		topping.TopSurface = Enum.SurfaceType.Smooth
-		topping.BottomSurface = Enum.SurfaceType.Smooth
-		topping.Anchored = false
-		topping.CanCollide = false
-		topping.CanTouch = false
-		topping.CanQuery = false
-		topping.Massless = true
-		topping.CFrame = attachCF * CFrame.new(offset)
-		topping.Parent = model
-	end
-
-	-- Tout est déjà à sa place : les soudures gardent les bons écarts (aucune attente entre-temps).
-	model.Parent = customer.model
-	for _, topping in model:GetChildren() do
-		if topping:IsA("BasePart") and topping ~= base then
-			local weldTopping = Instance.new("WeldConstraint")
-			weldTopping.Part0 = base
-			weldTopping.Part1 = topping
-			weldTopping.Parent = topping
-		end
-	end
-	local weld = Instance.new("WeldConstraint")
-	weld.Part0 = arm
-	weld.Part1 = base
-	weld.Parent = base
-	customer.heldPizza = model
-end
-
-------------------------------------------------------------------------------
--- Départ et nettoyage
-------------------------------------------------------------------------------
-
-local function removeCustomer(session: Session, customer: Customer)
 	customer.alive = false
-	removePrompt(customer)
+	removePrompt(session, customer)
 	local index = table.find(session.customers, customer)
 	if index then
 		table.remove(session.customers, index)
 	end
-	if customer.model and customer.model.Parent then
-		customer.model:Destroy()
-	end
+	releaseRig(session, customer.rig)
 end
 
--- Sortie du client : de sa place jusqu'à la rue en passant par l'arche, puis destruction.
-local function leavePlot(session: Session, customer: Customer)
-	if not session.alive or not customer.alive then
-		removeCustomer(session, customer)
-		return
-	end
-
-	local cx = session.center.X
-	local cz = session.center.Z
-
-	-- Un client à une table se lève d'abord, puis rejoint toujours l'allée à droite des tables
-	-- (même s'il n'était pas encore assis) pour ne jamais traverser une autre table.
+-- Le client a atteint sa place : il s'assoit (table) ou se tourne vers le comptoir, puis attend.
+local function finishApproach(session: Session, customer: Customer)
 	if customer.spot.kind == "table" then
-		if customer.seated then
-			standUpCustomer(session, customer)
-		end
-		local aisle = Vector3.new(cx - 6.2, 0, customer.spot.marker.Position.Z + 2.3)
-		if customer.alive and session.alive and customer.state == "leaving" then
-			walkTo(session, customer, aisle, "leaving")
-		end
+		sitCustomer(customer)
+	else
+		faceCustomer(customer)
 	end
-	if customer.alive and session.alive and customer.state == "leaving" then
-		walkTo(session, customer, Vector3.new(cx, 0, cz + 12.4), "leaving")
-	end
-	if customer.alive and session.alive and customer.state == "leaving" then
-		local exitX = cx + (math.random() - 0.5) * 3
-		walkTo(session, customer, Vector3.new(exitX, 0, cz + 20.5), "leaving")
-	end
-	removeCustomer(session, customer)
+	customer.state = "waiting"
+	customer.stateLabel.Text = if customer.critic then "×3 si servi vite !" else "J'attends…"
+	customer.model:SetAttribute("Anim", if customer.seated then "seated" else "idle")
+	createServePrompt(session, customer)
 end
 
 -- Début du départ (client servi ou patience écoulée) : libère la place tout de suite.
@@ -829,7 +1114,8 @@ local function beginLeaving(session: Session, customer: Customer, reason: string
 		return
 	end
 	customer.state = "leaving"
-	removePrompt(customer)
+	removePrompt(session, customer)
+	customer.model:SetAttribute("Anim", "walk")
 
 	if reason == "served" then
 		customer.stateLabel.Text = "Merci !"
@@ -837,7 +1123,7 @@ local function beginLeaving(session: Session, customer: Customer, reason: string
 	else
 		customer.stateLabel.Text = "Trop tard !"
 		customer.stateLabel.TextColor3 = COLOR_BAR_LOW
-		refreshPatienceBar(customer)
+		refreshPatienceBar(customer, true)
 	end
 
 	if reason ~= "player_left" then
@@ -853,45 +1139,69 @@ local function beginLeaving(session: Session, customer: Customer, reason: string
 		end
 	end
 
-	if session.alive and customer.alive then
-		task.spawn(leavePlot, session, customer)
-	else
+	if not session.alive or not customer.alive then
+		removeCustomer(session, customer)
+		return
+	end
+
+	-- Un client à une table se lève d'abord, puis rejoint toujours l'allée à droite des tables
+	-- (même s'il n'était pas encore assis) pour ne jamais traverser une autre table.
+	if customer.seated then
+		standUpCustomer(session, customer)
+	end
+	local cachedExit = getRoute(session, customer.spot).exit
+	local exitRoute = table.clone(cachedExit)
+	local cx = session.center.X
+	local cz = session.center.Z
+	local exitX = cx + (math.random() - 0.5) * 3
+	table.insert(exitRoute, Vector3.new(exitX, 0, cz + 20.5))
+	startRoute(customer, exitRoute, os.clock())
+end
+
+-- Avance la marche vers la place du client (un point de passage à la fois).
+local function advanceWalking(session: Session, customer: Customer, now: number)
+	local point = customer.route[customer.routeIndex]
+	local offset = customer.root.Position - point
+	if Vector3.new(offset.X, 0, offset.Z).Magnitude <= ARRIVE_DISTANCE then
+		customer.routeIndex += 1
+		if customer.routeIndex > #customer.route then
+			finishApproach(session, customer)
+		else
+			moveToRoutePoint(customer, now)
+		end
+		return
+	end
+	if now >= customer.walkDeadline then
+		-- Bloqué en route : le client abandonne.
+		beginLeaving(session, customer, "timeout")
+	end
+end
+
+-- Avance la sortie du client (place → allée → arche → rue), puis le retire.
+local function advanceLeaving(session: Session, customer: Customer, now: number)
+	if not session.alive then
+		removeCustomer(session, customer)
+		return
+	end
+	local point = customer.route[customer.routeIndex]
+	local offset = customer.root.Position - point
+	if Vector3.new(offset.X, 0, offset.Z).Magnitude <= ARRIVE_DISTANCE then
+		customer.routeIndex += 1
+		if customer.routeIndex > #customer.route then
+			removeCustomer(session, customer)
+		else
+			moveToRoutePoint(customer, now)
+		end
+		return
+	end
+	if now >= customer.walkDeadline then
+		-- Bloqué en sortant : on libère la place sans attendre.
 		removeCustomer(session, customer)
 	end
 end
 
--- Fil d'un client : marche jusqu'à sa place, puis attend sa pizza.
-local function runCustomer(session: Session, customer: Customer)
-	for _, point in getApproachPoints(session, customer) do
-		if not walkTo(session, customer, point, "walking") then
-			if customer.alive and session.alive and customer.state == "walking" then
-				-- Bloqué en route : le client abandonne.
-				beginLeaving(session, customer, "timeout")
-			end
-			return
-		end
-	end
-	if not customer.alive or not session.alive or customer.state ~= "walking" then
-		return
-	end
-
-	if customer.spot.kind == "table" then
-		sitCustomer(customer)
-	else
-		faceCustomer(customer)
-	end
-
-	customer.state = "waiting"
-	customer.stateLabel.Text = if customer.critic then "×3 si servi vite !" else "J'attends…"
-	createServePrompt(session, customer)
-end
-
 -- Fil d'un client servi : il mange, prévient TycoonServer (paiement), puis repart.
-local function runEating(session: Session, customer: Customer)
-	task.wait(Config.CUSTOMER_EAT_TIME)
-	if not customer.alive or not session.alive or customer.state ~= "eating" then
-		return
-	end
+local function finishEating(session: Session, customer: Customer)
 	local hook = session.hooks.onEatingFinished
 	if hook then
 		local ok, err = pcall(function(): any?
@@ -909,41 +1219,8 @@ local function runEating(session: Session, customer: Customer)
 end
 
 ------------------------------------------------------------------------------
--- Places libres et apparition
+-- Apparition
 ------------------------------------------------------------------------------
-
-local function countActive(session: Session): number
-	local count = 0
-	for _, customer in session.customers do
-		if customer.alive and customer.state ~= "leaving" then
-			count += 1
-		end
-	end
-	return count
-end
-
--- Nombre maximal de clients simultanés : une place par repère libre (comptoir + tables),
--- plafonné par Config.MAX_CUSTOMERS_PER_PLOT.
-local function getMaxCustomers(session: Session): number
-	return math.min(#session.spots, Config.MAX_CUSTOMERS_PER_PLOT)
-end
-
-local function findFreeSpot(session: Session): Spot?
-	for _, spot in session.spots do
-		local occupied = false
-		for _, customer in session.customers do
-			-- On compare les repères (et non les tables Spot) : refreshSpots recrée les tables Spot.
-			if customer.alive and customer.spot.marker == spot.marker and customer.state ~= "leaving" then
-				occupied = true
-				break
-			end
-		end
-		if not occupied then
-			return spot
-		end
-	end
-	return nil
-end
 
 -- Fait apparaître un client devant l'entrée et lui choisit une place libre (comptoir ou table).
 -- critic = true force un Critique Culinaire (look spécial, pas de tirage VIP).
@@ -965,6 +1242,7 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 
 	session.nextTicketId += 1
 	local ticketId = session.nextTicketId
+	local now = os.clock()
 
 	-- Départ devant l'entrée, sur le sol de la rue (racine à 3 studs du sol).
 	local jitterX = (math.random() - 0.5) * 2.4
@@ -977,8 +1255,9 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 		then COLOR_CRITIC_SUIT
 		elseif isVip then COLOR_VIP_SHIRT
 		else SHIRT_COLORS[math.random(1, #SHIRT_COLORS)]
-	local rig = createRig(session.plotModel, ticketId, CFrame.new(spawnPosition), shirtColor, isVip, isCritic)
-	local ui = createBillboard(rig.head, order, isVip, isCritic)
+
+	local rig = acquireRig(session, ticketId, CFrame.new(spawnPosition), shirtColor, isVip, isCritic, order)
+	local ui = rig.ui
 
 	local customer: Customer = {
 		ticketId = ticketId,
@@ -1005,6 +1284,17 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 		heldPizza = nil,
 		seated = false,
 		alive = true,
+		rig = rig,
+		promptEntry = nil,
+		route = EMPTY_ROUTE,
+		routeIndex = 0,
+		walkDeadline = now + WALK_POINT_TIMEOUT,
+		eatUntil = 0,
+		-- Étalement : un client sur deux est mis à jour à chaque tic (0,1 s de décalage).
+		nextUpdateAt = now + (ticketId % 2) * (CUSTOMER_UPDATE_INTERVAL / 2),
+		nextBarAt = now + BAR_REFRESH_INTERVAL,
+		lastUpdateAt = now,
+		shownFraction = 1,
 	}
 	table.insert(session.customers, customer)
 
@@ -1020,12 +1310,14 @@ local function spawnCustomer(session: Session, order: Config.Order, critic: bool
 		end
 	end
 
-	task.spawn(runCustomer, session, customer)
+	if session.alive and customer.alive and customer.state == "walking" then
+		startRoute(customer, getRoute(session, spot).approach, now)
+	end
 	return customer
 end
 
--- Avance d'un pas : apparition éventuelle, patience et animation des clients.
-local function updateSession(session: Session, now: number, dt: number)
+-- Un tic de session : apparition éventuelle, puis mise à jour étalée des clients.
+local function updateSession(session: Session, now: number)
 	if now >= session.nextSpawnAt then
 		local pool = session.orders
 		local canSpawn = session.entrance ~= nil
@@ -1045,21 +1337,39 @@ local function updateSession(session: Session, now: number, dt: number)
 		end
 	end
 
+	-- Parcours en sens inverse : un client peut être retiré en cours de route.
 	for index = #session.customers, 1, -1 do
+		if not session.alive then
+			break
+		end
 		local customer = session.customers[index]
-		if customer.alive then
+		if customer and customer.alive and now >= customer.nextUpdateAt then
+			customer.nextUpdateAt = now + CUSTOMER_UPDATE_INTERVAL
+			local dt = now - customer.lastUpdateAt
+			customer.lastUpdateAt = now
+
+			-- Patience : elle descend pendant la marche et l'attente, pas pendant le repas.
 			if customer.state == "walking" or customer.state == "waiting" then
 				customer.remainingPatience -= dt
 				if customer.remainingPatience <= 0 then
 					customer.remainingPatience = 0
-					refreshPatienceBar(customer)
+					refreshPatienceBar(customer, true)
 					beginLeaving(session, customer, "timeout")
-				else
+				elseif now >= customer.nextBarAt then
+					customer.nextBarAt = now + BAR_REFRESH_INTERVAL
 					refreshPatienceBar(customer)
 				end
 			end
-			if customer.alive then
-				updateLimbs(customer, now)
+
+			if customer.alive and session.alive then
+				local state = customer.state
+				if state == "walking" then
+					advanceWalking(session, customer, now)
+				elseif state == "leaving" then
+					advanceLeaving(session, customer, now)
+				elseif state == "eating" and now >= customer.eatUntil then
+					finishEating(session, customer)
+				end
 			end
 		end
 	end
@@ -1086,6 +1396,11 @@ function CustomerService.createSession(plotModel: Model, center: Vector3, hooks:
 	for _, order in Config.ORDERS do
 		table.insert(orders, order)
 	end
+	-- Dossier du pool : les PNJ en réserve y sont garés sous la parcelle (même modèle répliqué,
+	-- aucune recréation côté client à chaque visite).
+	local poolFolder = Instance.new("Folder")
+	poolFolder.Name = "CustomerPool"
+	poolFolder.Parent = plotModel
 	local session: Session = {
 		plotModel = plotModel,
 		center = center,
@@ -1099,6 +1414,12 @@ function CustomerService.createSession(plotModel: Model, center: Vector3, hooks:
 		spawnInterval = Config.CUSTOMER_SPAWN_INTERVAL,
 		vipChance = Config.VIP_CHANCE,
 		alive = true,
+		poolFolder = poolFolder,
+		parkCF = CFrame.new(center.X, center.Y + PARK_OFFSET_Y, center.Z + PARK_OFFSET_Z),
+		freeRigs = {},
+		freePrompts = {},
+		promptEntries = {},
+		routes = {},
 	}
 	table.insert(activeSessions, session)
 	return session
@@ -1178,11 +1499,12 @@ function CustomerService.serve(session: Session, customer: Customer): boolean
 		return false
 	end
 	customer.state = "eating"
-	removePrompt(customer)
+	customer.eatUntil = os.clock() + Config.CUSTOMER_EAT_TIME
+	removePrompt(session, customer)
 	customer.stateLabel.Text = "Bon appétit !"
 	customer.patienceBar.Visible = false
 	attachHeldPizza(customer)
-	task.spawn(runEating, session, customer)
+	customer.model:SetAttribute("Anim", if customer.seated then "eatSeated" else "eatStanding")
 	return true
 end
 
@@ -1191,7 +1513,8 @@ function CustomerService.getCustomers(session: Session): { Customer }
 	return session.customers
 end
 
--- Détruit la session et tous ses clients (départ du propriétaire, parcelle libérée).
+-- Détruit la session, tous ses clients, son pool et toutes ses connexions
+-- (départ du propriétaire, parcelle libérée ou reset de Prestige).
 function CustomerService.destroySession(session: Session)
 	if not session.alive then
 		return
@@ -1202,34 +1525,59 @@ function CustomerService.destroySession(session: Session)
 	if index then
 		table.remove(activeSessions, index)
 	end
+
+	-- 1. Clients en cours : on coupe leurs références puis on détruit leur modèle.
 	local customers = session.customers
 	session.customers = {}
 	for _, customer in customers do
 		customer.alive = false
-		removePrompt(customer)
-		if customer.model then
-			customer.model:Destroy()
-		end
+		customer.promptEntry = nil
+		customer.prompt = nil
+		customer.promptConnection = nil
+		destroyRig(customer.rig)
 	end
+
+	-- 2. Invitations poolées : on déconnecte chaque Triggered puis on détruit l'objet.
+	for _, entry in session.promptEntries do
+		entry.customer = nil
+		if entry.connection then
+			entry.connection:Disconnect()
+			entry.connection = nil
+		end
+		entry.prompt:Destroy()
+	end
+	session.promptEntries = {}
+	session.freePrompts = {}
+
+	-- 3. PNJ en réserve : on détruit leur modèle et on vide le pool.
+	for _, rig in session.freeRigs do
+		destroyRig(rig)
+	end
+	session.freeRigs = {}
+	if session.poolFolder.Parent then
+		session.poolFolder:Destroy()
+	end
+
+	-- 4. On relâche les dernières références (repères, trajets, commandes).
+	session.routes = {}
+	session.spots = {}
+	session.entrance = nil
+	session.orders = {}
 end
 
 ------------------------------------------------------------------------------
--- Boucle unique : apparitions, patience, barres et animation
+-- Boucle unique : apparitions, patience, trajets et repas
 ------------------------------------------------------------------------------
 
 task.spawn(function()
-	local lastTick = os.clock()
 	while true do
 		task.wait(TICK_SECONDS)
 		local now = os.clock()
-		local dt = now - lastTick
-		lastTick = now
-
 		-- Copie de la liste : un rappel peut appeler destroySession pendant le parcours.
 		local sessions = table.clone(activeSessions)
 		for _, session in sessions do
 			if session.alive then
-				updateSession(session, now, dt)
+				updateSession(session, now)
 			end
 		end
 	end
