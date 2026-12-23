@@ -82,16 +82,24 @@ function AmbianceService.applyAmbiance(data: GameState.PlotData, force: boolean?
 	data.ambianceScore = score
 	data.ambianceStars = stars
 
-	-- Fréquence des clients et chance de VIP (mises à jour à chaque calcul).
-	CustomerService.setSpawnInterval(data.session, ServerConfig.getCustomerSpawnInterval(score, isOpeningRush(data)))
-	CustomerService.setVipChance(data.session, ServerConfig.getVipChance(score, EventService.getVipChanceMultiplier()))
-
 	local signature = string.format("%.3f|%.3f|%.3f", score, stars, cleanliness)
 	if force == true or signature ~= data.ambianceSignature then
 		data.ambianceSignature = signature
+		-- Détail lisible de la note : ce qui la fait monter (service, propreté, décor) ou baisser.
+		player:SetAttribute("ServiceScore", math.floor(serviceScore * 100 + 0.5))
 		player:SetAttribute("Cleanliness", math.floor(cleanliness * 100 + 0.5))
+		player:SetAttribute("DecorScore", math.floor(decorScore * 100 + 0.5))
 		LeaderboardService.setAmbiance(player, score)
 	end
+
+	-- Fréquence des clients et chance de VIP : ambiance × événement en cours (Rush = plus de
+	-- clients, Heure VIP = plus de VIP) × note globale (4,5 ★ et plus = plus de VIP).
+	local ratingAverage = LeaderboardService.getReputationInfo(player).average
+	local spawnInterval = ServerConfig.getCustomerSpawnInterval(score, isOpeningRush(data))
+		* EventService.getSpawnIntervalMultiplier()
+	local vipFactor = EventService.getVipChanceMultiplier() * ServerConfig.getRatingVipFactor(ratingAverage)
+	CustomerService.setSpawnInterval(data.session, spawnInterval)
+	CustomerService.setVipChance(data.session, ServerConfig.getVipChance(score, vipFactor))
 end
 
 -- Ajoute le résultat d'un client (service ou abandon) à l'historique puis recalcule l'ambiance.

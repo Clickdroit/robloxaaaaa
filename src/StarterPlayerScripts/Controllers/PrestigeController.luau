@@ -131,6 +131,57 @@ local formatMultiplier = UiFactory.formatMultiplier
 function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 	local prestigeButton = card:WaitForChild("PrestigeButton") :: TextButton
 	local panel = hud:WaitForChild("PrestigePanel") :: Frame
+
+	--------------------------------------------------------------------------
+	-- Barre de progression vers le prochain Prestige (dans la carte du HUD)
+	--------------------------------------------------------------------------
+
+	local progressFrame = Instance.new("Frame")
+	progressFrame.Name = "PrestigeProgress"
+	progressFrame.LayoutOrder = prestigeButton.LayoutOrder - 1
+	progressFrame.Size = UDim2.new(1, 0, 0, 30)
+	progressFrame.BackgroundTransparency = 1
+	progressFrame.BorderSizePixel = 0
+	progressFrame.Parent = card
+
+	local progressLabel = Instance.new("TextLabel")
+	progressLabel.Name = "Label"
+	progressLabel.Size = UDim2.new(1, 0, 0, 22)
+	progressLabel.BackgroundTransparency = 1
+	progressLabel.Text = ""
+	progressLabel.TextColor3 = Color3.fromRGB(232, 214, 255)
+	progressLabel.Font = Enum.Font.BuilderSansBold
+	progressLabel.TextScaled = true
+	progressLabel.TextWrapped = true
+	progressLabel.TextXAlignment = Enum.TextXAlignment.Left
+	progressLabel.TextYAlignment = Enum.TextYAlignment.Center
+	progressLabel.Parent = progressFrame
+	local progressTextLimit = Instance.new("UITextSizeConstraint")
+	progressTextLimit.MinTextSize = 9
+	progressTextLimit.MaxTextSize = 12
+	progressTextLimit.Parent = progressLabel
+
+	local progressTrack = Instance.new("Frame")
+	progressTrack.Name = "Track"
+	progressTrack.AnchorPoint = Vector2.new(0, 1)
+	progressTrack.Position = UDim2.fromScale(0, 1)
+	progressTrack.Size = UDim2.new(1, 0, 0, 6)
+	progressTrack.BackgroundColor3 = Color3.fromRGB(58, 46, 70)
+	progressTrack.BorderSizePixel = 0
+	progressTrack.Parent = progressFrame
+	local trackCorner = Instance.new("UICorner")
+	trackCorner.CornerRadius = UDim.new(0, 3)
+	trackCorner.Parent = progressTrack
+
+	local progressFill = Instance.new("Frame")
+	progressFill.Name = "Fill"
+	progressFill.Size = UDim2.fromScale(0, 1)
+	progressFill.BackgroundColor3 = Color3.fromRGB(170, 120, 230)
+	progressFill.BorderSizePixel = 0
+	progressFill.Parent = progressTrack
+	local fillCorner = Instance.new("UICorner")
+	fillCorner.CornerRadius = UDim.new(0, 3)
+	fillCorner.Parent = progressFill
 	local closeButton = panel:WaitForChild("CloseButton") :: TextButton
 	local content = panel:WaitForChild("Content") :: ScrollingFrame
 
@@ -258,19 +309,67 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 
 	local function refreshPrestigeButton()
 		local state = getLocalState()
+		-- Barre de progression vers le prochain Prestige : avancement des prérequis + aperçu
+		-- exact des bonus permanents débloqués (Jetons Étoile et multiplicateur de revenus).
+		local progress = Config.getPrestigeProgress({
+			oven = readNumberAttribute("OvenLevel", 1),
+			counter = readNumberAttribute("CounterLevel", 1),
+			display = readNumberAttribute("DisplayLevel", 1),
+			ovenSpeed = readNumberAttribute("OvenSpeedLevel", 1),
+			terrace = readNumberAttribute("TerraceLevel", 1),
+			tips = readNumberAttribute("TipsLevel", 1),
+		}, money.Value, state.rebirths)
+		local percent = math.floor(math.clamp(progress, 0, 1) * 100 + 0.5)
+		-- Petit écran : la barre est masquée et le pourcentage passe dans le bouton Prestige
+		-- pour garder la carte du HUD assez courte (le détail reste dans le panneau Prestige).
+		local compact = card:GetAttribute("Compact") == true
+		progressFrame.Visible = not compact
+		local percentSuffix = if compact then string.format(" · %d %%", percent) else ""
+		local function setButtonText(text: string)
+			prestigeButton.Text = text .. percentSuffix
+		end
 		if state.maxed then
-			prestigeButton.Text = string.format("★ Prestige max atteint · Franchise n° %d", state.rebirths)
+			setButtonText(string.format("★ Prestige max atteint · Franchise n° %d", state.rebirths))
 			setButtonLook(prestigeButton, COLOR_BUTTON_OFF, COLOR_TEXT_OFF)
 		elseif state.canPrestige then
-			prestigeButton.Text = string.format(
-				"★ Prestige disponible ! · Franchise n° %d → %d",
-				state.rebirths,
-				state.rebirths + 1
+			setButtonText(
+				string.format(
+					"★ Prestige disponible ! · Franchise n° %d → %d",
+					state.rebirths,
+					state.rebirths + 1
+				)
 			)
 			setButtonLook(prestigeButton, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 		else
-			prestigeButton.Text = string.format("★ Prestige · Franchise n° %d", state.rebirths)
+			setButtonText(string.format("★ Prestige · Franchise n° %d", state.rebirths))
 			setButtonLook(prestigeButton, COLOR_BUTTON_PRESTIGE, COLOR_TEXT_GOLD)
+		end
+
+		progressFill.Size = UDim2.fromScale(math.clamp(progress, 0.02, 1), 1)
+		if state.maxed then
+			progressLabel.Text = "★ Franchise au sommet · Prestige maximum atteint"
+			progressLabel.TextColor3 = COLOR_TEXT_GOLD
+			progressFill.BackgroundColor3 = COLOR_BUTTON_CLAIM
+		else
+			local nextRebirths = state.rebirths + 1
+			local currentMultiplier = formatMultiplier(Config.getPrestigeRevenueMultiplier(state.rebirths))
+			local nextMultiplier = formatMultiplier(Config.getPrestigeRevenueMultiplier(nextRebirths))
+			local starsNext = Config.getPrestigeStarsReward(state.rebirths)
+			local prefix = if state.canPrestige
+				then "★ Prêt !"
+				else string.format("★ Prestige n° %d :", nextRebirths)
+			progressLabel.Text = string.format(
+				"%s %d %% · +%d ✦ · revenus ×%s → ×%s",
+				prefix,
+				percent,
+				starsNext,
+				currentMultiplier,
+				nextMultiplier
+			)
+			progressLabel.TextColor3 = if state.canPrestige then COLOR_TEXT_GOLD else Color3.fromRGB(232, 214, 255)
+			progressFill.BackgroundColor3 = if state.canPrestige
+				then COLOR_BUTTON_CLAIM
+				else Color3.fromRGB(170, 120, 230)
 		end
 
 		-- Alerte unique quand le prestige devient possible pour ce niveau de franchise.
@@ -652,6 +751,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		player:GetAttributeChangedSignal("Perk_" .. perkId):Connect(onStateChanged)
 	end
 	money:GetPropertyChangedSignal("Value"):Connect(onStateChanged)
+	card:GetAttributeChangedSignal("Compact"):Connect(onStateChanged)
 
 	refreshPrestigeButton()
 end

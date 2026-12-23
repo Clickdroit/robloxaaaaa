@@ -373,10 +373,51 @@
           ]
         },
         {
-          "name": "ReadyLabel",
+          "name": "RatingLabel",
           "className": "TextLabel",
           "properties": {
             "LayoutOrder": 6,
+            "Size": {
+              "UDim2": [
+                [
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  18
+                ]
+              ]
+            },
+            "BackgroundTransparency": 1,
+            "Text": "",
+            "TextColor3": [
+              1,
+              0.84,
+              0.5
+            ],
+            "TextSize": 12,
+            "TextScaled": true,
+            "TextWrapped": true,
+            "Font": "BuilderSansBold",
+            "TextXAlignment": "Left",
+            "TextYAlignment": "Center"
+          },
+          "children": [
+            {
+              "className": "UITextSizeConstraint",
+              "properties": {
+                "MinTextSize": 9,
+                "MaxTextSize": 12
+              }
+            }
+          ]
+        },
+        {
+          "name": "ReadyLabel",
+          "className": "TextLabel",
+          "properties": {
+            "LayoutOrder": 7,
             "Size": {
               "UDim2": [
                 [
@@ -417,7 +458,7 @@
           "name": "UpgradeOvenButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 7,
+            "LayoutOrder": 8,
             "Size": {
               "UDim2": [
                 [
@@ -472,7 +513,7 @@
           "name": "UpgradeCounterButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 8,
+            "LayoutOrder": 9,
             "Size": {
               "UDim2": [
                 [
@@ -527,7 +568,7 @@
           "name": "UpgradeDisplayButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 9,
+            "LayoutOrder": 10,
             "Size": {
               "UDim2": [
                 [
@@ -582,7 +623,7 @@
           "name": "ShopButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 10,
+            "LayoutOrder": 11,
             "Size": {
               "UDim2": [
                 [
@@ -637,7 +678,7 @@
           "name": "PrestigeButton",
           "className": "TextButton",
           "properties": {
-            "LayoutOrder": 11,
+            "LayoutOrder": 13,
             "Size": {
               "UDim2": [
                 [
@@ -692,7 +733,7 @@
           "name": "SaveWarningLabel",
           "className": "TextLabel",
           "properties": {
-            "LayoutOrder": 12,
+            "LayoutOrder": 14,
             "Size": {
               "UDim2": [
                 [

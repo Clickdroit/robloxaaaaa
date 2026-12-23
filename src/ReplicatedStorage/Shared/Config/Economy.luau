@@ -73,13 +73,18 @@ Economy.MAX_OVEN_LEVEL = 50
 -- Valeur d'une pizza au niveau 1.
 Economy.BASE_PIZZA_VALUE = 5
 
+-- Note : les recettes ont été rééquilibrées pour que chaque déblocage augmente la marge
+-- par seconde de cuisson (Margherita 1,7 €/s, Pepperoni 2 €/s, Diavola 2,4 €/s,
+-- Quattro Formaggi 2,8 €/s, Calzone 3,25 €/s, Tiramisu 6,7 €/s).
+
 -- Exposant de la courbe de valeur d'une pizza selon le niveau du four (5 × niveau^1,5).
 local OVEN_VALUE_EXPONENT = 1.5
 
 -- Temps d'attente visé, en secondes, pour acheter l'amélioration suivante.
--- 10 s au niveau 1, puis jusqu'à 600 s (10 min) au niveau maximal.
+-- 10 s au niveau 1, puis jusqu'à 1 800 s au niveau maximal. La courbe est plus raide qu'avant
+-- pour accompagner les recettes plus rentables et garder un premier Prestige vers 1 h 30 – 2 h 30.
 Economy.OVEN_WAIT_MIN_SECONDS = 10
-Economy.OVEN_WAIT_MAX_SECONDS = 600
+Economy.OVEN_WAIT_MAX_SECONDS = 1_800
 
 -- Valeur d'une pizza servie pour un niveau de four donné.
 -- Elle augmente plus vite qu'avant : 5 × niveau^1,5, arrondi à l'euro inférieur.
@@ -89,7 +94,7 @@ function Economy.getPizzaValue(ovenLevel: number): number
 end
 
 -- Temps d'attente visé (en secondes) pour passer au niveau suivant du four.
--- Il augmente avec le niveau : 10 s au niveau 1, 600 s (10 min) au niveau 50.
+-- Il augmente avec le niveau : 10 s au niveau 1, 1 800 s au niveau 50.
 function Economy.getOvenWaitSeconds(ovenLevel: number): number
 	local clampedLevel = math.clamp(ovenLevel, 1, Economy.MAX_OVEN_LEVEL)
 	local ratio = (clampedLevel - 1) / (Economy.MAX_OVEN_LEVEL - 1)
@@ -99,8 +104,8 @@ end
 -- Prix pour passer au niveau suivant du four.
 -- On vise le temps d'attente ci-dessus, en supposant que le joueur sert chaque pizza
 -- dès qu'elle est prête : prix = revenu par seconde × temps d'attente.
--- Les premiers niveaux sont réduits (Economy.EarlyGame) : niveau 1 -> 2 = 13 €, 2 -> 3 = 98 €,
--- puis le prix revient au prix normal (niveau 10 -> 11 = 9 351 €...).
+-- Les premiers niveaux sont réduits (Economy.EarlyGame) : niveau 1 -> 2 = 13 €, puis le prix
+-- revient progressivement au prix normal à partir du niveau 6.
 function Economy.getOvenPrice(ovenLevel: number): number
 	local intervalSeconds = Economy.BASE_PIZZA_INTERVAL_TENTHS / Economy.TENTHS_PER_SECOND
 	local incomePerSecond = Economy.getPizzaValue(ovenLevel) / intervalSeconds
@@ -123,14 +128,14 @@ Economy.MIN_PIZZA_INTERVAL_TENTHS = 6
 
 -- Niveau maximal et prix de base du comptoir.
 Economy.COUNTER_MAX_LEVEL = 8
-Economy.COUNTER_BASE_PRICE = 30
+Economy.COUNTER_BASE_PRICE = 60
 
 -- Pizzas prêtes en plus du présentoir (niveau 1 = 2 + 1 = 3 pizzas).
 Economy.BASE_MAX_READY = 2
 
 -- Niveau maximal et prix de base du présentoir.
 Economy.DISPLAY_MAX_LEVEL = 5
-Economy.DISPLAY_BASE_PRICE = 50
+Economy.DISPLAY_BASE_PRICE = 80
 
 -- Temps de cuisson d'une pizza pour un niveau de comptoir donné (en dixièmes).
 -- Comptoir 1 = 20 (2 s), 2 = 18 (1,8 s)... jusqu'à 6 (0,6 s).
@@ -171,7 +176,7 @@ Economy.Recipes = {
 		name = "Margherita",
 		description = "Tomate, mozzarella, basilic frais.",
 		unlockCost = 0,
-		cookTime = 4,
+		cookTime = 3,
 		price = 5,
 		rarity = "Commune",
 	},
@@ -180,7 +185,7 @@ Economy.Recipes = {
 		name = "Pepperoni",
 		description = "Tomate, mozzarella, pepperoni épicé.",
 		unlockCost = 60,
-		cookTime = 5,
+		cookTime = 4,
 		price = 8,
 		rarity = "Commune",
 	},
@@ -188,36 +193,36 @@ Economy.Recipes = {
 		id = "Diavola",
 		name = "Diavola",
 		description = "Tomate, mozzarella, salami piquant.",
-		unlockCost = 300,
-		cookTime = 6,
-		price = 10,
+		unlockCost = 450,
+		cookTime = 5,
+		price = 12,
 		rarity = "Rare",
 	},
 	QuattroFormaggi = {
 		id = "QuattroFormaggi",
 		name = "Quattro Formaggi",
 		description = "Quatre fromages fondants.",
-		unlockCost = 1_200,
-		cookTime = 7,
-		price = 12,
+		unlockCost = 2_000,
+		cookTime = 6,
+		price = 17,
 		rarity = "Rare",
 	},
 	Calzone = {
 		id = "Calzone",
 		name = "Calzone",
 		description = "Chausson doré jambon-fromage.",
-		unlockCost = 5_000,
-		cookTime = 9,
-		price = 18,
+		unlockCost = 8_000,
+		cookTime = 8,
+		price = 26,
 		rarity = "Épique",
 	},
 	Tiramisu = {
 		id = "Tiramisu",
 		name = "Tiramisu",
 		description = "Dessert au café et au mascarpone.",
-		unlockCost = 18_000,
-		cookTime = 3,
-		price = 28,
+		unlockCost = 28_000,
+		cookTime = 6,
+		price = 40,
 		rarity = "Légendaire",
 	},
 } :: { [string]: Recipe }

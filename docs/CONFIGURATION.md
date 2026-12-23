@@ -17,7 +17,7 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 | **MAX_OVEN_LEVEL** | 50 | Niveau maximal du four. |
 | **BASE_PIZZA_VALUE** | 5 | Valeur de base d'une pizza (5 × niveau^1,5). |
 | **OVEN_WAIT_MIN_SECONDS** | 10 | Temps d'attente minimal par niveau, en secondes. |
-| **OVEN_WAIT_MAX_SECONDS** | 600 | Temps d'attente maximal par niveau, en secondes. |
+| **OVEN_WAIT_MAX_SECONDS** | 1800 | Temps d'attente maximal par niveau, en secondes. |
 | **BASE_PIZZA_INTERVAL_TENTHS** | 20 | Durée de cuisson au comptoir niveau 1 (dixièmes de seconde). |
 | **COUNTER_STEP_TENTHS** | 2 | Gain de vitesse par niveau de comptoir. |
 | **MIN_PIZZA_INTERVAL_TENTHS** | 6 | Durée de cuisson minimale (comptoir niveau 8). |
@@ -38,20 +38,20 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 | **SERVE_DISTANCE** | 12 | Distance maximale (studs) pour servir un client. |
 | **OVEN_ACTION_COOLDOWN** | 0.2 | Délai anti-spam entre deux actions sur le four, en secondes. |
 | **SERVE_ACTION_COOLDOWN** | 0.2 | Délai anti-spam entre deux services, en secondes. |
-| **VIP_CHANCE** | 0.15 | Probabilité qu'un nouveau client soit VIP (entre 0 et 1), look doré uniquement. |
+| **VIP_CHANCE** | 0.15 | Probabilité qu'un nouveau client soit VIP (entre 0 et 1). Un VIP paie sa facture ×2 (`VIP_PAY_MULTIPLIER`) et son pourboire ×1,25 (`VIP_TIP_MULTIPLIER`). |
 | **Recipes** | 6 recettes | `{ id, name, description, unlockCost, cookTime, price, rarity }` (Margherita à 0 €, 5 recettes à débloquer). |
 | **RECIPE_IDS** | 6 identifiants | Ordre d'affichage des recettes. |
 | **Employees** | `chef`, `serveur` | `maxLevel`, `hireCost`, `costGrowth`, `baseCooldown`, `cooldownStep`, `minCooldown`, `baseSpeed`, `speedStep`. |
 | **Upgrades** | 3 améliorations | `ovenSpeed`, `terrace`, `tips` : `maxLevel`, `baseCost`, `costGrowth`. |
-| **Events** | 3 événements (ServerConfig) | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`), du Critique Culinaire (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`) et de la Soirée VIP (`vipFirstDelaySeconds`, `vipDurationSeconds`, `vipIntervalSeconds`, `vipTipMultiplier`, `vipChanceMultiplier`). |
+| **Events** | 3 événements (ServerConfig) | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`, `rushSpawnMultiplier`), du Critique Gastronomique (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`, `criticRatingBonus`) et de l'Heure VIP (`vipFirstDelaySeconds`, `vipDurationSeconds`, `vipIntervalSeconds`, `vipTipMultiplier`, `vipChanceMultiplier`). |
 | **GAMEPASSES** | 3 Gamepasses | Multiplicateurs d'argent et de cuisson ; configurez leurs IDs Roblox avant publication. |
 | **DEVELOPER_PRODUCTS** | 4 produits | Packs d'argent et Rush Hour ; configurez leurs IDs Roblox avant publication. |
 | **Retention** | `questCount = 3` | Nombre de quêtes actives par jour. Le délai de 48 h au-delà duquel la série quotidienne repart au jour 1 est `ServerConfig.DAILY_MISSED_SECONDS` (172800). |
 | **DAILY_REWARDS** | 7 récompenses | `{ cash, cookBoostPercent, cookBoostSeconds, tipBoostPercent, tipBoostSeconds }` ; `getDailyReward(day)`, `getDailyRewardText(reward)`. |
-| **QUESTS**, `getDailyQuests(jour)` (ServerConfig) | 13 quêtes, 3 par jour | `{ id, kind, target, reward }` ; tirage déterministe de 3 familles différentes par jour UTC ; `getQuest(id)`, `getQuestText(quest)`. |
-| **Reviews** | [Voir Gameplay](GAMEPLAY.md#visite-avis-et-classement-du-serveur) | Partagé : `cooldownSeconds = 600`, `maxRatings = 1_000_000`. Serveur (ServerConfig) : `REVIEW_TIP_BONUS_MAX = 0.15`, `REVIEW_TIP_BASE_STARS = 3`, `REVIEW_MAX_STARS = 5`, `REVIEW_AMBIANCE_WEIGHT = 2`, `REVIEW_SUBMIT_COOLDOWN = 0.5`, `REVIEW_DETECT_INTERVAL = 0.5`, `REVIEW_MAX_HISTORY = 50` ; `getAverageRating`, `getCombinedRating`, `getReputationBonus`, `getReputationMultiplier`, `formatStars`, `shortenName`. |
+| **QUESTS**, `getDailyQuests(jour)` (ServerConfig) | 22 quêtes (8 familles), 3 par jour | `{ id, kind, target, reward }` ; familles `serve`, `earn`, `upgrade`, `review`, `cook`, `rush`, `fast`, `rating` ; tirage déterministe de 3 familles différentes par jour UTC ; `getQuest(id)`, `getQuestText(quest)`. |
+| **Reviews** | [Voir Gameplay](GAMEPLAY.md#visite-avis-et-classement-du-serveur) | Partagé : `cooldownSeconds = 600`, `maxRatings = 1_000_000`. Serveur (ServerConfig) : `REVIEW_TIP_BONUS_MAX = 0.25`, `REVIEW_TIP_BASE_STARS = 3`, `REVIEW_MAX_STARS = 5`, `REVIEW_AMBIANCE_WEIGHT = 2`, `REVIEW_VIP_RATING_MIN = 4.0`, `REVIEW_VIP_RATING_MAX = 4.5`, `REVIEW_SUBMIT_COOLDOWN = 0.5`, `REVIEW_DETECT_INTERVAL = 0.5`, `REVIEW_MAX_HISTORY = 50` ; `getAverageRating`, `getCombinedRating`, `getReputationBonus`, `getReputationMultiplier`, `getRatingVipFactor`, `formatStars`, `shortenName`. |
 | **Leaderboard** | [Voir Gameplay](GAMEPLAY.md#visite-avis-et-classement-du-serveur) | Partagé : `topCount = 5`. Serveur (ServerConfig) : `LEADERBOARD_REFRESH_SECONDS = 10`, `LEADERBOARD_MAX_NAME_LENGTH = 20`. |
 
-Les réglages `CUSTOMER_*`, `VIP_CHANCE`, `ORDER_MAX_TIP`, `EARLY_*`, `Events`, `GAMEPASSES`, `DEVELOPER_PRODUCTS`, `RUSH_HOUR`, `QUESTS`, `Ambiance`, `DAILY_MISSED_SECONDS`, `REVIEW_*`, `LEADERBOARD_*` et les seuils anti-triche (`MAX_UPGRADE_DISTANCE`, `OVEN_INTERACT_DISTANCE`, `SERVE_DISTANCE`, délais anti-spam, plafonds de Prestige et d'avis) sont lus via `ServerConfig` (dossier `src/ServerStorage/ServerConfig/`), jamais envoyés au client. Les formats `formatStars` et `shortenName` sont aussi dans `ServerConfig`.
+Les réglages `CUSTOMER_*`, `VIP_CHANCE`, `VIP_PAY_MULTIPLIER`, `VIP_TIP_MULTIPLIER`, `ORDER_MAX_TIP`, `ORDER_TIP_RATE`, `MANUAL_FAST_*`, `HOT_PIZZA_*`, `EARLY_*`, `Events`, `GAMEPASSES`, `DEVELOPER_PRODUCTS`, `RUSH_HOUR`, `QUESTS`, `Ambiance`, `DAILY_MISSED_SECONDS`, `REVIEW_*`, `LEADERBOARD_*` et les seuils anti-triche (`MAX_UPGRADE_DISTANCE`, `OVEN_INTERACT_DISTANCE`, `SERVE_DISTANCE`, délais anti-spam, plafonds de Prestige et d'avis) sont lus via `ServerConfig` (dossier `src/ServerStorage/ServerConfig/`), jamais envoyés au client. Les formats `formatStars` et `shortenName` sont aussi dans `ServerConfig`.
 
 Les identifiants des sons ne sont pas dans `Config/` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.

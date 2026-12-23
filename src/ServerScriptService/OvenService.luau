@@ -29,6 +29,8 @@ local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
 
 -- Effets éphémères : payload < 80 octets, une perte ne change jamais l'état du jeu.
 local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
+-- Bannière/son éphémères (critique conquis, par exemple) : payload < 400 octets.
+local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 local OvenService = {}
 
@@ -282,35 +284,77 @@ function OvenService.takeReadyForEmployee(data: GameState.PlotData, ticketId: nu
 	return false
 end
 
+-- Options de service : le joueur qui sert à la main peut gagner un bonus de rapidité
+-- (« Service éclair ») et un bonus de fraîcheur (« Pizza chaude »).
+export type ServeOptions = {
+	manual: boolean, -- servi à la main par le propriétaire (pas par le Serveur PNJ)
+	hot: boolean, -- pizza récupérée moins de 2,5 s après sa sortie du four
+}
+
+-- Libellé lisible d'un bonus de service (affiché en texte flottant côté client).
+local function addBadge(current: string, label: string): string
+	if current == "" then
+		return label
+	end
+	return current .. " + " .. label
+end
+
 -- Sert un client qui attend (joueur ou Serveur PNJ) : calcule le paiement côté serveur,
 -- lance le repas et retient le paiement jusqu'à la fin du repas.
 -- Renvoie false si le client n'est plus en attente.
-local function completeServe(data: GameState.PlotData, customer: CustomerService.Customer): boolean
+local function completeServe(
+	data: GameState.PlotData,
+	customer: CustomerService.Customer,
+	options: ServeOptions?
+): boolean
 	if not customer.alive or customer.state ~= "waiting" then
 		return false
 	end
 	local who = data.owner
+	local manual = options ~= nil and options.manual == true
+	local hot = options ~= nil and options.hot == true
 
-	-- Prix et pourboire : four, « Pourboires », Rush du Midi / Soirée VIP, bonus quotidien,
-	-- réputation (avis + ambiance), perk de Prestige, puis Critique Culinaire (×3).
+	-- Prix et pourboire : four, « Pourboires », Rush du Midi / Heure VIP, bonus quotidien,
+	-- réputation (avis + ambiance), perk de Prestige, VIP, bonus manuels, puis Critique (×3).
 	local upgrades = GameState.getUpgrades(who)
 	local prestige = GameState.getPrestige(who)
 	local serviceOutcome = ServerConfig.getServiceOutcomeScore(customer.remainingPatience, customer.patienceSeconds)
 	local price = Config.getOrderPrice(customer.order, upgrades.oven)
-	local baseTip = ServerConfig.getTip(customer.remainingPatience, customer.patienceSeconds)
+	local baseTip = ServerConfig.getTip(price, customer.remainingPatience, customer.patienceSeconds)
 	local tipMultiplier = Config.getTipMultiplier(upgrades.tips)
 		* EventService.getTipMultiplier()
 		* RetentionService.getTipMultiplier(who)
 		* LeaderboardService.getReputationMultiplier(who)
 		* Config.getPrestigeTipMultiplier(prestige.perks)
 	local tip = math.floor(baseTip * tipMultiplier + 0.5)
-	if
-		customer.critic
+	local badge = ""
+
+	-- 1. Client VIP : gros billets (facture ×2, pourboire ×1,25).
+	if customer.vip then
+		price = math.floor(price * ServerConfig.VIP_PAY_MULTIPLIER + 0.5)
+		tip = math.floor(tip * ServerConfig.VIP_TIP_MULTIPLIER + 0.5)
+		badge = addBadge(badge, "Client VIP")
+	end
+
+	-- 2. Récompense de l'action manuelle : servir vite et récupérer la pizza à la sortie du four.
+	local fastService = manual and customer.patienceSeconds > 0 and serviceOutcome >= ServerConfig.MANUAL_FAST_THRESHOLD
+	if fastService then
+		tip = math.floor(tip * (1 + ServerConfig.MANUAL_FAST_TIP_BONUS) + 0.5)
+		badge = addBadge(badge, "Service éclair")
+	end
+	if hot then
+		price = math.floor(price * (1 + ServerConfig.HOT_PIZZA_PRICE_BONUS) + 0.5)
+		badge = addBadge(badge, "Pizza chaude")
+	end
+
+	-- 3. Critique Gastronomique : servi assez vite, il paie ×3 et ajoute 5 étoiles à la note.
+	local criticConquered = customer.critic
 		and customer.patienceSeconds > 0
-		and customer.remainingPatience / customer.patienceSeconds > ServerConfig.Events.criticPatienceThreshold
-	then
+		and serviceOutcome > ServerConfig.Events.criticPatienceThreshold
+	if criticConquered then
 		price *= ServerConfig.Events.criticPayMultiplier
 		tip *= ServerConfig.Events.criticPayMultiplier
+		badge = "Critique conquis ×" .. tostring(ServerConfig.Events.criticPayMultiplier)
 	end
 
 	if not CustomerService.serve(data.session, customer) then
@@ -318,6 +362,19 @@ local function completeServe(data: GameState.PlotData, customer: CustomerService
 	end
 	data.takenTickets[customer.ticketId] = nil
 	data.waiterTickets[customer.ticketId] = nil
+	-- Critique conquis : vrai avis 5 étoiles ajouté à la réputation du propriétaire.
+	if criticConquered and LeaderboardService.addRating(who, ServerConfig.Events.criticRatingBonus) then
+		RetentionNotice:FireClient(
+			who,
+			"critic",
+			"Critique conquis !",
+			string.format(
+				"+%d ★ ajoutées à ta note · facture ×%d !",
+				ServerConfig.Events.criticRatingBonus,
+				ServerConfig.Events.criticPayMultiplier
+			)
+		)
+	end
 	-- Revenus : multiplicateur permanent de Prestige (Rebirths) × gamepasses / Rush Hour.
 	local payoutMultiplier = Config.getPrestigeRevenueMultiplier(prestige.rebirths)
 		* MonetizationService.getCashMultiplier(who)
@@ -327,6 +384,9 @@ local function completeServe(data: GameState.PlotData, customer: CustomerService
 		price = math.floor(price * payoutMultiplier + 0.5),
 		tip = math.floor(tip * payoutMultiplier + 0.5),
 		vip = customer.vip or customer.critic,
+		badge = badge,
+		fast = fastService,
+		duringEvent = EventService.isEventActive(),
 	}
 	-- Ambiance : la vitesse de service de ce client compte pour la note et les pourboires futurs.
 	AmbianceService.recordOutcome(data, serviceOutcome)
@@ -345,7 +405,7 @@ function OvenService.deliverForEmployee(data: GameState.PlotData, ticketId: numb
 		data.waiterTickets[ticketId] = nil
 		return false
 	end
-	return completeServe(data, customer)
+	return completeServe(data, customer, { manual = false, hot = false })
 end
 
 ------------------------------------------------------------------------------
@@ -433,7 +493,8 @@ end
 
 -- Donne la pizza cuite au joueur et l'équipe directement dans sa main.
 -- Renvoie false si le joueur n'a ni personnage ni sac (la pizza reste alors sur le présentoir).
-local function givePizzaTool(player: Player, ready: GameState.ReadyPizza): boolean
+-- hot = true quand la pizza est prise juste à sa sortie du four (attribut PizzaHot du Tool).
+local function givePizzaTool(player: Player, ready: GameState.ReadyPizza, hot: boolean): boolean
 	local character = player.Character
 	local backpack = player:FindFirstChildOfClass("Backpack")
 	if not character and not backpack then
@@ -441,6 +502,7 @@ local function givePizzaTool(player: Player, ready: GameState.ReadyPizza): boole
 	end
 
 	local tool = createPizzaTool(ready.order, ready.ticketId, player.UserId)
+	tool:SetAttribute("PizzaHot", hot)
 	if backpack then
 		tool.Parent = backpack
 	end
@@ -512,7 +574,9 @@ function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
 	if findPizzaTool(who) ~= nil then
 		return
 	end
-	if not givePizzaTool(who, ready) then
+	-- Pizza chaude : récupérée moins de 2,5 s après sa sortie du four (bonus à la vente).
+	local hot = now - ready.readyAt <= ServerConfig.HOT_PIZZA_WINDOW_SECONDS
+	if not givePizzaTool(who, ready, hot) then
 		return
 	end
 	table.remove(data.readyPizzas, 1)
@@ -559,8 +623,9 @@ function OvenService.onServeRequested(data: GameState.PlotData, customer: Custom
 	end
 	data.lastServeAction = now
 
-	-- 5. Paiement calculé et retenu côté serveur ; il sera versé à la fin du repas.
-	if not completeServe(data, customer) then
+	-- 5. Paiement calculé et retenu côté serveur (service manuel : bonus éclair / pizza chaude).
+	local hot = tool:GetAttribute("PizzaHot") == true
+	if not completeServe(data, customer, { manual = true, hot = hot }) then
 		return
 	end
 	tool:Destroy()
@@ -577,18 +642,25 @@ function OvenService.onEatingFinished(data: GameState.PlotData, customer: Custom
 		return
 	end
 	GameState.addMoney(payment.player, payment.amount)
-	-- Quêtes du jour (servir une pizza, encaisser) et chiffre d'affaires du classement.
+	-- Quêtes du jour (servir, encaisser, pendant un événement, service éclair) et classement.
 	RetentionService.addProgress(payment.player, "serve", 1)
 	RetentionService.addProgress(payment.player, "earn", payment.amount)
+	if payment.duringEvent then
+		RetentionService.addProgress(payment.player, "rush", 1)
+	end
+	if payment.fast then
+		RetentionService.addProgress(payment.player, "fast", 1)
+	end
 	LeaderboardService.addRevenue(payment.player, payment.amount)
-	-- Prévient le client du propriétaire pour les effets de gain (texte 3D + particules).
+	-- Prévient le client du propriétaire pour les effets de gain (texte 3D + particules + bonus).
 	SaleCompleted:FireClient(
 		payment.player,
 		payment.amount,
 		payment.price,
 		payment.tip,
 		payment.vip,
-		customer.root.Position
+		customer.root.Position,
+		payment.badge
 	)
 end
 
@@ -647,7 +719,12 @@ function OvenService.startCookingLoop()
 						-- Pizza cuite : elle rejoint le présentoir, prête à être récupérée.
 						job.remainingTenths = 0
 						data.cooking = nil
-						table.insert(data.readyPizzas, { ticketId = job.ticketId, order = job.order })
+						table.insert(
+							data.readyPizzas,
+							{ ticketId = job.ticketId, order = job.order, readyAt = os.clock() }
+						)
+						-- Quête du jour « Réussir des cuissons » (même si le Chef a lancé la cuisson).
+						RetentionService.addProgress(data.owner, "cook", 1)
 						if GameState.plotsByPlayer[data.owner] == data then
 							OvenService.refreshOven(data)
 						end

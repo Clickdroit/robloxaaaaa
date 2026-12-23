@@ -68,6 +68,7 @@ type QuestView = {
 	text: string,
 	target: number,
 	progress: number,
+	progressText: string?,
 	reward: number,
 	ready: boolean,
 	claimed: boolean,
@@ -181,6 +182,7 @@ local function parseRetentionView(raw: any): RetentionView?
 				text = questRaw.text,
 				target = target,
 				progress = readInt(questRaw.progress, 0, 0, target),
+				progressText = if type(questRaw.progressText) == "string" then questRaw.progressText else nil,
 				reward = readInt(questRaw.reward, 0, 0, Config.MAX_MONEY),
 				ready = questRaw.ready == true,
 				claimed = questRaw.claimed == true,
@@ -439,30 +441,42 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		local count = if typeof(rawCount) == "number" then math.max(0, math.floor(rawCount)) else 0
 		local rawAmbiance = player:GetAttribute("AmbianceStars")
 		local ambiance = if typeof(rawAmbiance) == "number" then rawAmbiance else 0
-		local rawClean = player:GetAttribute("Cleanliness")
-		local clean = if typeof(rawClean) == "number" then math.clamp(math.floor(rawClean), 0, 100) else 100
-		if count <= 0 then
-			local ambianceText = if ambiance > 0
-				then string.format(" Ambiance actuelle : ★ %s · propreté %d %%.", formatAverage(ambiance), clean)
-				else ""
-			reputationLabel.Text = "Votre pizzeria n'a encore reçu aucun avis : les visiteurs peuvent la noter de 1 à 5 étoiles !"
-				.. ambianceText
-			ownSummary.Text = "Votre pizzeria n'a pas encore reçu d'avis." .. ambianceText
-			return
-		end
 		local rawRating = player:GetAttribute("Rating")
 		local rating = if typeof(rawRating) == "number" then rawRating else 0
+		local rawClean = player:GetAttribute("Cleanliness")
+		local clean = if typeof(rawClean) == "number" then math.clamp(math.floor(rawClean + 0.5), 0, 100) else 100
+		local rawService = player:GetAttribute("ServiceScore")
+		local service = if typeof(rawService) == "number" then math.clamp(math.floor(rawService + 0.5), 0, 100) else 55
+		local rawDecor = player:GetAttribute("DecorScore")
+		local decor = if typeof(rawDecor) == "number" then math.clamp(math.floor(rawDecor + 0.5), 0, 100) else 0
 		local rawBonus = player:GetAttribute("RatingBonus")
 		local bonus = if typeof(rawBonus) == "number" then math.max(0, math.floor(rawBonus)) else 0
-		local text = string.format(
-			"Votre pizzeria : ★ %s · %d avis · ambiance ★ %s · propreté %d %% · bonus de pourboires +%d %%",
+		local rawVip = player:GetAttribute("VipBonus")
+		local vipPercent = if typeof(rawVip) == "number" then math.max(100, math.floor(rawVip + 0.5)) else 100
+
+		-- Détail en un coup d'œil : note globale et les 3 éléments qui la font monter ou baisser.
+		local breakdown = string.format(
+			"★ %s · Service %d %% · Propreté %d %% · Déco %d %% · pourboires +%d %% · VIP ×%d,%02d",
 			formatAverage(rating),
-			count,
-			formatAverage(ambiance),
+			service,
 			clean,
-			bonus
+			decor,
+			bonus,
+			math.floor(vipPercent / 100),
+			vipPercent % 100
 		)
-		reputationLabel.Text = text
+		local advice = "Monte : servir vite, débarrasser les tables, améliorer le four, le comptoir, le présentoir et débloquer des recettes. "
+			.. "Baisse : clients partis sans payer, tables sales. Note ≥ ★ 4,5 : plus de clients VIP."
+		if count <= 0 then
+			local noReview =
+				"Aucun avis visiteur pour l'instant : la note vient de l'ambiance (service, propreté, décor). Les visiteurs peuvent la noter de 1 à 5 étoiles !"
+			reputationLabel.Text = noReview .. "\n" .. breakdown .. "\n" .. advice
+			ownSummary.Text = "Pas encore d'avis visiteur · " .. breakdown
+			return
+		end
+		local text =
+			string.format("Note globale (%d avis + ambiance ★ %s) : %s", count, formatAverage(ambiance), breakdown)
+		reputationLabel.Text = text .. "\n" .. advice
 		ownSummary.Text = text
 	end
 
@@ -548,10 +562,9 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 					setButtonLook(button, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 				else
 					button.Text = string.format(
-						"%s — %d/%d · récompense : %s €",
+						"%s — %s · récompense : %s €",
 						quest.text,
-						quest.progress,
-						quest.target,
+						quest.progressText or string.format("%d/%d", quest.progress, quest.target),
 						Config.formatMoney(quest.reward)
 					)
 					setButtonLook(button, COLOR_BUTTON_OFF, COLOR_TEXT_OFF)
@@ -806,7 +819,11 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			end
 			if not quest.ready then
 				NotificationController.show(
-					string.format("Quête en cours : %s (%d/%d).", quest.text, quest.progress, quest.target),
+					string.format(
+						"Quête en cours : %s (%s).",
+						quest.text,
+						quest.progressText or string.format("%d/%d", quest.progress, quest.target)
+					),
 					"info"
 				)
 				return
@@ -933,6 +950,11 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		elseif kind == "clean" then
 			NotificationController.show(title .. " — " .. message, "success", 3)
 			AudioController.play("pop")
+		elseif kind == "critic" then
+			NotificationController.show(title .. " — " .. message, "reward", 6)
+			AudioController.play("starUp")
+			EffectsController.burstAtPlayer("reward")
+			EffectsController.flash(Color3.fromRGB(255, 208, 80), 0.18)
 		else
 			NotificationController.show(title .. " — " .. message, "info")
 		end
@@ -987,6 +1009,9 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 	player:GetAttributeChangedSignal("RatingBonus"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("AmbianceStars"):Connect(refreshOwnReputation)
 	player:GetAttributeChangedSignal("Cleanliness"):Connect(refreshOwnReputation)
+	player:GetAttributeChangedSignal("ServiceScore"):Connect(refreshOwnReputation)
+	player:GetAttributeChangedSignal("DecorScore"):Connect(refreshOwnReputation)
+	player:GetAttributeChangedSignal("VipBonus"):Connect(refreshOwnReputation)
 
 	refreshRetentionBadge()
 	refreshOwnReputation()

@@ -49,11 +49,11 @@ Employees.Employees = {
 		name = "Chef",
 		description = "Cuit tout seul les commandes en attente au four.",
 		maxLevel = 5,
-		hireCost = 250,
-		costGrowth = 1.75,
-		baseCooldown = 7, -- secondes entre deux cuissons lancées au niveau 1
-		cooldownStep = 1.25,
-		minCooldown = 3,
+		hireCost = 120, -- recrutement rapide : le premier employé arrive dès les premières minutes
+		costGrowth = 1.9,
+		baseCooldown = 5, -- secondes entre deux cuissons lancées au niveau 1
+		cooldownStep = 0.6,
+		minCooldown = 2.5,
 		baseSpeed = 8,
 		speedStep = 0.5,
 	},
@@ -62,8 +62,8 @@ Employees.Employees = {
 		name = "Serveur",
 		description = "Porte les pizzas prêtes jusqu'aux clients qui les attendent.",
 		maxLevel = 5,
-		hireCost = 500,
-		costGrowth = 1.85,
+		hireCost = 320,
+		costGrowth = 2.0,
 		baseCooldown = 2.5, -- secondes de pause entre deux livraisons au niveau 1
 		cooldownStep = 0.4,
 		minCooldown = 1,
@@ -120,24 +120,24 @@ Employees.Upgrades = {
 		name = "Four rapide",
 		description = "Réduit le temps de cuisson de toutes les commandes.",
 		maxLevel = 5,
-		baseCost = 150,
-		costGrowth = 2.3,
+		baseCost = 300,
+		costGrowth = 3.0,
 	},
 	terrace = {
 		id = "terrace",
 		name = "Terrasse",
 		description = "Ajoute une table et une place de plus pour les clients.",
 		maxLevel = 3, -- niveau 1 = 2 tables, niveau 2 = 3 tables, niveau 3 = 4 tables
-		baseCost = 400,
-		costGrowth = 3.0,
+		baseCost = 450,
+		costGrowth = 3.6,
 	},
 	tips = {
 		id = "tips",
 		name = "Pourboires",
 		description = "Augmente le pourboire de chaque client.",
 		maxLevel = 5,
-		baseCost = 250,
-		costGrowth = 2.1,
+		baseCost = 400,
+		costGrowth = 2.8,
 	},
 } :: { ovenSpeed: UpgradeDef, terrace: UpgradeDef, tips: UpgradeDef }
 

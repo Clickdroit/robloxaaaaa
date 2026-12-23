@@ -146,14 +146,48 @@ local function findTodayQuest(questId: string, utcDay: number): ServerConfig.Que
 	return nil
 end
 
--- Signature compacte de l'état affiché : sert à détecter un changement (minuit UTC, fin d'un boost).
-local function stateSignature(state: RetentionState, now: number): string
+-- Note globale du joueur en dixièmes d'étoile (0 si absente ou invalide).
+local function getRatingTenths(player: Player): number
+	local raw = player:GetAttribute("Rating")
+	if type(raw) ~= "number" or raw ~= raw then
+		return 0
+	end
+	return math.clamp(math.floor(raw * 10 + 0.5), 0, 50)
+end
+
+-- Progression d'une quête du jour : pour « rating », la note courante (en dixièmes) est lue
+-- en direct sur l'attribut Rating du joueur ; sinon c'est la progression enregistrée.
+local function questProgress(quest: ServerConfig.QuestDef, state: RetentionState, player: Player): number
+	if quest.kind == "rating" then
+		return math.min(quest.target, getRatingTenths(player))
+	end
+	return math.clamp(state.quests.progress[quest.id] or 0, 0, quest.target)
+end
+
+-- État lisible de la progression d'une quête (« 3,6/4,0 ★ » pour la note, « 2/6 » sinon).
+local function questProgressText(quest: ServerConfig.QuestDef, progress: number): string
+	if quest.kind == "rating" then
+		return string.format(
+			"★ %d,%d/%d,%d",
+			math.floor(progress / 10),
+			progress % 10,
+			math.floor(quest.target / 10),
+			quest.target % 10
+		)
+	end
+	return string.format("%d/%d", progress, quest.target)
+end
+
+-- Signature compacte de l'état affiché : sert à détecter un changement (minuit UTC, fin d'un
+-- boost, note globale pour une quête « rating »).
+local function stateSignature(state: RetentionState, now: number, player: Player?): string
 	local offer = getDailyOffer(state.daily, now)
 	local clock = os.clock()
 	local cookActive = state.boost.cookPercent > 0 and state.boost.cookUntil > clock
 	local tipActive = state.boost.tipPercent > 0 and state.boost.tipUntil > clock
+	local ratingTenths = if player then getRatingTenths(player) else 0
 	return string.format(
-		"%d|%s|%d|%d|%s|%d|%s|%d",
+		"%d|%s|%d|%d|%s|%d|%s|%d|%d",
 		utcDayOf(now),
 		tostring(offer.available),
 		offer.day,
@@ -161,7 +195,8 @@ local function stateSignature(state: RetentionState, now: number): string
 		tostring(cookActive),
 		state.boost.cookPercent,
 		tostring(tipActive),
-		state.boost.tipPercent
+		state.boost.tipPercent,
+		ratingTenths
 	)
 end
 
@@ -170,14 +205,14 @@ end
 ------------------------------------------------------------------------------
 
 -- Construit l'affichage complet (récompense du jour, 3 quêtes, boosts actifs).
-local function buildView(state: RetentionState, now: number): { [string]: any }
+local function buildView(state: RetentionState, now: number, player: Player): { [string]: any }
 	local offer = getDailyOffer(state.daily, now)
 	local reward = Config.getDailyReward(offer.day)
 	local utcDay = utcDayOf(now)
 
 	local questsView: { any } = {}
 	for _, quest in ServerConfig.getDailyQuests(utcDay) do
-		local progress = math.clamp(state.quests.progress[quest.id] or 0, 0, quest.target)
+		local progress = questProgress(quest, state, player)
 		local claimed = state.quests.claimed[quest.id] == true
 		table.insert(questsView, {
 			id = quest.id,
@@ -185,6 +220,7 @@ local function buildView(state: RetentionState, now: number): { [string]: any }
 			text = ServerConfig.getQuestText(quest),
 			target = quest.target,
 			progress = progress,
+			progressText = questProgressText(quest, progress),
 			reward = quest.reward,
 			ready = progress >= quest.target and not claimed,
 			claimed = claimed,
@@ -229,9 +265,9 @@ local function sendState(player: Player)
 		return
 	end
 	local now = os.time()
-	signaturesByPlayer[player] = stateSignature(state, now)
+	signaturesByPlayer[player] = stateSignature(state, now, player)
 	if player.Parent == Players then
-		RetentionUpdate:FireClient(player, buildView(state, now))
+		RetentionUpdate:FireClient(player, buildView(state, now, player))
 	end
 end
 
@@ -423,7 +459,7 @@ function RetentionService.claimQuest(player: Player, questId: any): boolean
 	if state.quests.claimed[quest.id] == true then
 		return false
 	end
-	local progress = state.quests.progress[quest.id] or 0
+	local progress = questProgress(quest, state, player)
 	if progress < quest.target then
 		return false
 	end
@@ -497,7 +533,7 @@ function RetentionService.init(newHooks: Hooks)
 			local now = os.time()
 			for player, state in statesByPlayer do
 				refreshQuestDay(state, now)
-				local signature = stateSignature(state, now)
+				local signature = stateSignature(state, now, player)
 				if signaturesByPlayer[player] ~= signature then
 					sendState(player)
 				end

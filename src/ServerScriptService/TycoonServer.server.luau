@@ -73,7 +73,7 @@ PrestigeService.init()
 -- 2. Services existants : mêmes rappels qu'avant le découpage
 ------------------------------------------------------------------------------
 
--- Événements dynamiques : Rush du Midi et Critique Culinaire.
+-- Événements dynamiques : Rush du Midi, Heure VIP et Critique Gastronomique.
 EventService.init({
 	getActivePlayers = function(): { Player }
 		local list: { Player } = {}

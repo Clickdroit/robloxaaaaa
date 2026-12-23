@@ -298,7 +298,7 @@ function ReviewService.submitReview(player: Player, stars: any): boolean
 		"review",
 		"Nouvel avis !",
 		string.format(
-			"%s vous a donné %s. Note globale : ★ %s (%d avis + ambiance ★ %s) · bonus de pourboires +%d %%.",
+			"%s vous a donné %s. Note globale : ★ %s (%d avis + ambiance ★ %s) · pourboires +%d %% · note 4,5+ : chance VIP ×1,60.",
 			visitorName,
 			starsText,
 			averageText,

@@ -337,6 +337,74 @@ local function findAffordableUpgrade(targets: PlotTargets): UpgradeOffer?
 	return best
 end
 
+-- Prochaine offre abordable de la Boutique : recruter un employé, débloquer une recette
+-- ou améliorer le restaurant. Sert de mini-objectif court terme (le joueur sait quoi ouvrir).
+local function findAffordableShopOffer(): { label: string, price: number }?
+	local money = getMoney()
+
+	-- 1. Recruter le Chef puis le Serveur (premier employé = grande étape du début de partie).
+	for _, kind in { "chef", "serveur" } do
+		local def = Config.getEmployee(kind)
+		if def then
+			local level = math.max(0, math.floor(readNumberAttribute("Employee_" .. kind, 0)))
+			if level <= 0 then
+				local price = Config.getEmployeeUpgradeCost(kind, level)
+				if price <= money then
+					return { label = string.format("recrute un %s", def.name), price = price }
+				end
+			end
+		end
+	end
+
+	-- 2. Prochaine recette à débloquer (dans l'ordre du menu).
+	for _, recipeId in Config.RECIPE_IDS do
+		local recipe = Config.Recipes[recipeId]
+		if recipe and recipe.unlockCost > 0 and player:GetAttribute("Recipe_" .. recipeId) ~= true then
+			if recipe.unlockCost <= money then
+				return { label = string.format("débloque %s", recipe.name), price = recipe.unlockCost }
+			end
+			break
+		end
+	end
+
+	-- 3. Améliorations du restaurant (Four rapide, Terrasse, Pourboires) et employés : la moins chère.
+	local best: { label: string, price: number }? = nil
+	local function consider(label: string, price: number)
+		if price > money or price == math.huge then
+			return
+		end
+		local current = best
+		if current == nil or price < current.price then
+			best = { label = label, price = price }
+		end
+	end
+	local upgradeAttributes: { [string]: string } = {
+		ovenSpeed = "OvenSpeedLevel",
+		terrace = "TerraceLevel",
+		tips = "TipsLevel",
+	}
+	for _, id in Config.UPGRADE_IDS do
+		local def = Config.getUpgrade(id)
+		local attributeName = upgradeAttributes[id]
+		if def and attributeName then
+			local level = math.max(1, math.floor(readNumberAttribute(attributeName, 1)))
+			if level < def.maxLevel then
+				consider(string.format("améliore %s", def.name), Config.getUpgradeCost(id, level))
+			end
+		end
+	end
+	for _, kind in { "chef", "serveur" } do
+		local def = Config.getEmployee(kind)
+		if def then
+			local level = math.max(0, math.floor(readNumberAttribute("Employee_" .. kind, 0)))
+			if level >= 1 and level < def.maxLevel then
+				consider(string.format("améliore %s", def.name), Config.getEmployeeUpgradeCost(kind, level))
+			end
+		end
+	end
+	return best
+end
+
 -- Choisit l'objectif courant selon l'état de la partie (décidé par le serveur).
 local function computeObjective(): Objective?
 	local root = getCharacterRoot()
@@ -435,6 +503,22 @@ local function computeObjective(): Objective?
 			text = string.format("4 · Améliore : %s (%s €)", offer.label, Config.formatMoney(offer.price)),
 			target = offer.target,
 			button = button,
+		}
+	end
+
+	-- 4b. Prochaine offre abordable de la Boutique (employé, recette, amélioration du restaurant).
+	local shopOffer = findAffordableShopOffer()
+	if shopOffer and targets.ovenBase then
+		local buttons2 = hudButtons
+		local shopTarget: TextButton? = nil
+		if buttons2 then
+			shopTarget = buttons2.shop
+		end
+		return {
+			key = "shop:" .. shopOffer.label,
+			text = string.format("4 · Boutique : %s (%s €)", shopOffer.label, Config.formatMoney(shopOffer.price)),
+			target = targets.ovenBase,
+			button = shopTarget,
 		}
 	end
 
@@ -708,11 +792,7 @@ local function update()
 	-- Message de bienvenue (une seule fois), avec le son d'accueil.
 	if not welcomeShown then
 		welcomeShown = true
-		NotificationController.show(
-			"Bienvenue ! Suis le faisceau doré : cuisine la commande, récupère ta pizza puis sers le client.",
-			"reward",
-			6
-		)
+		NotificationController.show("Bienvenue ! Suis le faisceau doré : cuisine, récupère, sers !", "reward", 5)
 	end
 
 	if objective.key == currentKey and objective.target == currentTarget then
