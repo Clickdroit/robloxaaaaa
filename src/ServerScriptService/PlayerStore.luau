@@ -18,6 +18,9 @@
 	  UpdateAsync ne cèdent jamais le pas (aucun task.wait ni appel réseau).
 	- Si le chargement échoue, aucune session n'est créée : save() refuse de sauvegarder.
 	  Les données par défaut ne peuvent donc jamais écraser une vraie fiche.
+	- La session locale n'est retirée que si ce serveur n'a plus le verrou : sauvegarde finale
+	  réussie (verrou retiré) ou verrou désormais tenu par une autre session. Une erreur
+	  DataStore sans perte de verrou conserve la session pour permettre une nouvelle tentative.
 	- Les sauvegardes d'un même joueur sont sérialisées (verrou par joueur) et numérotées :
 	  une demande ancienne n'écrase jamais une demande plus récente.
 	- Le budget DataStore de ce serveur est vérifié avant chaque sauvegarde non critique
@@ -780,11 +783,18 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 	end, shouldRetry)
 
 	local saved = ok and written
-	if ok and not written and lockLost then
+	-- Perte de verrou uniquement quand UpdateAsync a répondu sans erreur et que son callback
+	-- a constaté que la fiche ne porte plus notre verrou. Une simple erreur DataStore
+	-- (ok = false) n'est pas une perte de verrou.
+	local ownershipLost = ok and lockLost
+	if ownershipLost and not written then
 		-- Un autre serveur a repris la fiche : on n'écrit pas par-dessus.
 		warn(string.format("Sauvegarde annulée pour %s : la fiche n'appartient plus à ce serveur", player.Name))
 	end
-	if releaseLock or lockLost then
+	-- La session n'est retirée que si ce serveur n'a plus le verrou : sauvegarde finale réussie
+	-- (verrou retiré dans le stockage) ou propriété perdue. Après un échec DataStore sans
+	-- perte de verrou, la session reste en place pour permettre une nouvelle tentative.
+	if (releaseLock and saved) or ownershipLost then
 		sessionsByPlayer[player] = nil
 	end
 	return saved
