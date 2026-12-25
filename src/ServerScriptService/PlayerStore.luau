@@ -18,6 +18,11 @@
 	  UpdateAsync ne cèdent jamais le pas (aucun task.wait ni appel réseau).
 	- Si le chargement échoue, aucune session n'est créée : save() refuse de sauvegarder.
 	  Les données par défaut ne peuvent donc jamais écraser une vraie fiche.
+	- Si la fiche est tenue par une autre session active, le chargement attend jusqu'à 30 s
+	  (vérification toutes les 5 s) avant d'abandonner avec le motif "lock" et le temps restant.
+	  Une erreur DataStore après 3 essais donne le motif "datastore" (jamais un verrou expiré).
+	  Une ancienne session de ce serveur dont la sauvegarde finale a échoué (joueur parti,
+	  aucune sauvegarde en cours) est reprise tout de suite (nettoyage protégé par le sessionId).
 	- La session locale n'est retirée que si ce serveur n'a plus le verrou : sauvegarde finale
 	  réussie (verrou retiré) ou verrou désormais tenu par une autre session. Une erreur
 	  DataStore sans perte de verrou conserve la session pour permettre une nouvelle tentative.
@@ -58,6 +63,8 @@ local MAX_AUTOSAVE_SECONDS = 300 -- borne haute (5 min)
 local SHUTDOWN_TIMEOUT_SECONDS = 25 -- BindToClose dispose de 30 s au total
 local MIN_BUDGET_FOR_NON_CRITICAL_SAVE = 5 -- requêtes gardées en réserve pour les sauvegardes critiques
 local LOCK_MAX_CLOCK_SKEW_SECONDS = 60 -- au-delà, un horodatage de verrou dans le futur est jugé invalide
+local LOAD_LOCK_WAIT_SECONDS = 30 -- attente maximale quand la fiche est tenue par une autre session
+local LOAD_LOCK_POLL_SECONDS = 5 -- délai entre deux vérifications du verrou pendant l'attente
 local MAX_RECEIPTS = 100 -- nombre de PurchaseId récents gardés par joueur
 local MAX_PURCHASE_ID_LENGTH = 64
 local MAX_REVIEW_ID_LENGTH = 20 -- un UserId en texte (20 chiffres au maximum)
@@ -142,11 +149,18 @@ export type SaveData = {
 
 export type SnapshotProvider = (Player) -> SaveData?
 
+-- Raison d'un échec de chargement :
+-- "lock"      : verrou encore actif après l'attente bornée (secondes restantes renvoyées) ;
+-- "datastore" : erreur DataStore après 3 essais ;
+-- "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé).
+export type LoadFailureReason = "lock" | "datastore" | "cancelled"
+
 -- Une session = un joueur chargé par ce serveur (identifiant du verrou + reçus de la session).
 type Session = {
 	id: string,
 	receipts: Receipts,
 	startedAt: number,
+	finalSaveFailed: boolean?, -- vrai si la sauvegarde finale (départ) a échoué : session abandonnée
 }
 
 -- Pour chaque joueur connecté : sa session (le propriétaire du verrou).
@@ -200,6 +214,12 @@ local function isSessionLockActive(lock: any, sessionId: string, now: number): b
 		return false
 	end
 	return now - lockedAt < LOCK_LEASE_SECONDS
+end
+
+-- Secondes restantes avant l'expiration d'un verrou actif (arrondi au-dessus, au moins 1 s).
+local function getLockRemainingSeconds(lock: any, now: number): number
+	local remaining = LOCK_LEASE_SECONDS - (now - lock.at)
+	return math.max(1, math.ceil(remaining))
 end
 
 -- Budget restant pour une sauvegarde (UpdateAsync consomme une lecture ET une écriture).
@@ -623,71 +643,158 @@ local function unlockPlayerSave(player: Player)
 	saveLockedByPlayer[player] = nil
 end
 
+-- Cherche l'ancienne session de CE serveur qui tient encore ce verrou (même UserId).
+-- Elle n'est reprise que si sa sauvegarde finale a échoué (donc terminée), que l'ancien
+-- joueur a bien quitté la partie et qu'aucune sauvegarde n'est en cours pour lui.
+-- Une sauvegarde finale encore en attente ou en cours n'est jamais reprise.
+local function findResumableSession(player: Player, lockOwner: any): (Player?, string?)
+	if type(lockOwner) ~= "string" then
+		return nil, nil
+	end
+	for otherPlayer, session in sessionsByPlayer do
+		if
+			otherPlayer ~= player
+			and otherPlayer.UserId == player.UserId
+			and session.id == lockOwner
+			and session.finalSaveFailed == true
+			and not saveLockedByPlayer[otherPlayer]
+			and not otherPlayer:IsDescendantOf(game)
+		then
+			return otherPlayer, session.id
+		end
+	end
+	return nil, nil
+end
+
 ------------------------------------------------------------------------------
 -- Charger et sauvegarder
 ------------------------------------------------------------------------------
 
+-- Retire le verrou de session dans le stockage, sans modifier les données.
+-- Protégé par sessionId : seul le verrou posé par cette session est retiré.
+-- Renvoie true si la libération a été confirmée par le stockage.
+local function releaseSession(player: Player, sessionId: string): boolean
+	local key = getKey(player)
+	return withRetry("Libération du verrou", player.Name, function()
+		store:UpdateAsync(key, function(old: any)
+			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
+				return nil
+			end
+			old.lock = nil
+			return old
+		end)
+	end)
+end
+
 -- Charge la fiche d'un joueur et pose le verrou de session.
--- Renvoie (true, données) si ça a marché, (false, nil) sinon.
+-- Renvoie (true, données) si ça a marché.
+-- En cas d'échec, renvoie (false, nil, raison) :
+--   "lock"      : la fiche est encore tenue par une autre session après l'attente bornée
+--                 (le nombre de secondes restantes est donné en 4e valeur) ;
+--   "datastore" : erreur DataStore après 3 essais (comportement inchangé) ;
+--   "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé).
+-- isCancelled (optionnel) est appelé pour savoir si le joueur est parti pendant l'attente.
 -- En cas d'échec, aucune session n'est créée : l'appelant ne doit PAS sauvegarder
 -- (pour ne pas écraser les vraies données avec les valeurs par défaut).
-function PlayerStore.load(player: Player): (boolean, PlayerData?)
+function PlayerStore.load(
+	player: Player,
+	isCancelled: (() -> boolean)?
+): (boolean, PlayerData?, LoadFailureReason?, number?)
 	local key = getKey(player)
 	local sessionId = HttpService:GenerateGUID(false)
+	local waitDeadline = os.clock() + LOAD_LOCK_WAIT_SECONDS
+	local lockWaitWarned = false
 
-	for attempt = 1, MAX_ATTEMPTS do
-		local claimed = false
-		local loaded: PlayerData? = nil
+	-- Vrai si le joueur a quitté la partie (EconomyService vide son état au départ).
+	local function hasLeft(): boolean
+		return isCancelled ~= nil and isCancelled()
+	end
 
-		local ok, err = pcall(function()
-			store:UpdateAsync(key, function(old: any)
-				-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
-				claimed = false
-				loaded = nil
-				local now = os.time()
-
-				-- Fiche normale : { data = ..., lock = ... }. Une fiche très ancienne
-				-- enregistrée sans enveloppe (champs money/level à la racine) est migrée.
-				local record: any
-				if
-					type(old) == "table"
-					and old.data == nil
-					and (old.money ~= nil or old.upgrades ~= nil or old.level ~= nil)
-				then
-					record = { data = old }
-				elseif type(old) == "table" then
-					record = old
-				else
-					record = {}
-				end
-
-				-- Un autre serveur (ou une ancienne session) tient-il la fiche ?
-				-- (La fonction passée à UpdateAsync ne cède jamais le pas : aucun task.wait ici.)
-				if isSessionLockActive(record.lock, sessionId, now) then
-					return nil -- on annule l'écriture
-				end
-
-				-- On nettoie les données (migration incluse), on pose notre verrou et on garde les données lues.
-				local data = sanitize(record.data)
-				record.data = data
-				record.lock = { owner = sessionId, at = now }
-				claimed = true
-				loaded = data
-				return record
-			end)
-		end)
-
-		local data = loaded
-		if ok and claimed and data ~= nil then
-			sessionsByPlayer[player] = {
-				id = sessionId,
-				receipts = data.receipts,
-				startedAt = os.time(),
-			}
-			return true, data
+	-- Boucle d'attente bornée : on réessaie tant que le verrou est actif et que le délai
+	-- d'attente n'est pas dépassé. Chaque essai DataStore garde ses 3 tentatives.
+	while true do
+		if hasLeft() then
+			return false, nil, "cancelled"
 		end
 
-		if not ok then
+		-- Résultat d'un essai (ou de ses 3 tentatives en cas d'erreur DataStore).
+		local claimed = false
+		local loaded: PlayerData? = nil
+		local lockRemaining = 0
+		local reclaimedPlayer: Player? = nil
+		local reclaimedSessionId: string? = nil
+		local callSucceeded = false
+
+		for attempt = 1, MAX_ATTEMPTS do
+			-- Remis à zéro à chaque tentative : UpdateAsync peut relancer la fonction.
+			claimed = false
+			loaded = nil
+			lockRemaining = 0
+			reclaimedPlayer = nil
+			reclaimedSessionId = nil
+
+			local ok, err = pcall(function()
+				store:UpdateAsync(key, function(old: any)
+					-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
+					claimed = false
+					loaded = nil
+					lockRemaining = 0
+					reclaimedPlayer = nil
+					reclaimedSessionId = nil
+
+					-- Joueur parti pendant l'attente : on annule l'écriture (aucun verrou posé).
+					if hasLeft() then
+						return nil
+					end
+
+					local now = os.time()
+
+					-- Fiche normale : { data = ..., lock = ... }. Une fiche très ancienne
+					-- enregistrée sans enveloppe (champs money/level à la racine) est migrée.
+					local record: any
+					if
+						type(old) == "table"
+						and old.data == nil
+						and (old.money ~= nil or old.upgrades ~= nil or old.level ~= nil)
+					then
+						record = { data = old }
+					elseif type(old) == "table" then
+						record = old
+					else
+						record = {}
+					end
+
+					-- Un autre serveur (ou une ancienne session) tient-il la fiche ?
+					-- (La fonction passée à UpdateAsync ne cède jamais le pas : aucun task.wait ici.)
+					if isSessionLockActive(record.lock, sessionId, now) then
+						-- Ancienne session de CE serveur dont le joueur est parti et sans
+						-- sauvegarde en cours : on peut reprendre le verrou immédiatement.
+						local oldPlayer, oldSessionId = findResumableSession(player, record.lock.owner)
+						if oldPlayer ~= nil and oldSessionId ~= nil then
+							reclaimedPlayer = oldPlayer
+							reclaimedSessionId = oldSessionId
+						else
+							-- Verrou actif d'une autre session : on note le temps restant et on annule.
+							lockRemaining = getLockRemainingSeconds(record.lock, now)
+							return nil
+						end
+					end
+
+					-- On nettoie les données (migration incluse), on pose notre verrou et on garde les données lues.
+					local data = sanitize(record.data)
+					record.data = data
+					record.lock = { owner = sessionId, at = now }
+					claimed = true
+					loaded = data
+					return record
+				end)
+			end)
+
+			if ok then
+				callSucceeded = true
+				break
+			end
+
 			warn(
 				string.format(
 					"Chargement impossible pour %s (essai %d/%d) : %s",
@@ -697,37 +804,80 @@ function PlayerStore.load(player: Player): (boolean, PlayerData?)
 					tostring(err)
 				)
 			)
-		else
+			if attempt < MAX_ATTEMPTS then
+				task.wait(getRetryDelay(attempt))
+			end
+		end
+
+		if hasLeft() then
+			return false, nil, "cancelled"
+		end
+		if not callSucceeded then
+			-- Erreur DataStore après 3 essais : jamais traitée comme un verrou expiré.
+			return false, nil, "datastore"
+		end
+
+		local data = loaded
+		if claimed and data ~= nil then
+			-- Le joueur est-il parti pendant l'appel DataStore ? On ne garde pas le verrou :
+			-- on retire tout de suite celui qu'on vient de poser (protégé par notre sessionId).
+			if hasLeft() then
+				if not releaseSession(player, sessionId) then
+					warn(
+						string.format(
+							"Verrou de %s non libéré après son départ : il expirera après %d s",
+							player.Name,
+							LOCK_LEASE_SECONDS
+						)
+					)
+				end
+				return false, nil, "cancelled"
+			end
+			-- Reprise d'une ancienne session de ce serveur : on retire l'ancienne entrée locale
+			-- seulement si c'est encore exactement la même session (jamais une nouvelle créée entre-temps).
+			if reclaimedPlayer ~= nil and reclaimedSessionId ~= nil then
+				local oldSession = sessionsByPlayer[reclaimedPlayer]
+				if oldSession ~= nil and oldSession.id == reclaimedSessionId then
+					sessionsByPlayer[reclaimedPlayer] = nil
+					latestSaveSequenceByPlayer[reclaimedPlayer] = nil
+				end
+			end
+			sessionsByPlayer[player] = {
+				id = sessionId,
+				receipts = data.receipts,
+				startedAt = os.time(),
+			}
+			return true, data
+		end
+
+		-- Verrou encore actif : on attend un peu, sans dépasser l'attente maximale.
+		if hasLeft() then
+			return false, nil, "cancelled"
+		end
+		local remainingWait = waitDeadline - os.clock()
+		if remainingWait <= 0 then
 			warn(
 				string.format(
-					"Fiche de %s déjà utilisée par un autre serveur (essai %d/%d)",
+					"Fiche de %s toujours verrouillée par une autre session après %d s (%d s restantes)",
 					player.Name,
-					attempt,
-					MAX_ATTEMPTS
+					LOAD_LOCK_WAIT_SECONDS,
+					lockRemaining
+				)
+			)
+			return false, nil, "lock", lockRemaining
+		end
+		if not lockWaitWarned then
+			lockWaitWarned = true
+			warn(
+				string.format(
+					"Fiche de %s déjà utilisée par une autre session : attente (jusqu'à %d s)",
+					player.Name,
+					LOAD_LOCK_WAIT_SECONDS
 				)
 			)
 		end
-
-		if attempt < MAX_ATTEMPTS then
-			task.wait(getRetryDelay(attempt))
-		end
+		task.wait(math.min(LOAD_LOCK_POLL_SECONDS, remainingWait))
 	end
-
-	return false, nil
-end
-
--- Retire le verrou de session dans le stockage, sans modifier les données.
-local function releaseSession(player: Player, sessionId: string)
-	local key = getKey(player)
-	withRetry("Libération du verrou", player.Name, function()
-		store:UpdateAsync(key, function(old: any)
-			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
-				return nil
-			end
-			old.lock = nil
-			return old
-		end)
-	end)
 end
 
 -- Écrit la fiche (verrou de session déjà tenu par l'appelant).
@@ -796,6 +946,10 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 	-- perte de verrou, la session reste en place pour permettre une nouvelle tentative.
 	if (releaseLock and saved) or ownershipLost then
 		sessionsByPlayer[player] = nil
+	elseif releaseLock then
+		-- Échec DataStore de la sauvegarde finale : la session reste en place et devient
+		-- reprenable par ce même serveur (jamais par un autre serveur avant expiration).
+		session.finalSaveFailed = true
 	end
 	return saved
 end
