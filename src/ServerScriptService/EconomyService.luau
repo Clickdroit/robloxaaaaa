@@ -60,8 +60,25 @@ end
 -- Fiche du joueur : chargement, déchargement, attributs
 ------------------------------------------------------------------------------
 
+-- Message affiché au joueur quand sa fiche est encore tenue par une autre session.
+local function formatLockMessage(secondsRemaining: number?): string
+	local seconds = secondsRemaining or 0
+	if seconds < 60 then
+		return "Ta sauvegarde est encore utilisée par une autre partie. Réessaie dans moins d'une minute."
+	end
+	local minutes = math.ceil(seconds / 60)
+	local unit = if minutes <= 1 then "minute" else "minutes"
+	return string.format(
+		"Ta sauvegarde est encore utilisée par une autre partie. Réessaie dans environ %d %s.",
+		minutes,
+		unit
+	)
+end
+
 -- Crée leaderstats + Argent, charge la fiche et les services liés (rétention, avis, classement, monétisation).
 -- Peut céder le pas (DataStore) : renvoie false si le joueur est parti pendant le chargement.
+-- Si la fiche est encore verrouillée par une autre session après l'attente, le joueur est expulsé
+-- avec un message clair, sans charger de fiche ni autoriser la moindre sauvegarde par défaut.
 function EconomyService.loadProfile(player: Player): boolean
 	-- 1. leaderstats : l'argent affiché dans la liste des joueurs.
 	--    Le nom "leaderstats" est obligatoire pour que Roblox l'affiche.
@@ -77,13 +94,27 @@ function EconomyService.loadProfile(player: Player): boolean
 
 	-- 2. Charger la fiche du joueur (argent, améliorations, employés, recettes).
 	--    Pendant ce temps, le HUD affiche "Préparation de ta parcelle…".
-	local loadedOk, saved = PlayerStore.load(player)
+	--    Le chargement peut attendre (30 s au plus) si la fiche est encore verrouillée.
+	--    Le rappel indique au chargement que le joueur est parti s'il n'a plus d'état en jeu.
+	local loadedOk, saved, reason, secondsRemaining = PlayerStore.load(player, function()
+		return GameState.moneyByPlayer[player] == nil
+	end)
 
-	-- Le joueur est-il parti pendant le chargement ?
+	-- Le joueur est-il parti pendant le chargement (ou l'attente) ?
 	if not GameState.moneyByPlayer[player] then
 		if loadedOk then
 			PlayerStore.release(player) -- on retire le verrou posé par le chargement
 		end
+		return false
+	end
+
+	-- Fiche encore verrouillée par une autre session après l'attente : on refuse la connexion.
+	-- Aucune fiche chargée et saveEnabledByPlayer reste faux : au départ du joueur (expulsion),
+	-- PlayerService ne sauvegarde rien et PlayerStore n'a créé aucune session. Les vraies données
+	-- ne peuvent donc jamais être écrasées par des valeurs par défaut.
+	if not loadedOk and reason == "lock" then
+		GameState.saveEnabledByPlayer[player] = false
+		player:Kick(formatLockMessage(secondsRemaining))
 		return false
 	end
 
