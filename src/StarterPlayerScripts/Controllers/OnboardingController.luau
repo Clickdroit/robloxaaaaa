@@ -6,6 +6,8 @@
 	four -> pizza prête -> client -> prochain achat abordable -> prochaine entrée.
 	Le bouton d'amélioration concerné est aussi mis en valeur dans le HUD.
 	La boucle de mise à jour tourne dans sa propre tâche (task.spawn) : le jeu n'est jamais bloqué.
+	Elle s'arrête quand le joueur a encaissé une vente et fait un premier achat. Elle attend alors
+	un changement d'attribut (Prestige) avant de reprendre, sans interrogation périodique.
 ]]
 
 local Players = game:GetService("Players")
@@ -826,6 +828,47 @@ local function update()
 	setGuideText(objective.text)
 end
 
+-- Vrai si le joueur a fait au moins un achat réel.
+-- Les niveaux de départ (1 pour les améliorations, 0 pour les employés) ne comptent pas.
+-- Margherita est gratuite : seules les recettes payantes débloquées comptent.
+local function hasMadePurchase(): boolean
+	for _, name in { "OvenLevel", "CounterLevel", "DisplayLevel", "OvenSpeedLevel", "TerraceLevel", "TipsLevel" } do
+		if readNumberAttribute(name, 1) > 1 then
+			return true
+		end
+	end
+	for _, name in { "Employee_chef", "Employee_serveur" } do
+		if readNumberAttribute(name, 0) > 0 then
+			return true
+		end
+	end
+	for _, recipeId in Config.RECIPE_IDS do
+		local recipe = Config.Recipes[recipeId]
+		if recipe and recipe.unlockCost > 0 and player:GetAttribute("Recipe_" .. recipeId) == true then
+			return true
+		end
+	end
+	return false
+end
+
+-- Vrai si la parcelle est prête : le guide continue pendant le chargement ou l'attente.
+local function hasReadyPlot(): boolean
+	local rawLevel = player:GetAttribute("OvenLevel")
+	return typeof(rawLevel) == "number" and rawLevel >= 1
+end
+
+-- Vrai si le tutoriel est terminé : une vente encaissée (attribut posé par le serveur) et un achat réel.
+local function isTutorialFinished(): boolean
+	return player:GetAttribute("HasSold") == true and hasMadePurchase()
+end
+
+-- Attend qu'un attribut change (après un Prestige) sans interroger le jeu en boucle.
+local function waitForTutorialReset()
+	while isTutorialFinished() do
+		player.AttributeChanged:Wait()
+	end
+end
+
 -- Démarre le guide (à appeler une fois au démarrage du client, avec les boutons du HUD et la consigne).
 function OnboardingController.init(upgradeButtons: { [string]: TextButton }, label: TextLabel?)
 	hudButtons = upgradeButtons
@@ -833,14 +876,26 @@ function OnboardingController.init(upgradeButtons: { [string]: TextButton }, lab
 	lastGuideText = nil
 	task.spawn(function()
 		while true do
-			local ok, err = pcall(function(): any?
-				update()
-				return nil
-			end)
-			if not ok then
-				warn("OnboardingController : " .. tostring(err))
+			-- Joueur parti : plus rien à mettre à jour.
+			if not player.Parent then
+				return
 			end
-			task.wait(UPDATE_INTERVAL)
+			if hasReadyPlot() and isTutorialFinished() then
+				-- Tutoriel terminé : on retire le guide et on arrête les mises à jour périodiques.
+				clearVisuals()
+				setGuideText("")
+				-- Un Prestige remet les achats à zéro : le guide pourra alors reprendre.
+				waitForTutorialReset()
+			else
+				local ok, err = pcall(function(): any?
+					update()
+					return nil
+				end)
+				if not ok then
+					warn("OnboardingController : " .. tostring(err))
+				end
+				task.wait(UPDATE_INTERVAL)
+			end
 		end
 	end)
 end
