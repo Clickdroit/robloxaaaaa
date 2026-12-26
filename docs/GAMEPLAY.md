@@ -244,14 +244,31 @@ Une fois les améliorations clés terminées (four 20, comptoir 8, présentoir 5
 - **Conservé** : Rebirths, multiplicateurs de revenus, Jetons Étoile, perks permanents, cosmétiques, gamepasses, quêtes, série quotidienne, avis, statistiques et classement.
 - **Revenus permanents** : +25 % par Rebirth jusqu'à 10, puis +10 % par Rebirth (×4,5 à 20 Rebirths).
 - **Jetons Étoile** : 3 au premier Prestige, +1 tous les 2 Rebirths déjà effectués. Ils s'achètent dans le panneau Prestige en perks permanents (`Config.PRESTIGE_PERKS`) : Équipe étoilée (+12 % employés/niv., max 5), Pourboires VIP (+15 %/niv., max 5), Four de maître (−6 % cuisson/niv., max 4), Prime de franchise (+300 € au départ/niv., max 3), Enseigne dorée (4 ✦) et Enseigne néon (8 ✦).
-- **Sécurité** : `performPrestige` vérifie prérequis, cash, distance, cooldown (6 s) et verrou par joueur, puis sauvegarde immédiatement dans le DataStore. L'achat d'un perk (`RequestPrestigePerk`) est validé de la même façon.
+- **Sécurité** : `performPrestige` vérifie prérequis, cash, distance, cooldown (6 s) et verrou par joueur, puis sauvegarde immédiatement dans le DataStore. Il est refusé sur une parcelle en chantier (`plotKind ~= "legacy"`, « Termine d'abord le chantier de ta pizzeria. »). L'achat d'un perk (`RequestPrestigePerk`) est validé de la même façon.
 - **Célébration** : `PrestigeCelebration` déclenche l'overlay plein écran, les confettis et le flash doré (`EffectsController`), les sons (`AudioController`) et une notification.
 - **Classement** : `LeaderboardService` affiche trois colonnes (chiffre d'affaires, note globale avis + ambiance, prestige/Rebirths) et envoie `byPrestige` aux clients.
 
 ### Événement « Heure VIP » et début de partie
 
 - **Heure VIP** (`EventService`) : après 170 s, puis toutes les 220 s pendant 75 s, les pourboires sont ×2 et la chance de VIP est ×2,5. Elle alterne avec le Rush du Midi (35 s d'écart entre deux événements, aucun chevauchement).
-- **Début de partie** : les améliorations de base (four, comptoir, présentoir) sont moins chères aux niveaux 1 à 5 (`Config.getEarlyDiscount`), le premier client arrive plus vite (1 s) et un rush d'ouverture accélère les clients pendant 180 s (intervalle ×0,55). Le premier achat (four niveau 2 à 13 €) est atteignable en moins de 30 s, et le Chef est recrutable dès 120 €.
+- **Début de partie** (parcelles legacy, anciens joueurs) : les améliorations de base (four, comptoir, présentoir) sont moins chères aux niveaux 1 à 5 (`Config.getEarlyDiscount`), le premier client arrive plus vite (1 s) et un rush d'ouverture accélère les clients pendant 180 s (intervalle ×0,55). Le premier achat (four niveau 2 à 13 €) est atteignable en moins de 30 s, et le Chef est recrutable dès 120 €.
+
+### Chantier de départ (nouveaux joueurs)
+
+Un nouveau joueur démarre avec **0 €** et un **terrain entièrement vide** (aucun bâtiment, four, comptoir, présentoir ni table), avec la zone `base` ouverte et aucun contrat validé. Aucun client n'arrive et aucune recette n'est achetable avant le four. Sa progression passe par six contrats de lancement, validés dans l'ordre :
+
+1. **Déblayer le terrain** (`clear_lot`) : toucher les 4 tas de gravats → +30 €.
+2. **Tracer la dalle** (`trace_slab`) : toucher les 3 piquets → +30 €.
+3. **Poser la première pierre** (`first_stone`) : construire la fondation, offerte pendant ce contrat (invitation « Construire » sur l'aperçu au sol) → +20 €.
+4. **Élever les murs** (`raise_walls`) : murs à 25 € → +30 €.
+5. **Installer la cuisine** (`kitchen`) : four 40 € + comptoir 25 € → +30 €.
+6. **Ouvrir le service** (`open_service`) : présentoir 20 € + Chef niveau 1 offert → +20 €.
+
+Solde final prévu : **50 €** (160 € de récompenses − 110 € de constructions). Chaque repère se touche dans n'importe quel ordre, une seule fois ; le panneau « CHANTIER », la ligne du HUD et le guide indiquent le contrat en cours et le compteur (ex. « Déblayer le terrain (2/4) »). Chaque récompense n'est versée qu'une fois, est validée côté serveur et sauvegardée immédiatement ; un repère touché seul est sauvegardé après 1,5 s et au plus tard au départ. Un joueur qui se reconnecte en plein contrat retrouve ses repères touchés.
+
+Limites de la PR #2 : seuls les deux premiers contrats et la fondation sont interactifs. Les contrats 4 à 6 sont validés par le serveur dès que leurs conditions sont remplies (constructions et Chef achetés via les futurs boutons d'achat), mais le panneau affiche « Nouvelles étapes du chantier bientôt disponibles. » en attendant. Sur une parcelle en chantier, la boutique de l'ancien jeu, les améliorations et le Prestige sont refusés côté serveur ; les parcelles sans chantier terminé n'ont pas encore de four ni de clients.
+
+Les **anciens joueurs** (`startup.legacy = true`) conservent leur restaurant complet : leur parcelle n'est jamais reconstruite en terrain vide et ils ne rejouent aucun contrat.
 
 ### Sauvegardes existantes
 
@@ -261,9 +278,9 @@ Les fiches sont en **version 7** : les champs historiques (`money`, `upgrades`, 
 - version 3 : les améliorations, employés et recettes déjà enregistrés sont conservés ; les reçus absents sont initialisés à vide ;
 - version 4 : tout est conservé ; `daily`, `quests`, `stats` et `reviews` sont initialisés (jamais réclamé, aucune quête, statistiques à zéro, aucun avis) ;
 - versions 5 et 6 : tous les champs (améliorations récentes, prestige) sont conservés et les constructions historiques de la parcelle v1 sont reconstituées (`constructions`, zones `base` + `terrace`, contrats de lancement validés avec `startup.legacy = true`) ;
-- un nouveau joueur démarre avec 0 €, un terrain vide (aucune construction), la zone de base et aucun contrat validé.
+- un nouveau joueur démarre avec 0 €, un terrain vide (aucune construction), la zone de base, aucun contrat validé et aucun repère touché (`startup.spots = {}`).
 
-La PR #1 prépare ces champs sans changer le gameplay visible : la parcelle complète reste construite par `PlotBuilder` tant que les PR suivantes ne la remplacent pas.
+Depuis la PR #2, le démarrage est un chantier : un nouveau joueur (`startup.legacy = false`) reçoit une parcelle vide construite par `PlotBuilder.buildStartupPlot`, avec ses contrats et ses repères sauvegardés dans `startup.spots`. Un ancien joueur (`startup.legacy = true`) garde sa parcelle complète construite par `PlotBuilder.buildPlot`.
 
 Nettoyage à la sauvegarde : `lastClaimAt` dans le futur est ramené à l'heure actuelle, `day` est borné à 1–7, seules les quêtes de `ServerConfig.QUESTS` sont gardées (progression bornée à leur objectif), `ratingSum` est plafonné à 5 × `ratingCount`, et seuls les avis encore dans le délai de 10 minutes sont conservés (clés `UserId` numériques uniquement).
 

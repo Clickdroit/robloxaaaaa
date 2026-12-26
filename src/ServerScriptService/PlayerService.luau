@@ -15,6 +15,7 @@ local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local PrestigeService = require(script.Parent:WaitForChild("PrestigeService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
+local StartupService = require(script.Parent:WaitForChild("StartupService"))
 
 local PlayerService = {}
 
@@ -45,6 +46,18 @@ function PlayerService.onPlayerAdded(player: Player)
 		Lifecycle.cleanupPlayer(player)
 		NetworkRouter.releasePlayer(player)
 		PrestigeService.releasePlayer(player)
+		StartupService.releasePlayer(player)
+		return
+	end
+
+	-- 2b. Contrats de lancement : valide ceux déjà satisfaits (réparation, récompense unique).
+	--     Peut céder le pas (sauvegarde) : on revérifie que le joueur est toujours là.
+	StartupService.onPlayerLoaded(player)
+	if not GameState.moneyByPlayer[player] then
+		Lifecycle.cleanupPlayer(player)
+		NetworkRouter.releasePlayer(player)
+		PrestigeService.releasePlayer(player)
+		StartupService.releasePlayer(player)
 		return
 	end
 
@@ -69,6 +82,7 @@ function PlayerService.onPlayerRemoving(player: Player)
 	EconomyService.unloadProfile(player)
 	NetworkRouter.releasePlayer(player)
 	PrestigeService.releasePlayer(player)
+	StartupService.releasePlayer(player)
 	Lifecycle.cleanupPlayer(player)
 
 	-- S'il attendait une parcelle, on le retire de la file d'attente.

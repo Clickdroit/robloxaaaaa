@@ -950,6 +950,11 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		elseif kind == "clean" then
 			NotificationController.show(title .. " — " .. message, "success", 3)
 			AudioController.play("pop")
+		elseif kind == "contract" then
+			-- Contrat de lancement validé (récompense versée par le serveur).
+			NotificationController.show(title .. " — " .. message, "reward", 5)
+			AudioController.play("reward")
+			EffectsController.burstAtPlayer("reward")
 		elseif kind == "critic" then
 			NotificationController.show(title .. " — " .. message, "reward", 6)
 			AudioController.play("starUp")

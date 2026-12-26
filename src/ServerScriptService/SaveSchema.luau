@@ -107,9 +107,13 @@ export type BaseData = {
 export type ConstructionsMap = { [string]: boolean }
 export type ZonesMap = { [string]: boolean }
 
+export type SpotProgress = { [number]: boolean }
+export type StartupSpots = { [string]: SpotProgress }
+
 export type StartupData = {
 	completed: { [string]: boolean }, -- contrats de lancement validés
 	legacy: boolean, -- true = ancien joueur (v1 à v6) : contrats déjà validés
+	spots: StartupSpots, -- contrat "spots" en cours : index du repère touché -> true (vide sinon)
 }
 
 -- Bloc record.v7 : champs propres à la refonte, conservés par une ancienne version du jeu.
@@ -195,6 +199,7 @@ export type Deps = {
 	zoneIds: { string },
 	baseZone: string,
 	startupContractIds: { string },
+	startupSpotCounts: { [string]: number }, -- contrat "spots" -> nombre de repères à toucher
 }
 
 ------------------------------------------------------------------------------
@@ -251,8 +256,12 @@ function SaveSchema.buildDeps(config: any, serverConfig: any): Deps
 	end
 
 	local startupContractIds: { string } = {}
+	local startupSpotCounts: { [string]: number } = {}
 	for _, contract in config.Startup.LIST do
 		table.insert(startupContractIds, contract.id)
+		if contract.kind == "spots" and contract.spotsCount ~= nil then
+			startupSpotCounts[contract.id] = contract.spotsCount
+		end
 	end
 
 	local defaultRecipeIds: { [string]: boolean } = {}
@@ -302,6 +311,7 @@ function SaveSchema.buildDeps(config: any, serverConfig: any): Deps
 		zoneIds = config.Constructions.ZONES,
 		baseZone = config.Constructions.BASE_ZONE,
 		startupContractIds = startupContractIds,
+		startupSpotCounts = startupSpotCounts,
 	}
 end
 
@@ -585,6 +595,36 @@ function SaveSchema.deriveLegacyConstructions(upgrades: Upgrades, deps: Deps): (
 	return constructions, deriveZones(constructions, deps)
 end
 
+-- Repères déjà touchés d'un contrat "spots" en cours : uniquement des index valides
+-- (entiers de 1 à spotsCount) à true, pour un contrat non encore validé.
+-- Une fiche v7 d'avant la PR #2 (sans champ spots) donne une table vide : compatible.
+local function sanitizeStartupSpots(rawSpots: any, completed: { [string]: boolean }, deps: Deps): StartupSpots
+	local spots: StartupSpots = {}
+	if type(rawSpots) ~= "table" then
+		return spots
+	end
+	for contractId, spotsCount in deps.startupSpotCounts do
+		if completed[contractId] ~= true and type(rawSpots[contractId]) == "table" then
+			local touched: SpotProgress = {}
+			for index, value in rawSpots[contractId] do
+				if
+					type(index) == "number"
+					and index == math.floor(index)
+					and index >= 1
+					and index <= spotsCount
+					and value == true
+				then
+					touched[index] = true
+				end
+			end
+			if next(touched) ~= nil then
+				spots[contractId] = touched
+			end
+		end
+	end
+	return spots
+end
+
 -- Nettoie (ou reconstitue) le bloc v7 : constructions, zones et contrats de lancement.
 local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps: Deps): V7Data
 	local constructions: ConstructionsMap = {}
@@ -595,6 +635,7 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 	for _, id in deps.startupContractIds do
 		completed[id] = false
 	end
+	local spots: StartupSpots = {}
 	local zones: ZonesMap = {}
 	local legacy = false
 
@@ -620,6 +661,8 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 			for _, id in deps.startupContractIds do
 				completed[id] = true
 			end
+		else
+			spots = sanitizeStartupSpots(rawV7.startup.spots, completed, deps)
 		end
 		zones = deriveZones(constructions, deps)
 		if type(rawV7.zones) == "table" then
@@ -651,7 +694,7 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 		schema = SaveSchema.RECORD_SCHEMA,
 		constructions = constructions,
 		zones = zones,
-		startup = { completed = completed, legacy = legacy },
+		startup = { completed = completed, legacy = legacy, spots = spots },
 	}
 end
 
@@ -698,7 +741,7 @@ function SaveSchema.normalizeSaveData(saveData: SaveData, deps: Deps, now: numbe
 		schema = SaveSchema.RECORD_SCHEMA,
 		constructions = if type(saveData.constructions) == "table" then saveData.constructions else {},
 		zones = if type(saveData.zones) == "table" then saveData.zones else {},
-		startup = if type(startup) == "table" then startup else { completed = {}, legacy = false },
+		startup = if type(startup) == "table" then startup else { completed = {}, legacy = false, spots = {} },
 	}
 	return SaveSchema.sanitize(saveData, rawV7, deps, now)
 end
@@ -739,13 +782,17 @@ function SaveSchema.split(data: PlayerData, deps: Deps): (BaseData, V7Data)
 	}
 	local zones = copyBooleanMap(data.zones, deps.zoneIds)
 	zones[deps.baseZone] = true
+	local completed = copyBooleanMap(data.startup.completed, deps.startupContractIds)
+	local legacy = data.startup.legacy == true
 	local v7: V7Data = {
 		schema = SaveSchema.RECORD_SCHEMA,
 		constructions = copyBooleanMap(data.constructions, deps.constructionIds),
 		zones = zones,
 		startup = {
-			completed = copyBooleanMap(data.startup.completed, deps.startupContractIds),
-			legacy = data.startup.legacy == true,
+			completed = completed,
+			legacy = legacy,
+			-- Mêmes règles de nettoyage qu'au chargement (legacy ou contrat validé : aucun repère).
+			spots = if legacy then {} else sanitizeStartupSpots(data.startup.spots, completed, deps),
 		},
 	}
 	return base, v7
@@ -783,6 +830,31 @@ local function sameBooleanMaps(a: { [string]: boolean }, b: { [string]: boolean 
 	return true
 end
 
+local function sameSpotMaps(a: StartupSpots, b: StartupSpots): boolean
+	for contractId, touched in a do
+		local other = b[contractId]
+		if other == nil then
+			return false
+		end
+		for index, value in touched do
+			if other[index] ~= value then
+				return false
+			end
+		end
+		for index in other do
+			if touched[index] == nil then
+				return false
+			end
+		end
+	end
+	for contractId in b do
+		if a[contractId] == nil then
+			return false
+		end
+	end
+	return true
+end
+
 -- Les deux fiches canoniques sont-elles identiques sur tous les champs (v6 + v7) ?
 local function sameCanonical(a: PlayerData, b: PlayerData): boolean
 	return a.version == b.version
@@ -813,6 +885,7 @@ local function sameCanonical(a: PlayerData, b: PlayerData): boolean
 		and sameBooleanMaps(a.zones, b.zones)
 		and a.startup.legacy == b.startup.legacy
 		and sameBooleanMaps(a.startup.completed, b.startup.completed)
+		and sameSpotMaps(a.startup.spots, b.startup.spots)
 end
 
 -- La fiche stockée (record.data + record.v7) est-elle déjà exactement celle qu'on veut écrire ?

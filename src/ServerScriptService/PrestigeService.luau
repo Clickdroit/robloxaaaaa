@@ -107,6 +107,11 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 	if not money then
 		return false
 	end
+	-- Le Prestige de l'ancien jeu est réservé aux parcelles legacy : un chantier en cours n'a
+	-- pas encore de restaurant (le nouveau système de Prestige viendra dans une étape ultérieure).
+	if data.plotKind ~= "legacy" then
+		return refusePrestige(player, "Termine d'abord le chantier de ta pizzeria.")
+	end
 	local prestige = GameState.getPrestige(player)
 	local rebirths = prestige.rebirths
 	if rebirths >= Config.Prestige.MAX_REBIRTHS then

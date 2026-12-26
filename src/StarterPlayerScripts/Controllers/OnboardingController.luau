@@ -768,6 +768,16 @@ local function update()
 		return
 	end
 	if rawLevel <= 0 then
+		if player:GetAttribute("StartupActive") == true then
+			-- Parcelle en chantier : pas de faisceau vers un four (il n'existe pas encore),
+			-- la consigne suit le contrat de lancement décidé par le serveur.
+			if currentKey ~= nil then
+				clearVisuals()
+			end
+			local text = player:GetAttribute("StartupText")
+			setGuideText(if typeof(text) == "string" and text ~= "" then text else "Chantier en cours…")
+			return
+		end
 		setGuideText("Toutes les parcelles sont prises… Patiente un instant !")
 		return
 	end

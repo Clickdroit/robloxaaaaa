@@ -283,6 +283,13 @@ local function refreshOven()
 	end
 
 	if rawLevel == 0 then
+		if player:GetAttribute("StartupActive") == true then
+			-- Parcelle en chantier : pas encore de four ni de boutique, on affiche le contrat en cours.
+			local text = player:GetAttribute("StartupText")
+			readyLabel.Text = if typeof(text) == "string" then text else "Chantier en cours…"
+			setAllButtons("Chantier…")
+			return
+		end
 		-- Toutes les parcelles sont prises : le joueur attend son tour.
 		readyLabel.Text = ""
 		setAllButtons("Indisponible")
@@ -635,6 +642,9 @@ player:GetAttributeChangedSignal("OvenSpeedLevel"):Connect(refreshOven)
 player:GetAttributeChangedSignal("ReadyPizzas"):Connect(refreshOven)
 player:GetAttributeChangedSignal("PendingOrders"):Connect(refreshOven)
 player:GetAttributeChangedSignal("VipOrders"):Connect(refreshOven)
+-- Contrats de lancement (parcelle en chantier) : la ligne du HUD suit le contrat en cours.
+player:GetAttributeChangedSignal("StartupText"):Connect(refreshOven)
+player:GetAttributeChangedSignal("StartupActive"):Connect(refreshOven)
 
 -- Si le serveur signale que la fiche n'a pas pu être chargée, on affiche l'avertissement.
 player:GetAttributeChangedSignal("SaveFailed"):Connect(refreshSaveWarning)
