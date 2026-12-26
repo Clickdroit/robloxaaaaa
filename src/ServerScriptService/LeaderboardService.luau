@@ -142,6 +142,9 @@ function LeaderboardService.loadPlayer(player: Player, rawStats: any)
 	end
 	statsByPlayer[player] = stats
 	ambianceScoreByPlayer[player] = 0.5
+	-- Le guide de démarrage lit cet attribut : une vente déjà sauvegardée ne doit pas être oubliée.
+	-- Il est déduit de stats.revenue, rien de nouveau n'est enregistré dans la fiche.
+	player:SetAttribute("HasSold", stats.revenue > 0)
 	refreshRatingAttributes(player)
 end
 
@@ -189,6 +192,10 @@ function LeaderboardService.addRevenue(player: Player, amount: number)
 		return
 	end
 	stats.revenue = math.min(stats.revenue + gain, Config.MAX_MONEY)
+	-- Première vente : le guide de démarrage côté client peut maintenant s'arrêter.
+	if player:GetAttribute("HasSold") ~= true then
+		player:SetAttribute("HasSold", true)
+	end
 end
 
 -- Enregistre un avis (1 à 5 étoiles) reçu par la pizzeria du joueur.
