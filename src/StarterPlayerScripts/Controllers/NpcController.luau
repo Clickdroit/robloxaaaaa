@@ -60,12 +60,18 @@ type TrackedNpc = {
 	rightHip: Limb?,
 	ready: boolean,
 	nearApplied: boolean, -- désactivation des états réappliquée quand le PNJ approche
-	slot: number,
 }
 
-local tracked: { [Humanoid]: TrackedNpc } = {}
+local tracked: { [Humanoid]: TrackedNpc } = {} -- index : Humanoid -> entrée suivie
 local nextSlot = 0
 local initialized = false
+
+-- Groupes (buckets) : un groupe par slot, créé une seule fois au chargement.
+-- Un tic ne parcourt que le groupe à traiter, pas toute la table tracked.
+local buckets: { [number]: { [Humanoid]: TrackedNpc } } = {}
+for i = 0, BUCKETS - 1 do
+	buckets[i] = {}
+end
 
 -- Applique la désactivation des états inutiles (non répliquée par le serveur).
 local function disableStates(humanoid: Humanoid)
@@ -74,7 +80,18 @@ local function disableStates(humanoid: Humanoid)
 	end
 end
 
+-- Retire un PNJ de l'index et de son groupe (bucket).
+-- Sans effet s'il est déjà retiré. Ne dépend pas du champ slot : une entrée
+-- incomplète est nettoyée elle aussi. Il n'y a que deux groupes à parcourir.
+local function removeHumanoid(humanoid: Humanoid)
+	tracked[humanoid] = nil
+	for _, slotBucket in buckets do
+		slotBucket[humanoid] = nil
+	end
+end
+
 local function registerHumanoid(humanoid: Humanoid)
+	-- Inscription unique : un Humanoid déjà suivi n'est jamais ajouté deux fois.
 	if tracked[humanoid] then
 		return
 	end
@@ -84,7 +101,8 @@ local function registerHumanoid(humanoid: Humanoid)
 		return
 	end
 	nextSlot += 1
-	tracked[humanoid] = {
+	local slot = nextSlot % BUCKETS
+	local npc: TrackedNpc = {
 		humanoid = humanoid,
 		model = model,
 		root = nil,
@@ -94,8 +112,9 @@ local function registerHumanoid(humanoid: Humanoid)
 		rightHip = nil,
 		ready = false,
 		nearApplied = false,
-		slot = nextSlot % BUCKETS,
 	}
+	tracked[humanoid] = npc
+	buckets[slot][humanoid] = npc
 end
 
 local function makeLimb(torso: BasePart, name: string): Limb?
@@ -194,20 +213,20 @@ local function applyPose(npc: TrackedNpc, state: string, now: number, seed: numb
 	end
 end
 
--- Un tic d'animation : ne traite qu'un « seau » de PNJ (étalement) et seulement ceux
--- qui sont à portée de la caméra. Les PNJ en réserve (« off ») sont ignorés.
+-- Un tic d'animation : ne parcourt et ne traite qu'un groupe (bucket) de PNJ (étalement),
+-- et seulement ceux qui sont à portée de la caméra. Les PNJ en réserve (« off ») sont ignorés.
 local function step(now: number, bucket: number)
 	local camera = Workspace.CurrentCamera
 	if not camera then
 		return
 	end
+	local npcs = buckets[bucket]
 	local cameraPos = camera.CFrame.Position
-	for humanoid, npc in tracked do
+	for humanoid, npc in npcs do
 		if not humanoid.Parent or not npc.model.Parent then
-			tracked[humanoid] = nil
-			continue
-		end
-		if npc.slot ~= bucket then
+			-- Retrait pendant le parcours : en Lua, effacer la clé en cours est sûr
+			-- et ne saute aucun autre PNJ (aucune table n'est modifiée en dehors des retraits).
+			removeHumanoid(humanoid)
 			continue
 		end
 		local stateValue = npc.model:GetAttribute("Anim")
@@ -260,7 +279,7 @@ function NpcController.init()
 	plotsFolder.DescendantAdded:Connect(registerFrom)
 	plotsFolder.DescendantRemoving:Connect(function(instance: Instance)
 		if instance:IsA("Humanoid") then
-			tracked[instance] = nil
+			removeHumanoid(instance)
 		end
 	end)
 
