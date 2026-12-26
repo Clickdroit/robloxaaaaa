@@ -37,6 +37,7 @@ local PrestigeController = require(Controllers:WaitForChild("PrestigeController"
 local RetentionController = require(Controllers:WaitForChild("RetentionController"))
 local ShopController = require(Controllers:WaitForChild("ShopController"))
 local NpcController = require(Controllers:WaitForChild("NpcController"))
+local OvenFlameController = require(Controllers:WaitForChild("OvenFlameController"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
@@ -82,6 +83,8 @@ OnboardingController.init({
 }, guideLabel)
 -- PNJ (clients et employés) : états de Humanoid désactivés et animation locale près de la caméra.
 NpcController.init()
+-- Flammes des fours : vacillement local de la lumière du feu (purement visuel).
+OvenFlameController.init()
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")

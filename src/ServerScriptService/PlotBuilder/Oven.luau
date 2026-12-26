@@ -6,6 +6,8 @@
 	Seule la base du four bloque le joueur ; le reste (dôme, cheminée, linteaux, arche de
 	retrait, présentoir, pizzas) est décoratif, sans contact ni requête physique.
 	Les lumières secondaires ont une portée réduite et aucune ombre dynamique.
+	Le vacillement de la lumière du feu est dessiné côté client (OvenFlameController),
+	à partir de l'attribut BaseBrightness posé ici sur FireLight.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -462,7 +464,7 @@ function Oven.updateOvenLook(plotModel: Model, center: Vector3, ovenLevel: numbe
 		if fireLight and fireLight:IsA("PointLight") then
 			fireLight.Brightness = tier.lightBrightness
 			fireLight.Range = tier.lightRange
-			-- Le vacillement du feu lit cet attribut (voir la boucle en bas du module).
+			-- Le vacillement du feu lit cet attribut côté client (Controllers/OvenFlameController).
 			fireLight:SetAttribute("BaseBrightness", tier.lightBrightness)
 		end
 	end
@@ -791,6 +793,7 @@ function Oven.createOven(
 	smoke.Parent = chimneyCap
 
 	-- Lumière du feu (PointLight enfant de Fire, seule lumière du four avec l'enseigne de retrait).
+	-- Le client lit cet attribut pour dessiner le vacillement localement (OvenFlameController).
 	local fireLight = Common.addPointLight(fire, "FireLight", Color3.fromRGB(255, 145, 45), 0.8, 8)
 	fireLight:SetAttribute("BaseBrightness", 0.8)
 
@@ -943,30 +946,5 @@ function Oven.createOven(
 		pizzas = pizzas,
 	}
 end
-
--- Vacillement doux de la lumière du feu sur toutes les parcelles (une seule boucle légère).
-task.spawn(function()
-	while true do
-		task.wait(0.14)
-		local plots = workspace:FindFirstChild("Plots")
-		if plots then
-			for _, plotModel in plots:GetChildren() do
-				local oven = plotModel:FindFirstChild("Oven")
-				if oven then
-					local fire = oven:FindFirstChild("Fire")
-					if fire then
-						local light = fire:FindFirstChild("FireLight")
-						if light and light:IsA("PointLight") then
-							local baseBrightness = light:GetAttribute("BaseBrightness")
-							if type(baseBrightness) == "number" then
-								light.Brightness = baseBrightness * (0.88 + math.random() * 0.24)
-							end
-						end
-					end
-				end
-			end
-		end
-	end
-end)
 
 return Oven
