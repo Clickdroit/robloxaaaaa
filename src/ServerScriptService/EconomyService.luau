@@ -31,6 +31,7 @@ local GameState = require(script.Parent:WaitForChild("GameState"))
 local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
+local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
@@ -170,7 +171,13 @@ function EconomyService.loadProfile(player: Player): boolean
 		GameState.prestigeByPlayer[player] = { rebirths = 0, stars = 0, perks = {} }
 		GameState.constructionsByPlayer[player] = GameState.makeDefaultConstructions()
 		GameState.zonesByPlayer[player] = GameState.makeDefaultZones()
-		GameState.startupByPlayer[player] = GameState.makeDefaultStartup()
+		-- Repli sans sauvegarde (panne DataStore) : on garde le restaurant complet de l'ancien
+		-- jeu plutôt que d'enfermer le joueur dans un chantier dont la progression serait perdue.
+		GameState.startupByPlayer[player] = {
+			completed = Config.Startup.createCompleted(),
+			legacy = true,
+			spots = {},
+		}
 		GameState.saveEnabledByPlayer[player] = false
 		-- Le HUD lit cet attribut pour prévenir le joueur.
 		player:SetAttribute("SaveFailed", true)
@@ -208,6 +215,29 @@ function EconomyService.unloadProfile(player: Player)
 	GameState.saveEnabledByPlayer[player] = nil
 end
 
+-- Attributs des contrats de lancement, lus par le HUD et le guide visuel.
+-- Chantier actif uniquement quand le joueur possède réellement une parcelle "startup" :
+-- un ancien joueur (legacy) ou un joueur en file d'attente garde les messages habituels.
+local function setStartupAttributes(player: Player)
+	local state = GameState.getStartup(player)
+	local progress = StartupRules.getProgress(Config.Startup.LIST, state)
+	local active = progress.active
+	local data = GameState.plotsByPlayer[player]
+	player:SetAttribute("StartupStep", progress.step)
+	player:SetAttribute("StartupTotal", progress.total)
+	if state.legacy == true or data == nil or data.plotKind ~= "startup" then
+		player:SetAttribute("StartupActive", false)
+		player:SetAttribute("StartupContract", "")
+		player:SetAttribute("StartupTitle", "")
+		player:SetAttribute("StartupText", "")
+		return
+	end
+	player:SetAttribute("StartupActive", true)
+	player:SetAttribute("StartupContract", if active then active.id else "")
+	player:SetAttribute("StartupTitle", if active then active.title else "Chantier terminé")
+	player:SetAttribute("StartupText", StartupRules.formatGuide(progress, GameState.getConstructions(player)))
+end
+
 -- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
 -- Ne fait rien si le joueur n'est pas (ou plus) chargé.
 function EconomyService.refreshPlayer(player: Player)
@@ -232,6 +262,7 @@ function EconomyService.refreshPlayer(player: Player)
 	for _, perkId in Config.PRESTIGE_PERK_IDS do
 		player:SetAttribute("Perk_" .. perkId, Config.getPrestigePerkLevel(prestige.perks, perkId))
 	end
+	setStartupAttributes(player)
 
 	local data = GameState.plotsByPlayer[player]
 	if not data then
@@ -244,6 +275,25 @@ function EconomyService.refreshPlayer(player: Player)
 		player:SetAttribute("TipsLevel", 0)
 		player:SetAttribute("Employee_chef", 0)
 		player:SetAttribute("Employee_serveur", 0)
+		player:SetAttribute("ReadyPizzas", 0)
+		player:SetAttribute("PendingOrders", 0)
+		player:SetAttribute("VipOrders", 0)
+		player:SetAttribute("Cooking", "")
+		return
+	end
+
+	if data.plotKind ~= "legacy" then
+		-- Parcelle chantier : pas encore de four, de comptoir ni de présentoir. Les niveaux de
+		-- l'ancien jeu restent à 0 (boutique et améliorations fermées, guide sur le contrat).
+		player:SetAttribute("OvenLevel", 0)
+		player:SetAttribute("CounterLevel", 0)
+		player:SetAttribute("DisplayLevel", 0)
+		player:SetAttribute("OvenSpeedLevel", 0)
+		player:SetAttribute("TerraceLevel", 0)
+		player:SetAttribute("TipsLevel", 0)
+		local employees = GameState.getEmployees(player)
+		player:SetAttribute("Employee_chef", employees.chef)
+		player:SetAttribute("Employee_serveur", employees.serveur)
 		player:SetAttribute("ReadyPizzas", 0)
 		player:SetAttribute("PendingOrders", 0)
 		player:SetAttribute("VipOrders", 0)
@@ -268,7 +318,9 @@ function EconomyService.refreshPlayer(player: Player)
 		ovenModel:SetAttribute("Rebirths", prestige.rebirths)
 	end
 	PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
-	data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, GameState.makePlotUpgrades(player))
+	if data.signLabel then
+		data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, GameState.makePlotUpgrades(player))
+	end
 	OvenService.refreshOven(data)
 end
 
@@ -277,9 +329,10 @@ end
 ------------------------------------------------------------------------------
 
 local function handleUpgradeRequest(player: Player, id: string)
-	-- 1. Ce joueur a-t-il une parcelle ?
+	-- 1. Ce joueur a-t-il une parcelle ? (Les améliorations de l'ancien jeu sont réservées aux
+	--    parcelles legacy : un chantier n'a ni four ni comptoir à améliorer.)
 	local data = GameState.plotsByPlayer[player]
-	if not data then
+	if not data or data.plotKind ~= "legacy" then
 		return
 	end
 
@@ -334,9 +387,10 @@ end
 ------------------------------------------------------------------------------
 
 local function handleUnlockRequest(player: Player, kind: string, id: string)
-	-- 1. Parcelle possédée et argent disponible.
+	-- 1. Parcelle possédée et argent disponible. Aucune recette ni employé de l'ancien jeu
+	--    n'est achetable sur un chantier : la cuisine et la boutique viendront avec le four.
 	local data = GameState.plotsByPlayer[player]
-	if not data then
+	if not data or data.plotKind ~= "legacy" then
 		return
 	end
 	local money = GameState.moneyByPlayer[player]

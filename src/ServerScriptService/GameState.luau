@@ -18,6 +18,7 @@ local PlotBuilder = require(script.Parent:WaitForChild("PlotBuilder"))
 local PlayerStore = require(script.Parent:WaitForChild("PlayerStore"))
 local CustomerService = require(script.Parent:WaitForChild("CustomerService"))
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
+local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
 
 ------------------------------------------------------------------------------
 -- Types partagés
@@ -86,18 +87,31 @@ export type DirtyTable = {
 	cleanAt: number,
 }
 
+-- Type de parcelle : "legacy" = ancien restaurant complet (anciens joueurs, parcelle v1) ;
+-- "startup" = terrain vide du chantier de lancement (nouveaux joueurs, refonte).
+export type PlotKind = "legacy" | "startup"
+
+-- Repères du chantier d'une parcelle "startup" (connexions et panneau du contrat en cours).
+export type StartupSiteRig = {
+	boardLabel: TextLabel?,
+	connections: { RBXScriptConnection },
+}
+
 export type PlotData = {
 	owner: Player,
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
 	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
 	model: Model, -- la parcelle elle-même
-	signLabel: TextLabel, -- le texte de l'enseigne au-dessus du four
-	cookPrompt: ProximityPrompt, -- invitation « Cuisiner » posée sur le four
-	takePrompt: ProximityPrompt, -- invitation « Récupérer » posée sur le présentoir
-	cookAnchor: BasePart, -- partie du four où se tient le joueur pour cuisiner
-	takeAnchor: BasePart, -- partie du présentoir où se tient le joueur pour récupérer
-	statusLabel: TextLabel, -- bandeau d'état au-dessus de la bouche du four
-	pizzas: { Model }, -- les pizzas du présentoir
+	plotKind: PlotKind, -- "legacy" (restaurant complet) ou "startup" (chantier)
+	signLabel: TextLabel?, -- enseigne au-dessus du four (parcelle legacy uniquement)
+	cookPrompt: ProximityPrompt?, -- invitation « Cuisiner » du four (parcelle legacy uniquement)
+	takePrompt: ProximityPrompt?, -- invitation « Récupérer » du présentoir (parcelle legacy uniquement)
+	cookAnchor: BasePart?, -- partie du four où se tient le joueur pour cuisiner (parcelle legacy)
+	takeAnchor: BasePart?, -- partie du présentoir où se tient le joueur pour récupérer (parcelle legacy)
+	statusLabel: TextLabel?, -- bandeau d'état au-dessus de la bouche du four (parcelle legacy)
+	pizzas: { Model }, -- les pizzas du présentoir (vide sur un chantier)
+	startupSite: StartupSiteRig?, -- panneau et connexions des contrats (parcelle startup uniquement)
+	lastStartupAction: number, -- dernière interaction de chantier acceptée (anti-spam)
 	readyPizzas: { ReadyPizza }, -- pizzas cuites prêtes à récupérer (dans l'ordre)
 	takenTickets: { [number]: boolean }, -- clients dont la pizza est déjà prise en charge (joueur ou Serveur)
 	waiterTickets: { [number]: boolean }, -- clients dont la pizza est portée par le Serveur PNJ
@@ -311,13 +325,9 @@ function GameState.copyZones(source: { [string]: boolean }): { [string]: boolean
 	return copy
 end
 
--- Copie propre des contrats de lancement (identifiants connus seulement).
+-- Copie propre des contrats de lancement (identifiants connus, repères valides du contrat en cours).
 function GameState.copyStartup(source: StartupState): StartupState
-	local completed: { [string]: boolean } = {}
-	for _, contract in Config.Startup.LIST do
-		completed[contract.id] = source.completed[contract.id] == true
-	end
-	return { completed = completed, legacy = source.legacy == true }
+	return StartupRules.copyState(source, Config.Startup.LIST)
 end
 
 -- Niveau maximal pour un identifiant d'amélioration connu (nil sinon).

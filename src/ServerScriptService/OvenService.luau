@@ -143,6 +143,17 @@ end
 -- Met à jour le présentoir, les invitations du four et son bandeau d'état.
 function OvenService.refreshOven(data: GameState.PlotData)
 	local player = data.owner
+	local cookPrompt = data.cookPrompt
+	local takePrompt = data.takePrompt
+	local statusLabel = data.statusLabel
+	if data.plotKind ~= "legacy" or cookPrompt == nil or takePrompt == nil or statusLabel == nil then
+		-- Parcelle chantier (pas encore de four) : aucun état de four à pousser.
+		player:SetAttribute("ReadyPizzas", 0)
+		player:SetAttribute("PendingOrders", 0)
+		player:SetAttribute("VipOrders", 0)
+		player:SetAttribute("Cooking", "")
+		return
+	end
 	local upgrades = GameState.getUpgrades(player)
 	local capacity = Config.getMaxReady(upgrades.display)
 	local readyCount = #data.readyPizzas
@@ -174,28 +185,28 @@ function OvenService.refreshOven(data: GameState.PlotData)
 
 	-- 2. Invitation « Cuisiner » sur le four.
 	local canCook = data.cooking == nil and readyCount < capacity and pending ~= nil
-	data.cookPrompt.Enabled = canCook
-	data.cookPrompt.ActionText = "Cuisiner"
+	cookPrompt.Enabled = canCook
+	cookPrompt.ActionText = "Cuisiner"
 	if pending and data.cooking == nil then
-		data.cookPrompt.ObjectText = pending.order.name
+		cookPrompt.ObjectText = pending.order.name
 	elseif data.cooking then
-		data.cookPrompt.ObjectText = data.cooking.order.name
+		cookPrompt.ObjectText = data.cooking.order.name
 	else
-		data.cookPrompt.ObjectText = "Pizza"
+		cookPrompt.ObjectText = "Pizza"
 	end
 
 	-- 3. Invitation « Récupérer » sur le présentoir.
 	local nextReady = data.readyPizzas[1]
-	data.takePrompt.Enabled = nextReady ~= nil
-	data.takePrompt.ActionText = "Récupérer"
+	takePrompt.Enabled = nextReady ~= nil
+	takePrompt.ActionText = "Récupérer"
 	if nextReady then
-		data.takePrompt.ObjectText = nextReady.order.name
+		takePrompt.ObjectText = nextReady.order.name
 	else
-		data.takePrompt.ObjectText = "Pizza"
+		takePrompt.ObjectText = "Pizza"
 	end
 
 	-- 4. Bandeau d'état au-dessus du four.
-	data.statusLabel.Text = makeStatusText(data, capacity, pending)
+	statusLabel.Text = makeStatusText(data, capacity, pending)
 end
 
 -- Lance la cuisson d'une commande au four (utilisé par le joueur et par le Chef).
@@ -523,13 +534,17 @@ end
 
 -- Invitation « Cuisiner » : lance la cuisson de la commande suivante.
 function OvenService.onCookPrompt(data: GameState.PlotData, who: Player)
-	-- 1. Seul le propriétaire de cette parcelle peut utiliser son four.
-	if GameState.plotsByPlayer[who] ~= data then
+	-- 1. Seul le propriétaire de cette parcelle (avec four) peut utiliser son four.
+	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
+		return
+	end
+	local cookAnchor = data.cookAnchor
+	if cookAnchor == nil then
 		return
 	end
 
 	-- 2. Le joueur doit être vivant et près du four (position venue du serveur).
-	if not GameState.isPlayerNear(who, data.cookAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
+	if not GameState.isPlayerNear(who, cookAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
 		return
 	end
 
@@ -554,10 +569,14 @@ end
 
 -- Invitation « Récupérer » : donne la première pizza prête au propriétaire.
 function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
-	if GameState.plotsByPlayer[who] ~= data then
+	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
 		return
 	end
-	if not GameState.isPlayerNear(who, data.takeAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
+	local takeAnchor = data.takeAnchor
+	if takeAnchor == nil then
+		return
+	end
+	if not GameState.isPlayerNear(who, takeAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
 		return
 	end
 	local now = os.clock()
@@ -735,8 +754,9 @@ function OvenService.startCookingLoop()
 							job.order.name,
 							Config.formatInterval(job.remainingTenths)
 						)
-						if data.statusLabel.Text ~= text then
-							data.statusLabel.Text = text
+						local statusLabel = data.statusLabel
+						if statusLabel ~= nil and statusLabel.Text ~= text then
+							statusLabel.Text = text
 						end
 					end
 				end

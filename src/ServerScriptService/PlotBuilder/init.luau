@@ -11,6 +11,10 @@
 	- Decor : sol, façade arrière, murs, pergolas, entrée et comptoir
 	- Terrace : tables et chaises bistrot
 	- Oven : four, présentoir, enseigne et paliers visuels
+	- Foundation : dalle de la pizzeria (constructeur enregistré dans ConstructionBuilder)
+	- StartupSite : terrain vide et chantier des nouveaux joueurs (refonte tycoon)
+	Deux sortes de parcelles : le restaurant complet (buildPlot, anciens joueurs) et le
+	terrain vide du chantier (buildStartupPlot, nouveaux joueurs).
 	Il ne décide de rien : l'argent et les achats sont gérés par TycoonServer.
 ]]
 
@@ -23,6 +27,8 @@ local Decor = require(script:WaitForChild("Decor"))
 local Oven = require(script:WaitForChild("Oven"))
 local Terrace = require(script:WaitForChild("Terrace"))
 local CustomerSpots = require(script:WaitForChild("CustomerSpots"))
+local Foundation = require(script:WaitForChild("Foundation"))
+local StartupSite = require(script:WaitForChild("StartupSite"))
 local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
 
 local PLOT_TOP = Common.PLOT_TOP
@@ -33,6 +39,7 @@ local PlotBuilder = {}
 -- Registre des constructeurs d'éléments : configuré avec les identifiants du catalogue.
 -- Les modules de construction des étapes suivantes s'y enregistrent via ConstructionBuilder.register.
 ConstructionBuilder.configure(Config.Constructions.ids)
+ConstructionBuilder.register("foundation", Foundation.build)
 
 export type PlotVisuals = Common.PlotVisuals
 export type Upgrades = Common.Upgrades
@@ -74,6 +81,15 @@ function PlotBuilder.buildPlot(
 	CustomerSpots.build(plot, center)
 
 	return plot, visuals
+end
+
+-- Construit le terrain vide d'un nouveau joueur (chantier de lancement) : sol nu et décor
+-- de chantier. Les repères des contrats sont posés ensuite par StartupSite (StartupService).
+function PlotBuilder.buildStartupPlot(_ownerName: string, plotName: string, center: Vector3): Model
+	local plot = Instance.new("Model")
+	plot.Name = plotName
+	StartupSite.prepareGround(plot, center)
+	return plot
 end
 
 -- Ajoute une table de terrasse (amélioration « Terrasse ») et son repère client.

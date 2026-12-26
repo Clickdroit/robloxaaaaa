@@ -42,6 +42,7 @@ export type StartupContract = {
 export type StartupState = {
 	completed: { [string]: boolean }, -- contrats validés (identifiant -> true)
 	legacy: boolean, -- true = ancien joueur (v1 à v6) : contrats déjà considérés comme validés
+	spots: { [string]: { [number]: boolean } }, -- contrat "spots" en cours : index du repère touché -> true
 }
 
 local Startup = {}
@@ -131,9 +132,9 @@ function Startup.get(id: string): StartupContract?
 	return byId[id]
 end
 
--- État de départ d'un nouveau joueur : aucun contrat validé, pas un ancien joueur.
+-- État de départ d'un nouveau joueur : aucun contrat validé, aucun repère touché, pas un ancien joueur.
 function Startup.createState(): StartupState
-	return { completed = {}, legacy = false }
+	return { completed = {}, legacy = false, spots = {} }
 end
 
 -- Table avec tous les contrats validés (ancien joueur migré).

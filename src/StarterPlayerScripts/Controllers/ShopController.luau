@@ -412,6 +412,9 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				return
 			end
 			if not hasPlot() then
+				if player:GetAttribute("StartupActive") == true then
+					NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
+				end
 				return
 			end
 			if money.Value < recipe.unlockCost then
@@ -434,6 +437,9 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				return
 			end
 			if not hasPlot() then
+				if player:GetAttribute("StartupActive") == true then
+					NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
+				end
 				return
 			end
 			local price = Config.getEmployeeUpgradeCost(item.id, level)
@@ -457,6 +463,9 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			return
 		end
 		if not hasPlot() then
+			if player:GetAttribute("StartupActive") == true then
+				NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
+			end
 			return
 		end
 		local price = Config.getUpgradeCost(item.id, level)

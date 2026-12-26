@@ -19,6 +19,10 @@ Security.SERVE_DISTANCE = 12
 Security.OVEN_ACTION_COOLDOWN = 0.2
 Security.SERVE_ACTION_COOLDOWN = 0.2
 
+-- Contrats de lancement (chantier) : distance et délai anti-spam des interactions (gravats, piquets, fondation).
+Security.STARTUP_INTERACT_DISTANCE = 12
+Security.STARTUP_ACTION_COOLDOWN = 0.2
+
 -- Pas de la boucle de cuisson (secondes) : un tic = un dixième de seconde.
 Security.PRODUCTION_TICK = 0.1
 

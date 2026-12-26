@@ -39,7 +39,7 @@ Une fiche v7 est rangée sous la clé stable `Player_<UserId>` :
 		schema = 1,
 		constructions = { foundation = false, walls = false, ... }, -- identifiants du catalogue uniquement
 		zones = { base = true, terrace = false, storage = false, proKitchen = false, diningRoom = false },
-		startup = { completed = { clear_lot = false, ... }, legacy = false },
+		startup = { completed = { clear_lot = false, ... }, legacy = false, spots = {} }, -- spots = repères touchés du contrat "spots" en cours
 	},
 	lock = { owner = sessionId, at = os.time() },
 }
@@ -63,7 +63,7 @@ avec le format v6 (mêmes champs, mêmes types).
 
 - 0 €, améliorations au niveau 1, aucun employé, **aucune recette débloquée** (`recipes` à `false`,
   y compris Margherita : elle sera débloquée par le Four dans une étape suivante) ;
-- aucune construction, seule la zone `base` est ouverte, aucun contrat validé, `legacy = false`.
+- aucune construction, seule la zone `base` est ouverte, aucun contrat validé, aucun repère touché (`spots = {}`), `legacy = false`.
 
 ### Fiche ancienne (v1 à v6)
 
@@ -89,7 +89,11 @@ Une fiche v7 valide garde exactement ses champs : les identifiants inconnus sont
 valeurs non booléennes remises à `false`, et la zone `base` reste toujours ouverte. Une zone
 stockée à `true` est conservée (le Prestige pourra ouvrir des zones sans construction) ; une
 construction possédée ouvre aussi sa zone (`unlocksZone`). Si `startup.legacy = true`, les
-constructions historiques sont garanties par union et tous les contrats sont considérés validés.
+constructions historiques sont garanties par union, tous les contrats sont considérés validés
+et `startup.spots` est vidé. Sinon, `startup.spots` ne garde que les repères d'un contrat
+`"spots"` non encore validé : index entiers de 1 à `spotsCount` à `true` ; les clés inconnues,
+hors plage ou non booléennes sont retirées. Une fiche v7 sans champ `spots` (écrite avant la
+PR #2) reste valide (`schema = 1`) et donne `spots = {}`.
 
 ---
 
@@ -194,7 +198,7 @@ protège la fenêtre de transition et un éventuel retour arrière de code.
 `SaveSchema.samePlayerData(storedData, storedV7, newData, deps, now)` remplace l'ancien
 `sameData`. Elle nettoie la fiche stockée (bloc `data` + bloc `v7`) puis la compare champ par
 champ à la fiche canonique à écrire : tous les champs v6, mais aussi `constructions`, `zones` et
-`startup` (`completed` et `legacy`). Elle sert à la garde « réponse perdue » de la sauvegarde
+`startup` (`completed`, `legacy` et `spots`). Elle sert à la garde « réponse perdue » de la sauvegarde
 finale : si le verrou a déjà été retiré et que le stockage contient exactement nos données, la
 sauvegarde est confirmée. Une fiche future ou un bloc `v7` absent ne sont jamais considérés
 comme identiques.
@@ -213,15 +217,21 @@ comme identiques.
   constructions et Chef offert. `unlocksConstruction` et `unlocksEmployee` désignent ce que le
   contrat rend disponible gratuitement **pendant qu'il est actif** (bouton de la fondation,
   recrutement du Chef) ; `requires` liste ce qu'il faut réaliser pour le valider et recevoir
-  `reward`. Les tests simulent la chaîne : 0 € au départ, aucun solde négatif, 50 € restants à
-  la fin (160 € de récompenses − 110 € de constructions).
+  `reward`. `StartupState` contient `completed`, `legacy` et `spots` (index des repères touchés
+  du contrat `"spots"` en cours). Les tests simulent la chaîne : 0 € au départ, aucun solde
+  négatif, 50 € restants à la fin (160 € de récompenses − 110 € de constructions).
 - **`Config/init.luau`** ré-exporte `Config.Constructions` et `Config.Startup`.
 - **`ConstructionBuilder`** : `new(knownIds)` crée un registre isolé ; `registerIn`,
   `buildIn` (renvoie `(résultat, nil)` ou `(nil, "unknown_id" | "missing_builder")`),
   `hasBuilderIn`, `getMissingIn`. Le registre partagé du serveur est configuré par
-  `PlotBuilder/init.luau` (`ConstructionBuilder.configure(Config.Constructions.ids)`) ; les
-  constructeurs des étapes suivantes s'y enregistreront via `ConstructionBuilder.register`.
-  Aucun constructeur n'est encore enregistré : le rendu de la parcelle ne change pas.
+  `PlotBuilder/init.luau` (`ConstructionBuilder.configure(Config.Constructions.ids)`) ; la
+  fondation y est enregistrée (`ConstructionBuilder.register("foundation", Foundation.build)`),
+  les constructeurs des étapes suivantes s'y enregistreront de la même façon.
+- **`StartupRules`** (module serveur pur) : validation des contrats à partir de
+  `Config.Startup.LIST` (repères, conditions, fondation offerte pendant `first_stone`,
+  récompense unique, réparation, `legacy` sans récompense, copie propre de l'état).
+  `StartupService` orchestre le chantier côté serveur et sauvegarde la progression
+  (`startup.spots` comprise).
 
 ---
 
@@ -229,7 +239,7 @@ comme identiques.
 
 ~~~bash
 rokit install                       # installe rojo, selene, stylua, luau-lsp, lune (rokit.toml)
-lune run tests/run.luau             # 46 tests hors Studio
+lune run tests/run.luau             # 62 tests hors Studio
 rojo build default.project.json -o PizzeriaTycoon.rbxlx
 selene src/ && selene tests/
 stylua --check src/                 # + les fichiers de tests
@@ -256,7 +266,16 @@ Les tests couvrent :
   migration idempotente), verrou perdu (aucune écriture), donnée brute non-table conservée dans
   la copie, fiche invalide (copie brute intégrale, fiche nettoyée) ;
 - **interface de construction** (6 tests) : registres isolés et partagé, doublons, identifiants
-  inconnus, constructeur absent, configuration.
+  inconnus, constructeur absent, configuration ;
+- **chantier de départ** (16 tests) : nouveau joueur (0 €, aucun contrat, contrat `clear_lot`
+  actif), repères dans n'importe quel ordre et une seule fois, index invalides et contrats non
+  actifs ignorés, `trace_slab`, fondation offerte seulement pendant `first_stone`, ordre strict
+  des contrats, conditions `requires` (constructions, employé, recette), chaîne complète
+  (160 € de récompenses, 110 € de dépenses, solde final 50 €), ancien joueur `legacy` sans
+  récompense ni repères, réparation d'un état interrompu, trous sans double récompense,
+  sauvegarde v7 des repères (valides conservés, invalides retirés, ancien format sans `spots`,
+  `legacy` vidé), `split`/`normalizeSaveData`/`samePlayerData`, reconnexion en plein contrat
+  (2 gravats sur 4 puis 1 piquet sur 3) et copie d'état.
 
 ### Ce qui reste à tester dans Roblox Studio (non exécutable hors Studio)
 
@@ -266,10 +285,12 @@ qui imite `UpdateAsync` : copie jamais écrasée, copie corrompue, pannes et ré
 verrou perdu). Les vrais modules purs `Economy`, `Employees`, `Constructions`, `Startup` et
 `SaveSchema` sont chargés ; les limites de `Config/Prestige`, `Config/Reviews` et `ServerConfig`
 sont recopiées dans `tests/fixtures.luau` (une dérive de ces bornes ne ferait échouer aucun test).
-Restent propres à Roblox Studio : l'étape 1 de `PlayerStore.load` (pose du verrou, reprise d'une
-session de ce serveur, attente bornée), le câblage des motifs d'échec dans `EconomyService`
-(expulsions) et le comportement réel de `DataStoreService`. Un test DataStore réel reste à faire
-dans un **lieu de test publié** avec « Enable Studio Access to API Services » :
+Restent propres à Roblox Studio : le rendu du chantier (sol nu, gravats, piquets, panneau,
+invitations `ProximityPrompt`, aperçu et construction de la fondation), le HUD et le guide en
+jeu, l'étape 1 de `PlayerStore.load` (pose du verrou, reprise d'une session de ce serveur,
+attente bornée), le câblage des motifs d'échec dans `EconomyService` (expulsions) et le
+comportement réel de `DataStoreService`. Un test DataStore réel reste à faire dans un **lieu de
+test publié** avec « Enable Studio Access to API Services » :
 
 1. Nouveau joueur : 0 €, aucune construction ; recharger → fiche v7 `{ data, v7, lock }` correcte.
 2. Ancien joueur (fiche v6 fabriquée dans le lieu de test) : chargement → `Player_<UserId>_v6_backup`
