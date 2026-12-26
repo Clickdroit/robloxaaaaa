@@ -2,7 +2,7 @@
 
 Cette page regroupe les constantes modifiables du jeu.
 
-Les paramètres partagés serveur + client se trouvent dans **`src/ReplicatedStorage/Shared/Config/`**, répartis par thème (`Economy.luau`, `Customers.luau`, `Employees.luau`, `Prestige.luau`, `Retention.luau`, `Reviews.luau`, `PlotLayout.luau`, `Ui.luau`) et ré-exportés par `init.luau` sous le même nom `Config`.
+Les paramètres partagés serveur + client se trouvent dans **`src/ReplicatedStorage/Shared/Config/`**, répartis par thème (`Economy.luau`, `Customers.luau`, `Employees.luau`, `Prestige.luau`, `Retention.luau`, `Reviews.luau`, `PlotLayout.luau`, `Ui.luau`, `Constructions.luau`, `Startup.luau`) et ré-exportés par `init.luau` sous le même nom `Config`.
 
 Les réglages réservés au serveur (événements, monétisation, ambiance, quêtes, rupture de série quotidienne, avis et classement côté serveur, apparition des clients, seuils anti-triche) se trouvent dans **`src/ServerStorage/ServerConfig/`** (module `ServerConfig`) : ils ne sont jamais envoyés au client.
 
@@ -22,10 +22,10 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 | **COUNTER_STEP_TENTHS** | 2 | Gain de vitesse par niveau de comptoir. |
 | **MIN_PIZZA_INTERVAL_TENTHS** | 6 | Durée de cuisson minimale (comptoir niveau 8). |
 | **COUNTER_MAX_LEVEL** | 8 | Niveau maximal du comptoir. |
-| **COUNTER_BASE_PRICE** | 30 | Prix de base du comptoir. |
+| **COUNTER_BASE_PRICE** | 60 | Prix de base du comptoir. |
 | **BASE_MAX_READY** | 2 | Pizzas prêtes de base (capacité = base + niveau du présentoir). |
 | **DISPLAY_MAX_LEVEL** | 5 | Niveau maximal du présentoir. |
-| **DISPLAY_BASE_PRICE** | 50 | Prix de base du présentoir. |
+| **DISPLAY_BASE_PRICE** | 80 | Prix de base du présentoir. |
 | **ORDERS** | 4 pizzas | Menu des commandes : `id`, `name`, `cookTime` (secondes, comptoir niv. 1), `price` (€, four niv. 1). |
 | **CUSTOMER_PATIENCE** | 30 | Patience d'un client, en secondes. |
 | **CUSTOMER_EAT_TIME** | 3 | Durée du repas avant le paiement, en secondes. |
@@ -41,6 +41,8 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 | **VIP_CHANCE** | 0.15 | Probabilité qu'un nouveau client soit VIP (entre 0 et 1). Un VIP paie sa facture ×2 (`VIP_PAY_MULTIPLIER`) et son pourboire ×1,25 (`VIP_TIP_MULTIPLIER`). |
 | **Recipes** | 6 recettes | `{ id, name, description, unlockCost, cookTime, price, rarity }` (Margherita à 0 €, 5 recettes à débloquer). |
 | **RECIPE_IDS** | 6 identifiants | Ordre d'affichage des recettes. |
+| **Constructions** | 15 constructions (catalogue) | `LIST` ordonnée : `{ id, name, description, kind, price, prerequisites, zone, minPrestige, unlocksZone?, unlocksRecipe? }`. Fondation 0 €, murs 25 €, four 40 € (débloque Margherita), comptoir 25 €, présentoir 20 €. Extensions : terrasse 450 € (sans Prestige), stockage 900 € (Prestige 1), cuisine professionnelle 2 000 € (Prestige 1), salle supplémentaire 3 500 € (Prestige 2). `ZONES = { "base", "terrace", "storage", "proKitchen", "diningRoom" }`. Helpers : `get`, `getPrice`, `prerequisitesMet`, `createOwned`, `createZones`. |
+| **Startup** | 6 contrats de lancement | `LIST` ordonnée : `clear_lot` (4 gravats, 30 €), `trace_slab` (3 piquets, 30 €), `first_stone` (fondation offerte, 20 €), `raise_walls` (murs, 30 €), `kitchen` (four + comptoir, 30 €), `open_service` (présentoir + Chef offert, 20 €). Helpers : `get`, `getStep`, `getActive`, `isCompleted`, `createState`, `createCompleted`. |
 | **Employees** | `chef`, `serveur` | `maxLevel`, `hireCost`, `costGrowth`, `baseCooldown`, `cooldownStep`, `minCooldown`, `baseSpeed`, `speedStep`. |
 | **Upgrades** | 3 améliorations | `ovenSpeed`, `terrace`, `tips` : `maxLevel`, `baseCost`, `costGrowth`. |
 | **Events** | 3 événements (ServerConfig) | Réglages du Rush du Midi (`firstDelaySeconds`, `intervalSeconds`, `rushDurationSeconds`, `rushTipMultiplier`, `rushSpawnMultiplier`), du Critique Gastronomique (`criticMinDelaySeconds`, `criticMaxDelaySeconds`, `criticChance`, `criticPatienceThreshold`, `criticPayMultiplier`, `criticRatingBonus`) et de l'Heure VIP (`vipFirstDelaySeconds`, `vipDurationSeconds`, `vipIntervalSeconds`, `vipTipMultiplier`, `vipChanceMultiplier`). |
@@ -53,5 +55,7 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 | **Leaderboard** | [Voir Gameplay](GAMEPLAY.md#visite-avis-et-classement-du-serveur) | Partagé : `topCount = 5`. Serveur (ServerConfig) : `LEADERBOARD_REFRESH_SECONDS = 10`, `LEADERBOARD_MAX_NAME_LENGTH = 20`. |
 
 Les réglages `CUSTOMER_*`, `VIP_CHANCE`, `VIP_PAY_MULTIPLIER`, `VIP_TIP_MULTIPLIER`, `ORDER_MAX_TIP`, `ORDER_TIP_RATE`, `MANUAL_FAST_*`, `HOT_PIZZA_*`, `EARLY_*`, `Events`, `GAMEPASSES`, `DEVELOPER_PRODUCTS`, `RUSH_HOUR`, `QUESTS`, `Ambiance`, `DAILY_MISSED_SECONDS`, `REVIEW_*`, `LEADERBOARD_*` et les seuils anti-triche (`MAX_UPGRADE_DISTANCE`, `OVEN_INTERACT_DISTANCE`, `SERVE_DISTANCE`, délais anti-spam, plafonds de Prestige et d'avis) sont lus via `ServerConfig` (dossier `src/ServerStorage/ServerConfig/`), jamais envoyés au client. Les formats `formatStars` et `shortenName` sont aussi dans `ServerConfig`.
+
+`Constructions.luau`, `Startup.luau`, `SaveSchema.luau`, `SaveMigration.luau` et `ConstructionBuilder.luau` sont des modules purs (aucune API Roblox) : leurs valeurs sont vérifiées par les tests Lune (`lune run tests/run.luau`, voir [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md)).
 
 Les identifiants des sons ne sont pas dans `Config/` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.

@@ -23,11 +23,16 @@ local Decor = require(script:WaitForChild("Decor"))
 local Oven = require(script:WaitForChild("Oven"))
 local Terrace = require(script:WaitForChild("Terrace"))
 local CustomerSpots = require(script:WaitForChild("CustomerSpots"))
+local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
 
 local PLOT_TOP = Common.PLOT_TOP
 local SPAWN_Z = Common.SPAWN_Z
 
 local PlotBuilder = {}
+
+-- Registre des constructeurs d'éléments : configuré avec les identifiants du catalogue.
+-- Les modules de construction des étapes suivantes s'y enregistrent via ConstructionBuilder.register.
+ConstructionBuilder.configure(Config.Constructions.ids)
 
 export type PlotVisuals = Common.PlotVisuals
 export type Upgrades = Common.Upgrades

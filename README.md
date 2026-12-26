@@ -67,6 +67,8 @@ Le test des DataStores dans Studio est décrit dans [docs/ARCHITECTURE.md](docs/
 
 ## ✅ Validation du projet
 
+Les outils sont épinglés dans **`rokit.toml`** (Rojo, Selene, StyLua, luau-lsp, Lune) : `rokit install` les installe.
+
 Commandes obligatoires, à lancer depuis la racine du dépôt avant de livrer une modification :
 
 ~~~bash
@@ -74,13 +76,16 @@ Commandes obligatoires, à lancer depuis la racine du dépôt avant de livrer un
 rojo build default.project.json -o PizzeriaTycoon.rbxlx
 
 # Analyse statique Luau (règles Roblox) : 0 erreur, 0 avertissement.
-selene src/
+selene src/ && selene tests/
 
 # Vérifie le formatage sans modifier les fichiers.
-stylua --check src/
+stylua --check src/ && stylua --check tests/
+
+# Tests hors Studio (catalogue, contrats, sauvegarde v7, migration v1 à v6, interface).
+lune run tests/run.luau
 ~~~
 
-Pour appliquer le formatage : `stylua src/`.
+Pour appliquer le formatage : `stylua src/ tests/`. Le guide des tests et de la migration est dans [docs/SAUVEGARDE_V7.md](docs/SAUVEGARDE_V7.md).
 
 Si `luau-lsp` est installé, l'analyse de types se lance avec la carte des sources Rojo :
 
@@ -96,12 +101,14 @@ luau-lsp analyze --definitions=globalTypes.d.luau --sourcemap=sourcemap.json src
 ~~~text
 robloxaaaaa/
 ├── default.project.json   # projet Rojo : assemble le lieu
+├── rokit.toml             # outils épinglés (Rojo, Selene, StyLua, luau-lsp, Lune)
 ├── selene.toml            # analyse statique (règles Roblox)
 ├── stylua.toml            # style de code
 ├── .luaurc                # analyse Luau (mode strict)
 ├── .gitignore             # fichiers générés (dont PizzeriaTycoon.rbxlx)
 ├── REGLAGES.md            # réglages Studio (streaming, éclairage, World)
 ├── docs/                  # documentation détaillée et archive
+├── tests/                 # tests hors Studio (Lune) : catalogue, migration, interface
 └── src/                   # sources Luau et modèles Rojo
     ├── ReplicatedStorage/Shared/   # Config (partagé) + Remotes
     ├── ServerStorage/ServerConfig/ # réglages réservés au serveur
@@ -125,6 +132,7 @@ Le tableau complet des constantes est dans [docs/CONFIGURATION.md](docs/CONFIGUR
 
 - [Gameplay, économie et progression](docs/GAMEPLAY.md) — fonctionnalités, recettes, employés, améliorations, Prestige, rétention, avis, classement et multijoueur.
 - [Architecture, structure et sauvegarde](docs/ARCHITECTURE.md) — sauvegarde des données, structure complète du dépôt, architecture et sécurité.
+- [Sauvegarde v7, migration et sauvegarde de secours](docs/SAUVEGARDE_V7.md) — format de la fiche v7, migration v1 à v6, copie de secours, garde anti-ancienne version et tests.
 - [Configuration](docs/CONFIGURATION.md) — constantes modifiables.
 - [Réglages Studio](REGLAGES.md) — streaming, éclairage et monde.
 - [Audit final et checklist de test mobile](docs/AUDIT_FINAL.md) — goulots d'étranglement restants et tests à faire dans Studio et sur téléphone.
@@ -138,6 +146,7 @@ Le tableau complet des constantes est dans [docs/CONFIGURATION.md](docs/CONFIGUR
 - **DataStoreService** — persistance des données des joueurs.
 - **RemoteEvent** et **UnreliableRemoteEvent** — communication entre le client et le serveur (les effets éphémères utilisent l'envoi non fiable).
 - **Selene**, **StyLua** et **luau-lsp** — analyse statique, formatage et vérification des types.
+- **Lune** et **Rokit** — tests hors Studio (`lune run tests/run.luau`) et installation des versions d'outils épinglées.
 - **Git et GitHub** — versionnement et collaboration.
 
 ---

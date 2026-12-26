@@ -45,6 +45,9 @@ function SaveService.buildSnapshot(player: Player): PlayerStore.SaveData?
 		stats = LeaderboardService.getStatsData(player),
 		reviews = ReviewService.getReviewData(player),
 		prestige = GameState.copyPrestige(GameState.getPrestige(player)),
+		constructions = GameState.copyConstructions(GameState.getConstructions(player)),
+		zones = GameState.copyZones(GameState.getZones(player)),
+		startup = GameState.copyStartup(GameState.getStartup(player)),
 	}
 end
 

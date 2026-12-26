@@ -1,17 +1,37 @@
 --!strict
 --[[
 	PlayerStore (module serveur)
-	Garde l'argent, les améliorations, employés, recettes et reçus d'achat de chaque joueur
+	Garde l'argent, les améliorations, employés, recettes, reçus d'achat, rétention, statistiques,
+	avis, prestige et (depuis la v7) constructions, zones et contrats de lancement de chaque joueur
 	dans le stockage de Roblox (DataStore). Chaque joueur a une seule fiche, toujours rangée sous
-	la même clé stable "Player_" .. UserId (jamais le pseudo). Les données sont stockées telles
-	quelles : aucune compression manuelle (Roblox compresse déjà chaque valeur automatiquement).
+	la clé stable "Player_" .. UserId (jamais le pseudo). Aucune compression manuelle (Roblox
+	compresse déjà chaque valeur automatiquement).
 
-	Pour éviter que deux serveurs écrasent la même fiche (reconnexion rapide, téléportation),
-	la fiche porte un verrou de session : quand un serveur charge la fiche, il pose un badge
-	(son identifiant de session + l'heure). Lui seul peut ensuite l'écrire, et il retire le
-	badge quand le joueur part ou quand la sauvegarde est terminée.
+	Format de la fiche v7 (voir SaveSchema pour le détail du schéma et du nettoyage) :
+	{
+		data = { version = 7, money, upgrades, employees, recipes, receipts, daily, quests,
+			stats, reviews, prestige }, -- champs compatibles avec l'ancien format v6
+		v7 = { schema = 1, constructions, zones, startup }, -- champs de la refonte
+		lock = { owner = sessionId, at = os.time() },
+	}
+	Les champs v7 sont dans une clé de premier niveau (record.v7) : l'ancienne version du jeu
+	(v6) ne connaît que record.data et conserve les autres clés de l'enregistrement. Elle ne peut
+	donc pas effacer silencieusement les constructions, zones et contrats. Une fiche d'un schéma
+	plus récent (data.version > 7 ou v7.schema > 1) est refusée (motif "schema").
 
-	Règles de fiabilité :
+	Migration des anciennes fiches (v1 à v6) — priorité absolue :
+	1. UpdateAsync pose le verrou de session SANS modifier les anciennes données.
+	2. La sauvegarde de secours "Player_<UserId>_v6_backup" est créée sur la clé dédiée si elle
+	   n'existe pas, sinon vérifiée. Elle n'est JAMAIS écrasée (UpdateAsync ne réécrit que si la
+	   clé est vide) et son intégrité est vérifiée par empreinte (SaveSchema.verifyBackup).
+	   Échec de copie ou copie illisible : la migration est refusée (motif "backup"), le verrou
+	   est libéré et la fiche ancienne reste intacte.
+	3. UpdateAsync (sous notre verrou) écrit record.data (v6 nettoyé, version 7) et record.v7.
+	   Échec : le verrou est libéré, la fiche ancienne reste intacte (motif "datastore").
+	Toute fiche existante sans bloc v7 valide est traitée comme ancienne, même si ses données
+	sont illisibles (la copie de secours conserve alors la fiche brute).
+
+	Règles de fiabilité (inchangées) :
 	- Tous les accès DataStore passent par UpdateAsync (aucun GetAsync : la lecture et la pose
 	  du verrou se font en une seule opération atomique), toujours dans un pcall avec 3 essais
 	  et une attente exponentielle avec hasard entre les essais. Les fonctions passées à
@@ -44,14 +64,17 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
+local SaveSchema = require(script.Parent:WaitForChild("SaveSchema"))
+local SaveMigration = require(script.Parent:WaitForChild("SaveMigration"))
 
 local STORE_NAME = "PizzeriaTycoon" -- nom du stockage (ne pas changer si des joueurs ont déjà joué)
-local DATA_VERSION = 6 -- v6 : ajoute le prestige (rebirths, Jetons Étoile, perks permanents)
+local BACKUP_KEY_SUFFIX = "_v6_backup" -- sauvegarde de secours avant la première migration v7
 
 --[[
 	Prestige : ce qui est réinitialisé et ce qui est conservé (décidé par TycoonServer).
 	- Réinitialisé : money, upgrades, employees, recipes (la pizzeria actuelle repart de zéro).
-	- Conservé : prestige (rebirths, stars, perks), daily, quests, stats, reviews, receipts.
+	- Conservé : prestige (rebirths, stars, perks), daily, quests, stats, reviews, receipts,
+	  et depuis la v7 les constructions, zones et contrats de lancement.
 	Ce module ne fait que stocker et nettoyer les champs : il ne réinitialise jamais rien lui-même.
 ]]
 local LOCK_LEASE_SECONDS = 600 -- durée de vie du verrou (10 min) ; renouvelé à chaque sauvegarde
@@ -65,95 +88,48 @@ local MIN_BUDGET_FOR_NON_CRITICAL_SAVE = 5 -- requêtes gardées en réserve pou
 local LOCK_MAX_CLOCK_SKEW_SECONDS = 60 -- au-delà, un horodatage de verrou dans le futur est jugé invalide
 local LOAD_LOCK_WAIT_SECONDS = 30 -- attente maximale quand la fiche est tenue par une autre session
 local LOAD_LOCK_POLL_SECONDS = 5 -- délai entre deux vérifications du verrou pendant l'attente
-local MAX_RECEIPTS = 100 -- nombre de PurchaseId récents gardés par joueur
-local MAX_PURCHASE_ID_LENGTH = 64
-local MAX_REVIEW_ID_LENGTH = 20 -- un UserId en texte (20 chiffres au maximum)
-local MAX_QUEST_DAY = 1_000_000_000
+local MAX_PURCHASE_ID_LENGTH = SaveSchema.MAX_PURCHASE_ID_LENGTH
 
 local store = DataStoreService:GetDataStore(STORE_NAME)
+local deps = SaveSchema.buildDeps(Config, ServerConfig)
 
--- Les données d'une fiche.
-export type Upgrades = {
-	oven: number, -- niveau du four (entier >= 1)
-	counter: number, -- niveau du comptoir (entier >= 1)
-	display: number, -- niveau du présentoir (entier >= 1)
-	ovenSpeed: number,
-	terrace: number,
-	tips: number,
-}
-
-export type Employees = {
-	chef: number,
-	serveur: number,
-}
+-- Les données d'une fiche (types définis par SaveSchema, ré-exportés pour les autres services).
+export type Upgrades = SaveSchema.Upgrades
+export type Employees = SaveSchema.Employees
 
 -- PurchaseId déjà traités -> heure du traitement (pour ne jamais accorder deux fois un achat).
-export type Receipts = { [string]: number }
+export type Receipts = SaveSchema.Receipts
 
 -- Récompense quotidienne : dernier jour réclamé et horodatage UTC (os.time) du jour de la réclamation.
-export type DailyData = {
-	lastClaimAt: number, -- 0 = jamais réclamée
-	day: number, -- dernier jour réclamé (1 à 7), 0 = aucun
-}
+export type DailyData = SaveSchema.DailyData
 
 -- Quêtes du jour : jour UTC des quêtes et progression / réclamations par identifiant de quête.
-export type QuestData = {
-	day: number, -- jour UTC (math.floor(os.time() / 86400)), 0 = jamais initialisé
-	progress: { [string]: number },
-	claimed: { [string]: boolean },
-}
+export type QuestData = SaveSchema.QuestData
 
 -- Statistiques de la pizzeria pour le classement du serveur.
-export type Stats = {
-	revenue: number, -- chiffre d'affaires total (entier >= 0)
-	ratingSum: number, -- somme des étoiles reçues
-	ratingCount: number, -- nombre d'avis reçus
-}
+export type Stats = SaveSchema.Stats
 
 -- Avis récents laissés par le joueur : "UserId" de la pizzeria -> horodatage UTC du dernier avis.
-export type ReviewHistory = { [string]: number }
+export type ReviewHistory = SaveSchema.ReviewHistory
 
 -- Prestige du joueur : conservé à chaque Rebirth (jamais réinitialisé par le prestige).
-export type PrestigeData = {
-	rebirths: number, -- nombre de Rebirths (0 à Config.Prestige.MAX_REBIRTHS)
-	stars: number, -- Jetons Étoile disponibles (non dépensés)
-	perks: { [string]: number }, -- niveau de chaque perk permanent (id -> niveau)
-}
+export type PrestigeData = SaveSchema.PrestigeData
 
-export type PlayerData = {
-	version: number,
-	money: number, -- argent du joueur (entier >= 0)
-	upgrades: Upgrades,
-	employees: Employees,
-	recipes: { [string]: boolean },
-	receipts: Receipts,
-	daily: DailyData,
-	quests: QuestData,
-	stats: Stats,
-	reviews: ReviewHistory,
-	prestige: PrestigeData,
-}
+-- Fiche complète d'un joueur (champs v6 + constructions, zones et contrats de lancement v7).
+export type PlayerData = SaveSchema.PlayerData
 
 -- Ce que le serveur de jeu fournit pour sauvegarder (version et reçus sont gérés ici).
-export type SaveData = {
-	money: number,
-	upgrades: Upgrades,
-	employees: Employees,
-	recipes: { [string]: boolean },
-	daily: DailyData,
-	quests: QuestData,
-	stats: Stats,
-	reviews: ReviewHistory,
-	prestige: PrestigeData,
-}
+export type SaveData = SaveSchema.SaveData
 
 export type SnapshotProvider = (Player) -> SaveData?
 
 -- Raison d'un échec de chargement :
 -- "lock"      : verrou encore actif après l'attente bornée (secondes restantes renvoyées) ;
--- "datastore" : erreur DataStore après 3 essais ;
--- "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé).
-export type LoadFailureReason = "lock" | "datastore" | "cancelled"
+-- "datastore" : erreur DataStore après 3 essais (ou échec d'écriture de la migration) ;
+-- "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé) ;
+-- "backup"    : sauvegarde de secours absente, illisible ou non vérifiable (fiche intacte) ;
+-- "schema"    : fiche créée par une version plus récente du jeu (refusée sans écriture).
+export type LoadFailureReason = "lock" | "datastore" | "cancelled" | "backup" | "schema"
 
 -- Une session = un joueur chargé par ce serveur (identifiant du verrou + reçus de la session).
 type Session = {
@@ -189,6 +165,11 @@ local PlayerStore = {}
 -- Clé de la fiche d'un joueur (toujours le UserId, jamais le pseudo).
 local function getKey(player: Player): string
 	return "Player_" .. player.UserId
+end
+
+-- Clé de la sauvegarde de secours créée avant la première migration v7.
+local function getBackupKey(player: Player): string
+	return getKey(player) .. BACKUP_KEY_SUFFIX
 end
 
 -- Attente avant un nouvel essai : 1 s, puis 2 s... avec un petit hasard pour éviter
@@ -290,342 +271,6 @@ local function withRetry(label: string, playerName: string, operation: () -> (),
 	return false
 end
 
--- Lit un entier borné ; sinon renvoie le défaut.
-local function sanitizeLevel(raw: any, default: number, min: number, max: number): number
-	if type(raw) == "number" and raw >= min and raw < math.huge then
-		return math.min(math.floor(raw), max)
-	end
-	return default
-end
-
-local function defaultRecipes(): { [string]: boolean }
-	local recipes: { [string]: boolean } = {}
-	for _, id in Config.RECIPE_IDS do
-		recipes[id] = Config.Recipes[id].unlockCost <= 0
-	end
-	return recipes
-end
-
--- Garde seulement les MAX_RECEIPTS reçus les plus récents.
-local function trimReceipts(receipts: Receipts)
-	local count = 0
-	for _ in receipts do
-		count += 1
-	end
-	while count > MAX_RECEIPTS do
-		local oldestId: string? = nil
-		local oldestAt = math.huge
-		for purchaseId, timestamp in receipts do
-			if timestamp < oldestAt then
-				oldestAt = timestamp
-				oldestId = purchaseId
-			end
-		end
-		if oldestId == nil then
-			break
-		end
-		receipts[oldestId :: string] = nil
-		count -= 1
-	end
-end
-
--- Vérifie les reçus chargés : uniquement des PurchaseId (texte court) -> horodatage valide.
-local function sanitizeReceipts(raw: any): Receipts
-	local receipts: Receipts = {}
-	if type(raw) ~= "table" then
-		return receipts
-	end
-	for purchaseId, timestamp in raw do
-		if
-			type(purchaseId) == "string"
-			and #purchaseId > 0
-			and #purchaseId <= MAX_PURCHASE_ID_LENGTH
-			and type(timestamp) == "number"
-			and timestamp >= 0
-			and timestamp < math.huge
-		then
-			receipts[purchaseId] = timestamp
-		end
-	end
-	trimReceipts(receipts)
-	return receipts
-end
-
--- Garde les avis encore utiles (moins de Reviews.cooldownSeconds) : au-delà, le joueur peut noter à nouveau.
-local function sanitizeReviews(raw: any): ReviewHistory
-	local reviews: ReviewHistory = {}
-	if type(raw) ~= "table" then
-		return reviews
-	end
-	local now = os.time()
-	local kept: { { key: string, at: number } } = {}
-	for key, timestamp in raw do
-		if
-			type(key) == "string"
-			and #key > 0
-			and #key <= MAX_REVIEW_ID_LENGTH
-			and string.match(key, "^%d+$") ~= nil
-			and type(timestamp) == "number"
-			and timestamp >= 0
-			and timestamp < math.huge
-		then
-			local at = math.floor(timestamp)
-			-- On ignore un horodatage dans le futur (il bloquerait les avis trop longtemps).
-			if at <= now + 60 and now - at < Config.Reviews.cooldownSeconds then
-				table.insert(kept, { key = key, at = at })
-			end
-		end
-	end
-	table.sort(kept, function(a: { key: string, at: number }, b: { key: string, at: number })
-		return a.at > b.at
-	end)
-	for index = 1, math.min(#kept, ServerConfig.REVIEW_MAX_HISTORY) do
-		reviews[kept[index].key] = kept[index].at
-	end
-	return reviews
-end
-
--- Vérifie les anciennes et actuelles fiches, puis renvoie une structure version 6.
-local function sanitize(raw: any): PlayerData
-	local money = 0
-	local oven = 1
-	local counter = 1
-	local display = 1
-	local ovenSpeed = 1
-	local terrace = 1
-	local tips = 1
-	local chef = 0
-	local serveur = 0
-	local recipes = defaultRecipes()
-	local receipts: Receipts = {}
-	local daily: DailyData = { lastClaimAt = 0, day = 0 }
-	local quests: QuestData = { day = 0, progress = {}, claimed = {} }
-	local stats: Stats = { revenue = 0, ratingSum = 0, ratingCount = 0 }
-	local reviews: ReviewHistory = {}
-	local prestige: PrestigeData = { rebirths = 0, stars = 0, perks = {} }
-
-	if type(raw) == "table" then
-		-- `v >= 0` est faux pour NaN ; `v < math.huge` écarte l'infini.
-		if type(raw.money) == "number" and raw.money >= 0 and raw.money < math.huge then
-			money = math.min(math.floor(raw.money), Config.MAX_MONEY)
-		end
-
-		if type(raw.upgrades) == "table" and raw.upgrades.oven ~= nil then
-			oven = sanitizeLevel(raw.upgrades.oven, 1, 1, Config.MAX_OVEN_LEVEL)
-		else
-			-- Ancienne fiche version 1 : le niveau du four était dans "level".
-			oven = sanitizeLevel(raw.level, 1, 1, Config.MAX_OVEN_LEVEL)
-		end
-
-		if type(raw.upgrades) == "table" then
-			counter = sanitizeLevel(raw.upgrades.counter, 1, 1, Config.COUNTER_MAX_LEVEL)
-			display = sanitizeLevel(raw.upgrades.display, 1, 1, Config.DISPLAY_MAX_LEVEL)
-			ovenSpeed = sanitizeLevel(raw.upgrades.ovenSpeed, 1, 1, Config.Upgrades.ovenSpeed.maxLevel)
-			terrace = sanitizeLevel(raw.upgrades.terrace, 1, 1, Config.Upgrades.terrace.maxLevel)
-			tips = sanitizeLevel(raw.upgrades.tips, 1, 1, Config.Upgrades.tips.maxLevel)
-		end
-
-		if type(raw.employees) == "table" then
-			chef = sanitizeLevel(raw.employees.chef, 0, 0, Config.Employees.chef.maxLevel)
-			serveur = sanitizeLevel(raw.employees.serveur, 0, 0, Config.Employees.serveur.maxLevel)
-		end
-
-		if type(raw.recipes) == "table" then
-			for _, id in Config.RECIPE_IDS do
-				if raw.recipes[id] == true then
-					recipes[id] = true
-				end
-			end
-		end
-
-		receipts = sanitizeReceipts(raw.receipts)
-
-		-- Récompense quotidienne : horodatage UTC toujours ramené au présent s'il est dans le futur.
-		if type(raw.daily) == "table" then
-			local lastClaimAt = 0
-			if
-				type(raw.daily.lastClaimAt) == "number"
-				and raw.daily.lastClaimAt > 0
-				and raw.daily.lastClaimAt < math.huge
-			then
-				lastClaimAt = math.min(math.floor(raw.daily.lastClaimAt), os.time())
-			end
-			if lastClaimAt > 0 then
-				daily.lastClaimAt = lastClaimAt
-				daily.day = sanitizeLevel(raw.daily.day, 1, 1, #Config.DAILY_REWARDS)
-			end
-		end
-
-		-- Quêtes du jour : uniquement des identifiants connus de ServerConfig.QUESTS, bornés à leur objectif.
-		if type(raw.quests) == "table" then
-			quests.day = sanitizeLevel(raw.quests.day, 0, 0, MAX_QUEST_DAY)
-			if type(raw.quests.progress) == "table" then
-				for id, value in raw.quests.progress do
-					local quest = if type(id) == "string" then ServerConfig.getQuest(id) else nil
-					if quest then
-						quests.progress[id] = sanitizeLevel(value, 0, 0, quest.target)
-					end
-				end
-			end
-			if type(raw.quests.claimed) == "table" then
-				for id, value in raw.quests.claimed do
-					if value == true and type(id) == "string" and ServerConfig.getQuest(id) ~= nil then
-						quests.claimed[id] = true
-					end
-				end
-			end
-		end
-
-		-- Statistiques de la pizzeria (classement du serveur).
-		if type(raw.stats) == "table" then
-			local count = sanitizeLevel(raw.stats.ratingCount, 0, 0, Config.Reviews.maxRatings)
-			local sum = sanitizeLevel(raw.stats.ratingSum, 0, 0, Config.Reviews.maxRatings * 5)
-			stats.revenue = sanitizeLevel(raw.stats.revenue, 0, 0, Config.MAX_MONEY)
-			stats.ratingCount = count
-			stats.ratingSum = math.min(sum, count * 5)
-		end
-
-		reviews = sanitizeReviews(raw.reviews)
-
-		-- Prestige : Rebirths, Jetons Étoile et perks permanents.
-		if type(raw.prestige) == "table" then
-			prestige.rebirths = sanitizeLevel(raw.prestige.rebirths, 0, 0, Config.Prestige.MAX_REBIRTHS)
-			prestige.stars = sanitizeLevel(raw.prestige.stars, 0, 0, ServerConfig.PRESTIGE_MAX_STARS)
-			if type(raw.prestige.perks) == "table" then
-				for _, perkId in Config.PRESTIGE_PERK_IDS do
-					local def = Config.getPrestigePerk(perkId)
-					if def then
-						local level = sanitizeLevel(raw.prestige.perks[perkId], 0, 0, def.maxLevel)
-						if level > 0 then
-							prestige.perks[perkId] = level
-						end
-					end
-				end
-			end
-		end
-	end
-
-	return {
-		version = DATA_VERSION,
-		money = money,
-		upgrades = {
-			oven = oven,
-			counter = counter,
-			display = display,
-			ovenSpeed = ovenSpeed,
-			terrace = terrace,
-			tips = tips,
-		},
-		employees = { chef = chef, serveur = serveur },
-		recipes = recipes,
-		receipts = receipts,
-		daily = daily,
-		quests = quests,
-		stats = stats,
-		reviews = reviews,
-		prestige = prestige,
-	}
-end
-
-local function sameReceipts(a: any, b: Receipts): boolean
-	if type(a) ~= "table" then
-		return next(b) == nil
-	end
-	for purchaseId, timestamp in b do
-		if a[purchaseId] ~= timestamp then
-			return false
-		end
-	end
-	for purchaseId in a do
-		if b[purchaseId] == nil then
-			return false
-		end
-	end
-	return true
-end
-
-local function sameRecipes(a: any, b: { [string]: boolean }): boolean
-	for _, id in Config.RECIPE_IDS do
-		if (a[id] == true) ~= (b[id] == true) then
-			return false
-		end
-	end
-	return true
-end
-
--- Deux tables "texte -> nombre" sont-elles identiques ?
-local function sameNumberMap(a: any, b: { [string]: number }): boolean
-	if type(a) ~= "table" then
-		return next(b) == nil
-	end
-	for key, value in b do
-		if a[key] ~= value then
-			return false
-		end
-	end
-	for key in a do
-		if b[key] == nil then
-			return false
-		end
-	end
-	return true
-end
-
--- Deux tables "texte -> booléen" sont-elles identiques ?
-local function sameBooleanMap(a: any, b: { [string]: boolean }): boolean
-	if type(a) ~= "table" then
-		return next(b) == nil
-	end
-	for key, value in b do
-		if (a[key] == true) ~= (value == true) then
-			return false
-		end
-	end
-	for key, value in a do
-		if value == true and b[key] ~= true then
-			return false
-		end
-	end
-	return true
-end
-
--- Les données d'une fiche sont-elles déjà exactement celles qu'on veut écrire ?
-local function sameData(a: any, b: PlayerData): boolean
-	return type(a) == "table"
-		and a.version == b.version
-		and a.money == b.money
-		and type(a.upgrades) == "table"
-		and a.upgrades.oven == b.upgrades.oven
-		and a.upgrades.counter == b.upgrades.counter
-		and a.upgrades.display == b.upgrades.display
-		and a.upgrades.ovenSpeed == b.upgrades.ovenSpeed
-		and a.upgrades.terrace == b.upgrades.terrace
-		and a.upgrades.tips == b.upgrades.tips
-		and type(a.employees) == "table"
-		and a.employees.chef == b.employees.chef
-		and a.employees.serveur == b.employees.serveur
-		and type(a.recipes) == "table"
-		and sameRecipes(a.recipes, b.recipes)
-		and sameReceipts(a.receipts, b.receipts)
-		and type(a.daily) == "table"
-		and a.daily.lastClaimAt == b.daily.lastClaimAt
-		and a.daily.day == b.daily.day
-		and type(a.quests) == "table"
-		and a.quests.day == b.quests.day
-		and sameNumberMap(a.quests.progress, b.quests.progress)
-		and sameBooleanMap(a.quests.claimed, b.quests.claimed)
-		and type(a.stats) == "table"
-		and a.stats.revenue == b.stats.revenue
-		and a.stats.ratingSum == b.stats.ratingSum
-		and a.stats.ratingCount == b.stats.ratingCount
-		and sameNumberMap(a.reviews, b.reviews)
-		and type(a.prestige) == "table"
-		and a.prestige.rebirths == b.prestige.rebirths
-		and a.prestige.stars == b.prestige.stars
-		and type(a.prestige.perks) == "table"
-		and sameNumberMap(a.prestige.perks, b.prestige.perks)
-end
-
 ------------------------------------------------------------------------------
 -- Verrou de sauvegarde par joueur
 ------------------------------------------------------------------------------
@@ -686,13 +331,39 @@ local function releaseSession(player: Player, sessionId: string): boolean
 	end)
 end
 
+-- Adaptateur et options de SaveMigration (sauvegarde de secours + écriture de la migration).
+local migrationStore: SaveMigration.Store = {
+	update = function(key: string, transform: (any) -> any): any
+		return store:UpdateAsync(key, transform)
+	end,
+}
+
+local function makeMigrationOptions(playerName: string): SaveMigration.Options
+	return {
+		maxAttempts = MAX_ATTEMPTS,
+		sleep = function(attempt: number)
+			task.wait(getRetryDelay(attempt))
+		end,
+		log = function(message: string)
+			warn(message)
+		end,
+		now = function(): number
+			return os.time()
+		end,
+		label = playerName,
+	}
+end
+
 -- Charge la fiche d'un joueur et pose le verrou de session.
 -- Renvoie (true, données) si ça a marché.
 -- En cas d'échec, renvoie (false, nil, raison) :
 --   "lock"      : la fiche est encore tenue par une autre session après l'attente bornée
 --                 (le nombre de secondes restantes est donné en 4e valeur) ;
---   "datastore" : erreur DataStore après 3 essais (comportement inchangé) ;
---   "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé).
+--   "datastore" : erreur DataStore après 3 essais (ou échec d'écriture de la migration) ;
+--   "cancelled" : le joueur a quitté la partie pendant le chargement (aucun verrou laissé) ;
+--   "backup"    : la sauvegarde de secours n'a pas pu être créée ou vérifiée avant la migration
+--                 (la fiche ancienne reste intacte, aucune donnée n'est modifiée) ;
+--   "schema"    : la fiche a été créée par une version plus récente du jeu (refusée, non écrite).
 -- isCancelled (optionnel) est appelé pour savoir si le joueur est parti pendant l'attente.
 -- En cas d'échec, aucune session n'est créée : l'appelant ne doit PAS sauvegarder
 -- (pour ne pas écraser les vraies données avec les valeurs par défaut).
@@ -714,33 +385,42 @@ function PlayerStore.load(
 	-- d'attente n'est pas dépassé. Chaque essai DataStore garde ses 3 tentatives.
 	while true do
 		if hasLeft() then
-			return false, nil, "cancelled"
+			return false, nil, "cancelled", nil
 		end
 
 		-- Résultat d'un essai (ou de ses 3 tentatives en cas d'erreur DataStore).
-		local claimed = false
 		local loaded: PlayerData? = nil
 		local lockRemaining = 0
 		local reclaimedPlayer: Player? = nil
 		local reclaimedSessionId: string? = nil
+		local legacyPending = false
+		local legacyData: any = nil
+		local legacyVersion = 0
+		local refusedFuture = false
 		local callSucceeded = false
 
 		for attempt = 1, MAX_ATTEMPTS do
 			-- Remis à zéro à chaque tentative : UpdateAsync peut relancer la fonction.
-			claimed = false
 			loaded = nil
 			lockRemaining = 0
 			reclaimedPlayer = nil
 			reclaimedSessionId = nil
+			legacyPending = false
+			legacyData = nil
+			legacyVersion = 0
+			refusedFuture = false
 
 			local ok, err = pcall(function()
 				store:UpdateAsync(key, function(old: any)
 					-- Remis à zéro à chaque appel : UpdateAsync peut relancer la fonction.
-					claimed = false
 					loaded = nil
 					lockRemaining = 0
 					reclaimedPlayer = nil
 					reclaimedSessionId = nil
+					legacyPending = false
+					legacyData = nil
+					legacyVersion = 0
+					refusedFuture = false
 
 					-- Joueur parti pendant l'attente : on annule l'écriture (aucun verrou posé).
 					if hasLeft() then
@@ -749,19 +429,23 @@ function PlayerStore.load(
 
 					local now = os.time()
 
-					-- Fiche normale : { data = ..., lock = ... }. Une fiche très ancienne
-					-- enregistrée sans enveloppe (champs money/level à la racine) est migrée.
+					-- Fiche normale : { data = ..., v7 = ..., lock = ... }. Une fiche très ancienne
+					-- enregistrée sans enveloppe (champs money/level à la racine) ou une valeur
+					-- brute inattendue (non-table) est enveloppée dans record.data : la valeur
+					-- brute est ainsi conservée dans la sauvegarde de secours.
 					local record: any
-					if
-						type(old) == "table"
-						and old.data == nil
-						and (old.money ~= nil or old.upgrades ~= nil or old.level ~= nil)
-					then
+					if type(old) ~= "table" then
+						record = if old ~= nil then { data = old } else {}
+					elseif old.data == nil and (old.money ~= nil or old.upgrades ~= nil or old.level ~= nil) then
 						record = { data = old }
-					elseif type(old) == "table" then
-						record = old
 					else
-						record = {}
+						record = old
+					end
+
+					-- Fiche d'une version plus récente du jeu : refus sans aucune écriture.
+					if SaveSchema.isFutureRecord(record.data, record.v7) then
+						refusedFuture = true
+						return nil
 					end
 
 					-- Un autre serveur (ou une ancienne session) tient-il la fiche ?
@@ -780,11 +464,25 @@ function PlayerStore.load(
 						end
 					end
 
-					-- On nettoie les données (migration incluse), on pose notre verrou et on garde les données lues.
-					local data = sanitize(record.data)
-					record.data = data
+					-- Fiche existante sans bloc v7 valide : fiche ancienne à sauvegarder puis migrer.
+					-- On pose seulement le verrou ; les anciennes données restent intactes ici.
+					if old ~= nil and not SaveSchema.hasValidV7Block(record.v7) then
+						record.lock = { owner = sessionId, at = now }
+						legacyPending = true
+						legacyData = record.data
+						legacyVersion = if type(record.data) == "table"
+								and type(record.data.version) == "number"
+							then record.data.version
+							else 0
+						return record
+					end
+
+					-- Fiche neuve ou fiche v7 : nettoyage et pose du verrou dans le même appel.
+					local data = SaveSchema.sanitize(record.data, record.v7, deps, now)
+					local base, v7 = SaveSchema.split(data, deps)
+					record.data = base
+					record.v7 = v7
 					record.lock = { owner = sessionId, at = now }
-					claimed = true
 					loaded = data
 					return record
 				end)
@@ -810,16 +508,101 @@ function PlayerStore.load(
 		end
 
 		if hasLeft() then
-			return false, nil, "cancelled"
+			return false, nil, "cancelled", nil
 		end
 		if not callSucceeded then
 			-- Erreur DataStore après 3 essais : jamais traitée comme un verrou expiré.
-			return false, nil, "datastore"
+			return false, nil, "datastore", nil
+		end
+		if refusedFuture then
+			warn(
+				string.format(
+					"Fiche de %s créée par une version plus récente du jeu : chargement refusé",
+					player.Name
+				)
+			)
+			return false, nil, "schema", nil
 		end
 
-		local data = loaded
-		if claimed and data ~= nil then
-			-- Le joueur est-il parti pendant l'appel DataStore ? On ne garde pas le verrou :
+		local data: PlayerData? = loaded
+
+		if legacyPending then
+			-- Fiche ancienne : le verrou est posé, les anciennes données n'ont pas été modifiées.
+			if hasLeft() then
+				if not releaseSession(player, sessionId) then
+					warn(
+						string.format(
+							"Verrou de %s non libéré après son départ : il expirera après %d s",
+							player.Name,
+							LOCK_LEASE_SECONDS
+						)
+					)
+				end
+				return false, nil, "cancelled", nil
+			end
+
+			-- Étapes 2 et 3 : sauvegarde de secours obligatoire (créée si absente, jamais
+			-- écrasée, vérifiée par empreinte) puis migration sous verrou (record.data ancien
+			-- devient data + v7). Une copie illisible ou non confirmée refuse la migration
+			-- sans toucher à la fiche ancienne.
+			local migration = SaveMigration.migrateLegacy({
+				store = migrationStore,
+				recordKey = key,
+				backupKey = getBackupKey(player),
+				sessionId = sessionId,
+				legacyData = legacyData,
+				sourceVersion = legacyVersion,
+				schema = SaveSchema,
+				deps = deps,
+				options = makeMigrationOptions(player.Name),
+			})
+			if not migration.ok then
+				if migration.reason == "backup" then
+					if migration.detail == "corrupt" then
+						warn(string.format("Sauvegarde de secours de %s illisible : migration refusée", player.Name))
+					else
+						warn(
+							string.format(
+								"Sauvegarde de secours de %s non confirmée : migration refusée",
+								player.Name
+							)
+						)
+					end
+					if not releaseSession(player, sessionId) then
+						warn(
+							string.format(
+								"Verrou de %s non libéré après l'échec de la sauvegarde de secours : il expirera après %d s",
+								player.Name,
+								LOCK_LEASE_SECONDS
+							)
+						)
+					end
+					return false, nil, "backup", nil
+				end
+				if migration.detail == "lock_lost" then
+					warn(
+						string.format(
+							"Migration de %s interrompue : le verrou de session n'appartient plus à ce serveur",
+							player.Name
+						)
+					)
+				elseif not releaseSession(player, sessionId) then
+					warn(
+						string.format(
+							"Verrou de %s non libéré après l'échec de la migration : il expirera après %d s",
+							player.Name,
+							LOCK_LEASE_SECONDS
+						)
+					)
+				end
+				-- La fiche ancienne reste intacte et la sauvegarde de secours est en place.
+				return false, nil, "datastore", nil
+			end
+			data = migration.data :: PlayerData
+		end
+
+		if data ~= nil then
+			-- Le joueur est-il parti pendant les appels DataStore ? On ne garde pas le verrou :
 			-- on retire tout de suite celui qu'on vient de poser (protégé par notre sessionId).
 			if hasLeft() then
 				if not releaseSession(player, sessionId) then
@@ -831,7 +614,7 @@ function PlayerStore.load(
 						)
 					)
 				end
-				return false, nil, "cancelled"
+				return false, nil, "cancelled", nil
 			end
 			-- Reprise d'une ancienne session de ce serveur : on retire l'ancienne entrée locale
 			-- seulement si c'est encore exactement la même session (jamais une nouvelle créée entre-temps).
@@ -847,12 +630,12 @@ function PlayerStore.load(
 				receipts = data.receipts,
 				startedAt = os.time(),
 			}
-			return true, data
+			return true, data, nil, nil
 		end
 
 		-- Verrou encore actif : on attend un peu, sans dépasser l'attente maximale.
 		if hasLeft() then
-			return false, nil, "cancelled"
+			return false, nil, "cancelled", nil
 		end
 		local remainingWait = waitDeadline - os.clock()
 		if remainingWait <= 0 then
@@ -891,10 +674,13 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 	local sessionId = session.id
 	local key = getKey(player)
 
-	local newData = sanitize(data)
+	-- Même horodatage pour le nettoyage et la garde « réponse perdue » ci-dessous.
+	local now = os.time()
+	local newData = SaveSchema.normalizeSaveData(data, deps, now)
 	-- Copie des reçus prise au début de la sauvegarde : un achat traité pendant l'attente
 	-- réseau ne sera jamais enregistré avec un ancien montant d'argent.
 	newData.receipts = table.clone(session.receipts)
+	local base, v7 = SaveSchema.split(newData, deps)
 
 	local shouldRetry: (() -> boolean)? = nil
 	if not critical then
@@ -913,11 +699,22 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 			written = false
 			lockLost = false
 
+			-- Fiche d'une version plus récente : on refuse de l'écraser.
+			if type(old) == "table" and SaveSchema.isFutureRecord(old.data, old.v7) then
+				lockLost = true
+				return nil
+			end
+
 			-- La fiche doit encore nous appartenir (même verrou de session).
 			if type(old) ~= "table" or type(old.lock) ~= "table" or old.lock.owner ~= sessionId then
 				-- Réponse perdue : notre sauvegarde précédente est peut-être déjà passée
 				-- (données déjà écrites et verrou déjà retiré). Dans ce cas, c'est réussi.
-				if releaseLock and type(old) == "table" and old.lock == nil and sameData(old.data, newData) then
+				if
+					releaseLock
+					and type(old) == "table"
+					and old.lock == nil
+					and SaveSchema.samePlayerData(old.data, old.v7, newData, deps, now)
+				then
 					written = true
 					return nil
 				end
@@ -925,7 +722,9 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 				return nil -- on annule l'écriture
 			end
 
-			old.data = newData
+			-- On remplace les deux blocs de la fiche sans toucher aux autres clés de l'enregistrement.
+			old.data = base
+			old.v7 = v7
 			old.lock = if releaseLock then nil else { owner = sessionId, at = os.time() }
 			written = true
 			return old
@@ -938,7 +737,7 @@ local function runSave(player: Player, data: SaveData, releaseLock: boolean, cri
 	-- (ok = false) n'est pas une perte de verrou.
 	local ownershipLost = ok and lockLost
 	if ownershipLost and not written then
-		-- Un autre serveur a repris la fiche : on n'écrit pas par-dessus.
+		-- Un autre serveur a repris la fiche (ou version plus récente) : on n'écrit pas par-dessus.
 		warn(string.format("Sauvegarde annulée pour %s : la fiche n'appartient plus à ce serveur", player.Name))
 	end
 	-- La session n'est retirée que si ce serveur n'a plus le verrou : sauvegarde finale réussie
@@ -1065,7 +864,7 @@ function PlayerStore.markPurchaseProcessed(player: Player, purchaseId: string): 
 	end
 	if session.receipts[purchaseId] == nil then
 		session.receipts[purchaseId] = os.time()
-		trimReceipts(session.receipts)
+		SaveSchema.trimReceipts(session.receipts)
 	end
 	return true
 end
