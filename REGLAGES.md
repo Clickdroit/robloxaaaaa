@@ -13,9 +13,9 @@ Vérification faite dans le code et dans les fichiers du projet (aucun test dans
 ### Déjà compatible
 
 - Le serveur n'est pas affecté par le streaming : il voit toujours tout `Workspace`.
-- Le client ne lit jamais `World`. Seuls `EffectsController` et `OnboardingController` lisent les parcelles, avec `FindFirstChild` et des retours `nil` sans erreur.
+- Le client ne lit jamais `World`. Seuls `EffectsController`, `OnboardingController`, `NpcController` et `OvenFlameController` lisent les parcelles, avec des retours `nil` sans erreur si elles ne sont pas (ou plus) chargées.
 - Les `RemoteEvent` n'envoient aucune `Instance` (nombres, textes, `Vector3`, tables simples) : pas d'argument `nil` à l'arrivée.
-- Le clignotement du feu (`Oven.luau`) tourne côté serveur : aucun impact.
+- Le vacillement du feu est dessiné côté client (`Controllers/OvenFlameController.luau`) : il suit les `FireLight` ajoutés ou retirés sous `Workspace.Plots`. Un four hors zone streamée cesse de vaciller et reprend à son retour, sans erreur.
 - Les 1 159 pièces de `World` sont statiques et ancrées, sans script : compatibles streaming et SLIM.
 
 ### Points à corriger dans le code (pas encore modifiés)
