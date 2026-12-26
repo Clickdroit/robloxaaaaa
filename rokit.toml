@@ -1,0 +1,9 @@
+# Outils de développement épinglés pour Pizzeria Tycoon (Rokit).
+# Installation : rokit install
+# Validation : rojo build, selene src/, stylua --check src/, lune run tests/run.luau
+[tools]
+rojo = "rojo-rbx/rojo@7.8.1"
+selene = "Kampfkarren/selene@0.33.0"
+stylua = "JohnnyMorganz/StyLua@2.7.0"
+luau-lsp = "JohnnyMorganz/luau-lsp@1.71.0"
+lune = "lune-org/lune@0.11.2"

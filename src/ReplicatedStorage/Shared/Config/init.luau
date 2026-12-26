@@ -10,6 +10,8 @@
 	- Prestige : franchises, Rebirths, Jetons Étoile et perks permanents ;
 	- Retention : récompenses quotidiennes ;
 	- Reviews : avis et classement (limites d'affichage) ;
+	- Constructions : catalogue des éléments constructibles (refonte tycoon) ;
+	- Startup : contrats de lancement (refonte tycoon) ;
 	- Ui : formatage des montants et des durées.
 
 	Les réglages réservés au serveur (événements, monétisation, ambiance, quêtes, formules
@@ -28,6 +30,8 @@ local Prestige = require(script:WaitForChild("Prestige"))
 local Retention = require(script:WaitForChild("Retention"))
 local Reviews = require(script:WaitForChild("Reviews"))
 local Ui = require(script:WaitForChild("Ui"))
+local Constructions = require(script:WaitForChild("Constructions"))
+local Startup = require(script:WaitForChild("Startup"))
 
 local Config = {}
 
@@ -41,6 +45,11 @@ export type UpgradeId = Employees.UpgradeId
 export type UpgradeDef = Employees.UpgradeDef
 export type PrestigePerkDef = Prestige.PrestigePerkDef
 export type DailyReward = Retention.DailyReward
+export type ConstructionDef = Constructions.ConstructionDef
+export type ConstructionKind = Constructions.ConstructionKind
+export type StartupContract = Startup.StartupContract
+export type StartupRequirement = Startup.StartupRequirement
+export type StartupState = Startup.StartupState
 
 ------------------------------------------------------------------------------
 -- Parcelles (PlotLayout)
@@ -150,6 +159,13 @@ Config.getDailyRewardText = Retention.getDailyRewardText
 
 Config.Reviews = Reviews.Reviews
 Config.Leaderboard = Reviews.Leaderboard
+
+------------------------------------------------------------------------------
+-- Refonte tycoon : constructions et contrats de lancement (Constructions, Startup)
+------------------------------------------------------------------------------
+
+Config.Constructions = Constructions
+Config.Startup = Startup
 
 ------------------------------------------------------------------------------
 -- Affichage (Ui)

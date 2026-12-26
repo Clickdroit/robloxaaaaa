@@ -118,6 +118,22 @@ function EconomyService.loadProfile(player: Player): boolean
 		return false
 	end
 
+	-- Sauvegarde de secours impossible ou fiche d'une version plus récente : on refuse la
+	-- connexion sans charger de fiche par défaut (aucune donnée n'est modifiée).
+	if not loadedOk and (reason == "backup" or reason == "schema") then
+		GameState.saveEnabledByPlayer[player] = false
+		local message: string
+		if reason == "backup" then
+			message = "Ta sauvegarde n'a pas pu être sécurisée avant la mise à jour. "
+				.. "Aucune donnée n'a été modifiée. Réessaie dans un instant."
+		else
+			message =
+				"Ta sauvegarde a été créée par une version plus récente du jeu. Reconnecte-toi après la mise à jour."
+		end
+		player:Kick(message)
+		return false
+	end
+
 	if loadedOk and saved then
 		-- Fiche chargée : on reprend l'argent, les améliorations, les employés et les recettes.
 		money.Value = saved.money
@@ -137,6 +153,9 @@ function EconomyService.loadProfile(player: Player): boolean
 			perks = table.clone(saved.prestige.perks),
 		}
 		GameState.saveEnabledByPlayer[player] = true
+		GameState.constructionsByPlayer[player] = GameState.copyConstructions(saved.constructions)
+		GameState.zonesByPlayer[player] = GameState.copyZones(saved.zones)
+		GameState.startupByPlayer[player] = GameState.copyStartup(saved.startup)
 		player:SetAttribute("SaveFailed", false)
 		-- Rétention, avis et statistiques (récompense quotidienne, quêtes, réputation, classement).
 		RetentionService.loadPlayer(player, saved.daily, saved.quests)
@@ -149,6 +168,9 @@ function EconomyService.loadProfile(player: Player): boolean
 		GameState.employeesByPlayer[player] = { chef = 0, serveur = 0 }
 		GameState.recipesByPlayer[player] = GameState.makeDefaultRecipes()
 		GameState.prestigeByPlayer[player] = { rebirths = 0, stars = 0, perks = {} }
+		GameState.constructionsByPlayer[player] = GameState.makeDefaultConstructions()
+		GameState.zonesByPlayer[player] = GameState.makeDefaultZones()
+		GameState.startupByPlayer[player] = GameState.makeDefaultStartup()
 		GameState.saveEnabledByPlayer[player] = false
 		-- Le HUD lit cet attribut pour prévenir le joueur.
 		player:SetAttribute("SaveFailed", true)
@@ -180,6 +202,9 @@ function EconomyService.unloadProfile(player: Player)
 	GameState.employeesByPlayer[player] = nil
 	GameState.recipesByPlayer[player] = nil
 	GameState.prestigeByPlayer[player] = nil
+	GameState.constructionsByPlayer[player] = nil
+	GameState.zonesByPlayer[player] = nil
+	GameState.startupByPlayer[player] = nil
 	GameState.saveEnabledByPlayer[player] = nil
 end
 

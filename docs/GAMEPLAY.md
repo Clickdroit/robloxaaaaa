@@ -255,11 +255,15 @@ Une fois les améliorations clés terminées (four 20, comptoir 8, présentoir 5
 
 ### Sauvegardes existantes
 
-Les fiches sont en **version 6** (ajout du champ `prestige` : `rebirths`, `stars`, `perks`) : `money`, `upgrades` (four, comptoir, présentoir, Four rapide, Terrasse, Pourboires), `employees` (chef, serveur), `recipes` (recettes débloquées), les reçus d'achat (`PurchaseId`, 100 maximum), `daily` (récompense quotidienne : `lastClaimAt` UTC et `day`), `quests` (jour UTC, `progress` et `claimed` par identifiant de quête), `stats` (chiffre d'affaires, somme des étoiles, nombre d'avis) et `reviews` (horodatages UTC des avis récents par pizzeria). Les anciennes fiches sont migrées automatiquement au chargement :
+Les fiches sont en **version 7** : les champs historiques (`money`, `upgrades`, `employees`, `recipes`, reçus d'achat, `daily`, `quests`, `stats`, `reviews`, `prestige`) restent dans `data`, et les champs de la refonte tycoon (`constructions`, `zones`, `startup`) sont dans le bloc `v7` de l'enregistrement. Le détail complet (format, sécurité, sauvegarde de secours) est dans [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md). Les anciennes fiches sont migrées automatiquement au chargement, après copie dans une sauvegarde de secours `Player_<UserId>_v6_backup` qui n'est jamais écrasée :
 - version 1 (argent + niveau du four) : le niveau du four est conservé, tout le reste prend sa valeur par défaut ;
 - version 2 (argent + four, comptoir, présentoir) : ces trois niveaux sont conservés ; les nouvelles améliorations repartent au niveau 1, aucun employé n'est recruté et seule Margherita est débloquée ;
 - version 3 : les améliorations, employés et recettes déjà enregistrés sont conservés ; les reçus absents sont initialisés à vide ;
-- version 4 : tout est conservé ; `daily`, `quests`, `stats` et `reviews` sont initialisés (jamais réclamé, aucune quête, statistiques à zéro, aucun avis).
+- version 4 : tout est conservé ; `daily`, `quests`, `stats` et `reviews` sont initialisés (jamais réclamé, aucune quête, statistiques à zéro, aucun avis) ;
+- versions 5 et 6 : tous les champs (améliorations récentes, prestige) sont conservés et les constructions historiques de la parcelle v1 sont reconstituées (`constructions`, zones `base` + `terrace`, contrats de lancement validés avec `startup.legacy = true`) ;
+- un nouveau joueur démarre avec 0 €, un terrain vide (aucune construction), la zone de base et aucun contrat validé.
+
+La PR #1 prépare ces champs sans changer le gameplay visible : la parcelle complète reste construite par `PlotBuilder` tant que les PR suivantes ne la remplacent pas.
 
 Nettoyage à la sauvegarde : `lastClaimAt` dans le futur est ramené à l'heure actuelle, `day` est borné à 1–7, seules les quêtes de `ServerConfig.QUESTS` sont gardées (progression bornée à leur objectif), `ratingSum` est plafonné à 5 × `ratingCount`, et seuls les avis encore dans le délai de 10 minutes sont conservés (clés `UserId` numériques uniquement).
 

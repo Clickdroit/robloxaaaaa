@@ -8,7 +8,7 @@ Cette page décrit la sauvegarde des données, la structure complète du dépôt
 
 Les données persistantes sont gérées avec le service **DataStoreService** de Roblox.
 
-Les informations sauvegardées sont (fiche version 6) :
+Les informations sauvegardées sont (fiche version 7, détaillée dans [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md)) :
 - L'argent du joueur.
 - Les six niveaux d'amélioration : four, comptoir, présentoir, Four rapide, Terrasse et Pourboires.
 - Les employés : niveau du Chef et niveau du Serveur (0 = pas recruté).
@@ -17,8 +17,9 @@ Les informations sauvegardées sont (fiche version 6) :
 - La rétention : récompense quotidienne (`daily.lastClaimAt` en timestamp UTC `os.time()`, `daily.day`) et quêtes du jour (`quests.day`, `progress`, `claimed`).
 - Le prestige : `prestige` (Rebirths, Jetons Étoile et niveaux des perks permanents).
 - Le classement et les avis : `stats` (chiffre d'affaires, somme des étoiles, nombre d'avis) et `reviews` (dernier avis par pizzeria, pour le délai de 10 minutes).
+- Les champs de la refonte tycoon, dans le bloc `v7` : `constructions` (identifiants du catalogue `Config.Constructions`), `zones` (zone de base et extensions ouvertes) et `startup` (contrats de lancement validés et marqueur `legacy` des anciens joueurs).
 
-Chaque joueur possède une seule fiche, identifiée par son **UserId**, toujours rangée sous la même clé stable **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant. Les données sont enregistrées telles quelles, sans compression manuelle (Roblox compresse automatiquement chaque valeur).
+Chaque joueur possède une seule fiche, identifiée par son **UserId**, toujours rangée sous la même clé stable **Player_<UserId>**. Le pseudo n'est pas utilisé comme identifiant. Les données sont enregistrées telles quelles, sans compression manuelle (Roblox compresse automatiquement chaque valeur). L'enregistrement contient `data` (champs compatibles v6, `version = 7`), `v7` (champs de la refonte) et `lock` : placer les champs v7 dans `v7`, hors de `data`, empêche une ancienne version du jeu de les effacer (elle ne remplace que `data`). Une fiche d'un schéma plus récent (`data.version > 7` ou `v7.schema > 1`) est refusée (motif `schema`).
 
 ### Quand les données sont-elles sauvegardées ?
 - Automatiquement toutes les **180 secondes** (3 minutes), via `PlayerStore.startAutoSave`.
@@ -34,10 +35,12 @@ Le module de sauvegarde utilise notamment :
 - Des sauvegardes **sérialisées par joueur et numérotées** : une demande ancienne n'écrase jamais une demande plus récente ; l'instantané est pris sous le verrou du joueur.
 - Une vérification du **budget DataStore** (`DataStoreService:GetRequestBudgetForRequestType`, types modernes `StandardRead` et `StandardWrite`) avant chaque sauvegarde automatique (non critique), et de nouveau avant chaque nouvel essai : si le budget est bas, elle est reportée ou abandonnée pour garder de la marge aux sauvegardes critiques (départ, achat Robux, Prestige, arrêt du serveur), qui ne sont jamais reportées.
 - Jusqu'à **3 tentatives** en cas d'erreur, avec une attente croissante et un peu de hasard entre les essais.
-- Une validation des valeurs chargées pour éviter les données invalides.
+- Une validation des valeurs chargées pour éviter les données invalides (module pur `SaveSchema`).
 - Un refus de sauvegarder une session dont le chargement a échoué.
+- **Migration v7 sécurisée** : une fiche ancienne (v1 à v6) est d'abord verrouillée sans être modifiée, puis copiée dans la sauvegarde de secours `Player_<UserId>_v6_backup` (créée une seule fois, jamais écrasée, vérifiée par empreinte), puis migrée sous verrou. Échec de copie ou copie illisible : migration refusée (motif `backup`), fiche intacte. Échec d'écriture : verrou libéré, fiche ancienne intacte (motif `datastore`).
+- Un **refus des fiches futures** (`data.version > 7` ou `v7.schema > 1`, motif `schema`) et de toute écriture sur celles-ci : une version plus récente du jeu n'est jamais rétrogradée.
 
-**Important :** si le chargement des données échoue, le joueur peut tout de même jouer, mais sa progression de cette session n'est pas sauvegardée. Un avertissement s'affiche dans le HUD. Ce comportement évite d'écraser une sauvegarde existante avec des valeurs par défaut.
+**Important :** si le chargement des données échoue, le joueur peut tout de même jouer, mais sa progression de cette session n'est pas sauvegardée. Un avertissement s'affiche dans le HUD. Ce comportement évite d'écraser une sauvegarde existante avec des valeurs par défaut. Pour les motifs `lock`, `backup` et `schema`, le joueur est expulsé avec un message clair sans fiche par défaut. Le détail (format, étapes, tableau des échecs, restauration manuelle) est dans [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md).
 
 Les pizzas prêtes et la cuisson en cours ne sont pas persistantes : elles sont réinitialisées lorsque le joueur rejoint une nouvelle session.
 
@@ -67,6 +70,7 @@ robloxaaaaa/
 ├── default.project.json
 ├── selene.toml
 ├── stylua.toml
+├── rokit.toml
 ├── .luaurc
 ├── .gitignore
 ├── REGLAGES.md
@@ -74,14 +78,24 @@ robloxaaaaa/
 │   ├── GAMEPLAY.md
 │   ├── ARCHITECTURE.md
 │   ├── CONFIGURATION.md
+│   ├── SAUVEGARDE_V7.md
 │   ├── AUDIT_FINAL.md
 │   └── archive/
 │       └── plan.md
+├── tests/
+│   ├── run.luau
+│   ├── harness.luau
+│   ├── assert.luau
+│   ├── fixtures.luau
+│   ├── catalog_spec.luau
+│   ├── schema_spec.luau
+│   └── builder_spec.luau
 └── src/
     ├── ReplicatedStorage/
     │   └── Shared/
     │       ├── Config/
     │       │   ├── init.luau
+    │       │   ├── Constructions.luau
     │       │   ├── Customers.luau
     │       │   ├── Economy.luau
     │       │   ├── Employees.luau
@@ -89,6 +103,7 @@ robloxaaaaa/
     │       │   ├── Prestige.luau
     │       │   ├── Retention.luau
     │       │   ├── Reviews.luau
+    │       │   ├── Startup.luau
     │       │   └── Ui.luau
     │       └── Remotes/
     │           ├── RequestUpgrade
@@ -136,6 +151,9 @@ robloxaaaaa/
     │   │   │   └── Walls.luau
     │   │   ├── Oven.luau
     │   │   └── Terrace.luau
+    │   ├── SaveSchema.luau
+    │   ├── SaveMigration.luau
+    │   ├── ConstructionBuilder.luau
     │   └── PlayerStore.luau
     ├── StarterGui/
     │   └── HudGui.model.json
@@ -162,18 +180,22 @@ robloxaaaaa/
 | **default.project.json** | Décrit l'organisation des instances Roblox et leur correspondance avec les fichiers du projet. |
 | **selene.toml** | Règles de l'analyse statique Selene (bibliothèque standard Roblox) : `selene src/`. |
 | **stylua.toml** | Style de code Luau (tabulations, 120 colonnes, guillemets doubles) : `stylua --check src/`. |
+| **rokit.toml** | Outils de développement épinglés (Rokit) : Rojo 7.8.1, Selene 0.33.0, StyLua 2.7.0, luau-lsp 1.71.0, Lune 0.11.2 (`rokit install`). |
+| **tests/** | Tests hors Studio exécutés avec Lune (`lune run tests/run.luau`) : catalogue et contrats de lancement, schéma de sauvegarde v7 et migration v1 à v6, sauvegarde de secours, interface de construction. |
 | **.luaurc** | Configuration Luau lue par `luau-lsp` : mode strict par défaut. |
 | **.gitignore** | Exclut les fichiers générés (dont `PizzeriaTycoon.rbxlx`), les journaux et les fichiers d'éditeur. |
 | **PizzeriaTycoon.rbxlx** | Lieu compilé par `rojo build default.project.json -o PizzeriaTycoon.rbxlx` ; généré et non versionné. |
 | **Config/init.luau** | Point d'entrée des réglages partagés serveur + client (`ReplicatedStorage.Shared.Config`) : ré-exporte la même API publique qu'avant (`Recipes`, `Employees`, `Upgrades`, `Prestige`, `Reviews`, commandes, prix, formats…) à partir des sous-modules thématiques. Les `require("Config")` existants ne changent pas. |
-| **Config/*.luau** | Sous-modules partagés : `Economy` (argent, début de partie, four, comptoir, présentoir, recettes, prix), `Employees` (Chef, Serveur, améliorations du restaurant), `Customers` (commandes, prix, capacité d'accueil), `PlotLayout` (parcelles), `Prestige` (Rebirths, Jetons Étoile, perks), `Retention` (récompenses quotidiennes), `Reviews` (limites d'affichage des avis et du classement), `Ui` (formatage des montants et des durées). |
+| **Config/*.luau** | Sous-modules partagés : `Economy` (argent, début de partie, four, comptoir, présentoir, recettes, prix), `Employees` (Chef, Serveur, améliorations du restaurant), `Customers` (commandes, prix, capacité d'accueil), `PlotLayout` (parcelles), `Prestige` (Rebirths, Jetons Étoile, perks), `Retention` (récompenses quotidiennes), `Reviews` (limites d'affichage des avis et du classement), `Ui` (formatage des montants et des durées), `Constructions` et `Startup` (modules purs de la refonte tycoon, testables hors Studio avec Lune). |
+| **Config/Constructions.luau** | Catalogue central des constructions de la refonte tycoon (module pur) : liste ordonnée `LIST`, identifiants, prérequis, prix, zones, niveau de Prestige minimal, déblocages de zone et de recette (le Four débloque Margherita), `LEGACY_V1_OWNED` (constructions reconstituées des anciennes fiches), helpers `get`, `getPrice`, `prerequisitesMet`, `createOwned`, `createZones`. |
+| **Config/Startup.luau** | Contrats de lancement de la refonte tycoon (module pur) : `clear_lot` et `trace_slab` (repères physiques gravats/piquets), `first_stone` (fondation offerte), `raise_walls`, `kitchen` (four + comptoir), `open_service` (présentoir + Chef offert). Chaque contrat fixe ses conditions, sa récompense et ce qu'il débloque ; helpers `getStep`, `getActive`, `isCompleted`. |
 | **ServerConfig/init.luau** | Point d'entrée des réglages réservés au serveur (`ServerStorage.ServerConfig`, jamais envoyés au client) : ré-exporte les modules ci-dessous. |
 | **ServerConfig/*.luau** | `Security` (distances, délais anti-spam, plafonds anti-triche), `Customers` (patience, apparition, VIP, début de partie), `Events` (Rush du Midi, Critique Gastronomique, Heure VIP), `Monetization` (Gamepasses, Developer Products, Rush Hour), `Ambiance` (propreté, déco, vitesse de service, multiplicateurs), `Quests` (liste et tirage des quêtes du jour), `Retention` (rupture de la série quotidienne), `Reviews` (paramètres et formules de note globale, de réputation et de bonus de pourboires, formats d'étoiles et de pseudo, classement). |
 | **TycoonServer.server.luau** | Gère les joueurs, les parcelles, les commandes (cuisson, retrait, service, paiement), les achats (améliorations, recettes, employés), les événements et les sauvegardes automatiques. |
 | **CustomerService.luau** | Clients PNJ : apparition devant l'entrée, marche (`Humanoid:MoveTo`), BillboardGui (commande + patience), repas et départ ; clients VIP et Critique Gastronomique ; ne touche jamais à l'argent. Boucle centrale unique (10 Hz, un client mis à jour un tic sur deux), pool de PNJ et d'invitations par session, trajets en cache, états `Humanoid` inutiles désactivés, animations dessinées côté client. |
 | **EmployeeService.luau** | Employés PNJ de la parcelle : le Chef cuit automatiquement les commandes en attente, le Serveur prend une pizza prête et la porte au client correspondant ; appelle les rappels de `TycoonServer` (aucun prix ni paiement ici). Boucle centrale unique (un rôle mis à jour un tic sur deux, sans fil par employé), livraison en machine à états, points de passage précalculés, états `Humanoid` inutiles désactivés. |
 | **EventService.luau** | Événements dynamiques : Rush du Midi (afflux de clients ×1/0,55 et pourboires ×2,5) et Heure VIP (VIP ×2,5, pourboires ×2) qui alternent toutes les 220 s pendant 75 s, et envoi régulier d'un Critique Gastronomique (paiement ×3 et +5 ★) ; prévient les clients via `EventNotice` avec la durée (compte à rebours côté HUD). |
-| **PlotBuilder/init.luau** | Point d'entrée du décor : assemble les modules et expose les fonctions publiques utilisées par le serveur (`buildPlot`, `addDiningTable`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, `getSpawnPosition`). |
+| **PlotBuilder/init.luau** | Point d'entrée du décor : assemble les modules et expose les fonctions publiques utilisées par le serveur (`buildPlot`, `addDiningTable`, `updateOvenLook`, `makeSignText`, `setPizzaVisible`, `getSpawnPosition`). Configure aussi le registre `ConstructionBuilder` avec les identifiants du catalogue (`Config.Constructions.ids`). |
 | **PlotBuilder/Common.luau** | Palette de couleurs, mesures, types partagés (`Upgrades`, `PlotVisuals`) et fonctions de construction partagées (pièces, cylindres, lumières, textes, lanternes). |
 | **PlotBuilder/CustomerSpots.luau** | Repères invisibles des clients : `Entrance` devant l'entrée, `Counter.ServiceSpot` au comptoir, `Terrace` (places des tables, ajoutées par `addTableSpot` quand une table est construite). |
 | **PlotBuilder/Decor/init.luau** | Assemble les sous-modules du décor : sol, façade arrière, murs, pergolas, arche d'entrée et comptoir. |
@@ -183,7 +205,10 @@ robloxaaaaa/
 | **RetentionService.luau** | Rétention : récompense quotidienne sur 7 jours (timestamp UTC dans `PlayerStore`, réinitialisation après 48 h), 3 quêtes du jour suivies côté serveur, boosts temporaires de cuisson et de pourboires ; RemoteEvents `ClaimDailyReward`, `ClaimQuestReward`, `RetentionUpdate`, `RetentionNotice`. |
 | **ReviewService.luau** | Visite & avis : détection des visiteurs dans une parcelle (toutes les 0,5 s), validation de `SubmitReview` (1 à 5 étoiles), délai d'un avis par couple toutes les 10 min, historique `reviews`, envoi de `ReviewState`. |
 | **LeaderboardService.luau** | Classement du serveur : statistiques `stats` (chiffre d'affaires, note moyenne), Top 5 par chiffre d'affaires, note globale et prestige recalculé toutes les 10 s, cache serveur diffusé via `LeaderboardUpdate` et panneau `SurfaceGui` `LeaderboardBoard` uniquement quand le classement change ; tables par joueur nettoyées au départ. Classement local au serveur (aucun OrderedDataStore). |
-| **PlayerStore.luau** | Charge, valide, migre les fiches vers la version 6 et sauvegarde la progression, les reçus d'achat, la rétention (`daily`, `quests`), les statistiques, les avis et le prestige avec DataStoreService : clé unique `Player_<UserId>`, verrou de session, `UpdateAsync` uniquement, sauvegardes ordonnées, budget DataStore vérifié avant l'auto-save (180 s) et sauvegarde `BindToClose`. |
+| **SaveSchema.luau** | Module serveur pur (aucune API Roblox) : schéma de sauvegarde v7 (`data` compatible v6 + bloc `v7` constructions/zones/startup), nettoyage des champs, migration des fiches v1 à v6, reconstitution des anciennes constructions, `buildDeps`, découpage `split`, comparaison `samePlayerData`, empreinte d'intégrité et fabrique/vérification de la sauvegarde de secours. |
+| **SaveMigration.luau** | Module serveur pur (aucune API Roblox) : orchestration testable des étapes 2 et 3 de la migration d'une fiche ancienne sur un adaptateur de stockage minimal (`update(key, transform)` comme `UpdateAsync`). `ensureBackup` crée, conserve sans jamais l'écraser ou refuse une copie de secours illisible ; `migrateLegacy` enchaîne la copie puis l'écriture `data` + `v7` sous verrou, avec 3 essais, et renvoie un résultat précis (`backup`/`corrupt`, `backup`/`unconfirmed`, `datastore`/`write_failed`, `datastore`/`lock_lost`, ou la fiche migrée). Testé sous Lune avec un stockage en mémoire. |
+| **ConstructionBuilder.luau** | Interface (module serveur pur) du registre des constructeurs d'éléments : `new(knownIds)` pour un registre isolé, `registerIn`/`buildIn`/`hasBuilderIn`/`getMissingIn`, et registre partagé configuré par `PlotBuilder` (`configure`, `register`, `build`, `hasBuilder`, `getMissing`). Refuse les identifiants inconnus et les doublons ; renvoie `missing_builder` pour un élément sans constructeur. Aucun constructeur n'est encore enregistré (PR suivantes). |
+| **PlayerStore.luau** | Charge, valide, migre les fiches vers la version 7 et sauvegarde la progression, les reçus d'achat, la rétention (`daily`, `quests`), les statistiques, les avis, le prestige et les champs de la refonte avec DataStoreService : clé unique `Player_<UserId>`, verrou de session, `UpdateAsync` uniquement. Migration v1-v6 en trois temps : pose du verrou seule, puis `SaveMigration.migrateLegacy` (sauvegarde de secours `Player_<UserId>_v6_backup` jamais écrasée et vérifiée par empreinte, écriture `data` + `v7` sous verrou ; motifs d'échec `backup`, `datastore`). Refuse les fiches futures (`schema`). Sauvegardes ordonnées, budget DataStore vérifié avant l'auto-save (180 s) et sauvegarde `BindToClose`. |
 | **MonetizationService.luau** | Gère `ProcessReceipt` idempotent pour les Developer Products, les Gamepasses et le Rush Hour. |
 | **HudGui.model.json** | Définit les éléments de l'interface utilisateur (carte adaptative, badge d'argent, boutons de 52 px, panneau de la boutique, barre du bas, panneaux `RetentionPanel`, `LeaderboardPanel` et `ReviewPanel`). |
 | **Hud.client.luau** | Point d'entrée léger : initialise les contrôleurs (dont la boutique), affiche les données du serveur, transmet les demandes d'amélioration et écoute `SaleCompleted` et `EventNotice`. |
@@ -239,6 +264,6 @@ Les Developer Products passent par `MarketplaceService.ProcessReceipt`. Le reçu
 
 **Optimisation de l'interface et des effets.** `EventService` ne tourne que sur trois boucles `task.spawn` à attentes longues (60 à 220 s selon l'événement) ; il n'envoie que 2 messages par événement (`FireAllClients` au début et à la fin) et un seul `FireClient` pour le Critique Gastronomique. Tous les tweens, pop-ups et effets sont dessinés côté client à partir de payloads légers. `NotificationController` réutilise un pool de bannières (les nœuds Frame, UIStroke, UIPadding, TextLabel et UIScale sont créés une seule fois) au lieu de les recréer à chaque toast ; `PrestigeCelebrationView` crée le voile et la bannière une seule fois par HUD, annule la célébration précédente si un nouveau Prestige arrive, et déconnecte la connexion `Destroying` du HUD quand celui-ci est détruit. Les panneaux (`ShopController`, `RetentionController`, `PrestigeController`, `UiFactory`) sont construits une seule fois puis mis à jour sur place. Les deux anciennes boucles permanentes ont été supprimées : l'annulation de la confirmation de Prestige est un seul `task.delay` programmé à l'armement, et le compte à rebours d'avis ne tourne que lorsque le panneau d'avis est ouvert. `HudGui.model.json` ne contient **aucune image ni icône** (`ImageLabel`, `ImageButton`, `Texture` et `rbxassetid://` absents de l'UI ; seuls les sons d'`AudioController` utilisent des identifiants audio) : il n'y a donc aucune texture à réduire ou à regrouper en sprite sheet.
 
-**Réglages partagés et réglages serveur.** `ReplicatedStorage.Shared.Config` est un dossier de modules thématiques (`Economy`, `Employees`, `Customers`, `PlotLayout`, `Prestige`, `Retention`, `Reviews`, `Ui`) dont `init.luau` ré-exporte l'API publique sous le nom `Config` : seuls les prix, coûts, recettes, bonus et textes utiles à l'affichage sont envoyés au client. Tout ce qui ne sert qu'au serveur (événements et leurs probabilités, monétisation, ambiance et ses formules, quêtes, rupture de série quotidienne, apparition des clients, seuils anti-triche, paramètres et formules d'avis, de réputation et de classement) est rangé dans `ServerStorage.ServerConfig` : le client ne les télécharge pas et ne peut pas les lire. Les serveurs qui en ont besoin font `require(ServerStorage:WaitForChild("ServerConfig"))`.
+**Réglages partagés et réglages serveur.** `ReplicatedStorage.Shared.Config` est un dossier de modules thématiques (`Economy`, `Employees`, `Customers`, `PlotLayout`, `Prestige`, `Retention`, `Reviews`, `Ui`, `Constructions`, `Startup`) dont `init.luau` ré-exporte l'API publique sous le nom `Config` : seuls les prix, coûts, recettes, bonus et textes utiles à l'affichage sont envoyés au client. Tout ce qui ne sert qu'au serveur (événements et leurs probabilités, monétisation, ambiance et ses formules, quêtes, rupture de série quotidienne, apparition des clients, seuils anti-triche, paramètres et formules d'avis, de réputation et de classement) est rangé dans `ServerStorage.ServerConfig` : le client ne les télécharge pas et ne peut pas les lire. Les serveurs qui en ont besoin font `require(ServerStorage:WaitForChild("ServerConfig"))`.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.

@@ -44,6 +44,15 @@ export type Prestige = {
 	perks: { [string]: number }, -- niveau de chaque perk permanent
 }
 
+-- Constructions possédées par le joueur (identifiant du catalogue -> true/false).
+export type Constructions = { [string]: boolean }
+
+-- Zones ouvertes de la parcelle (identifiant de zone -> true/false).
+export type Zones = { [string]: boolean }
+
+-- Contrats de lancement : contrats validés et marqueur ancien joueur.
+export type StartupState = Config.StartupState
+
 -- Pizza cuite posée sur le présentoir, en attente d'être récupérée par le propriétaire.
 export type ReadyPizza = {
 	ticketId: number, -- numéro du client à servir
@@ -131,6 +140,15 @@ GameState.recipesByPlayer = {} :: { [Player]: { [string]: boolean } }
 
 -- Pour chaque joueur : son prestige (Rebirths, Jetons Étoile, perks permanents).
 GameState.prestigeByPlayer = {} :: { [Player]: Prestige }
+
+-- Pour chaque joueur : les constructions possédées (identifiant du catalogue -> true/false).
+GameState.constructionsByPlayer = {} :: { [Player]: Constructions }
+
+-- Pour chaque joueur : les zones ouvertes de sa parcelle.
+GameState.zonesByPlayer = {} :: { [Player]: Zones }
+
+-- Pour chaque joueur : l'état des contrats de lancement.
+GameState.startupByPlayer = {} :: { [Player]: StartupState }
 
 -- Pour chaque joueur : true si sa fiche a bien été chargée (on peut alors sauvegarder).
 GameState.saveEnabledByPlayer = {} :: { [Player]: boolean }
@@ -228,6 +246,78 @@ function GameState.getRecipes(player: Player): { [string]: boolean }
 		GameState.recipesByPlayer[player] = recipes
 	end
 	return recipes
+end
+
+-- Constructions possédées par défaut : aucune (terrain vide de la refonte).
+function GameState.makeDefaultConstructions(): Constructions
+	return Config.Constructions.createOwned()
+end
+
+-- Zones par défaut : zone de base seulement.
+function GameState.makeDefaultZones(): Zones
+	return Config.Constructions.createZones()
+end
+
+-- Contrats de lancement par défaut : aucun contrat validé, nouveau joueur.
+function GameState.makeDefaultStartup(): StartupState
+	return Config.Startup.createState()
+end
+
+-- Renvoie les constructions possédées du joueur (aucune par défaut).
+function GameState.getConstructions(player: Player): Constructions
+	local constructions = GameState.constructionsByPlayer[player]
+	if not constructions then
+		constructions = GameState.makeDefaultConstructions()
+		GameState.constructionsByPlayer[player] = constructions
+	end
+	return constructions
+end
+
+-- Renvoie les zones ouvertes du joueur (zone de base par défaut).
+function GameState.getZones(player: Player): Zones
+	local zones = GameState.zonesByPlayer[player]
+	if not zones then
+		zones = GameState.makeDefaultZones()
+		GameState.zonesByPlayer[player] = zones
+	end
+	return zones
+end
+
+-- Renvoie l'état des contrats de lancement du joueur (aucun validé par défaut).
+function GameState.getStartup(player: Player): StartupState
+	local startup = GameState.startupByPlayer[player]
+	if not startup then
+		startup = GameState.makeDefaultStartup()
+		GameState.startupByPlayer[player] = startup
+	end
+	return startup
+end
+
+-- Copie propre des constructions (identifiants connus du catalogue seulement).
+function GameState.copyConstructions(source: { [string]: boolean }): { [string]: boolean }
+	local copy: { [string]: boolean } = {}
+	for _, def in Config.Constructions.LIST do
+		copy[def.id] = source[def.id] == true
+	end
+	return copy
+end
+
+-- Copie propre des zones (identifiants connus ; la zone de base reste toujours ouverte).
+function GameState.copyZones(source: { [string]: boolean }): { [string]: boolean }
+	local copy: { [string]: boolean } = {}
+	for _, zoneId in Config.Constructions.ZONES do
+		copy[zoneId] = zoneId == Config.Constructions.BASE_ZONE or source[zoneId] == true
+	end
+	return copy
+end
+
+-- Copie propre des contrats de lancement (identifiants connus seulement).
+function GameState.copyStartup(source: StartupState): StartupState
+	local completed: { [string]: boolean } = {}
+	for _, contract in Config.Startup.LIST do
+		completed[contract.id] = source.completed[contract.id] == true
+	end
+	return { completed = completed, legacy = source.legacy == true }
 end
 
 -- Niveau maximal pour un identifiant d'amélioration connu (nil sinon).
