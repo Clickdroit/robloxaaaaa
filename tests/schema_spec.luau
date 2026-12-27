@@ -4,6 +4,9 @@
 	- fiche neuve : 0 €, terrain vide, aucune recette, zone de base, aucun contrat ;
 	- migration v1 à v6 : tous les champs préservés, anciennes constructions reconstituées ;
 	- fiche v7 : champs conservés, identifiants inconnus retirés, ancien joueur (legacy) garanti ;
+	- correctif des fiches v7 non legacy d'une ancienne partie : signes détectés, legacy forcé
+	  sans récompense, constructions historiques garanties, nouveaux joueurs et chantiers en
+	  cours non affectés, schéma v7 conservé ;
 	- données invalides, cas ambigus et blocs v7 illisibles : repli prudent, jamais de plantage ;
 	- fence des versions futures, découpage data/v7, comparaison samePlayerData ;
 	- ancienne version (v6) qui réécrit une fiche v7 : aucune perte du bloc v7 ni des gains v6 ;
@@ -24,6 +27,29 @@ local countKeys = Fixtures.countKeys
 
 local function defaultUpgrades(): any
 	return { oven = 1, counter = 1, display = 1, ovenSpeed = 1, terrace = 1, tips = 1 }
+end
+
+-- Fiche data v7 minimale (champs v6) pour les tests de réparation des fiches v7.
+local function makeBaseData(overrides: any?): any
+	local raw: any = {
+		version = 7,
+		money = 0,
+		upgrades = defaultUpgrades(),
+		employees = { chef = 0, serveur = 0 },
+		recipes = {},
+		receipts = {},
+		daily = { lastClaimAt = 0, day = 0 },
+		quests = { day = 0, progress = {}, claimed = {} },
+		stats = { revenue = 0, ratingSum = 0, ratingCount = 0 },
+		reviews = {},
+		prestige = { rebirths = 0, stars = 0, perks = {} },
+	}
+	if overrides ~= nil then
+		for key, value in overrides do
+			raw[key] = value
+		end
+	end
+	return raw
 end
 
 local function isLegacyOwned(id: string): boolean
@@ -728,6 +754,260 @@ return function(h)
 		Assert.equal(fReloaded.startup.completed.kitchen, false)
 		Assert.equal(fReloaded.startup.legacy, false)
 		Assert.equal(countKeys(fReloaded.constructions), #Constructions.LIST)
+	end)
+
+	h:add("v7 non legacy d'ancienne partie : chaque signe fort force legacy sans récompense", function()
+		local function startupV7(constructions: any, withSpots: boolean): any
+			return {
+				schema = 1,
+				constructions = constructions,
+				zones = {},
+				startup = if withSpots
+					then { completed = {}, legacy = false, spots = {} }
+					else { completed = {}, legacy = false },
+			}
+		end
+		local cases: { { label: string, rawData: any, rawV7: any, money: number } } = {
+			{
+				label = "construction possédée",
+				rawData = makeBaseData(),
+				rawV7 = startupV7({ walls = true }, true),
+				money = 0,
+			},
+			{
+				label = "amélioration au-dessus du niveau 1",
+				rawData = makeBaseData({ upgrades = { oven = 2 } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "employé recruté",
+				rawData = makeBaseData({ employees = { chef = 1, serveur = 0 } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "recette payante débloquée",
+				rawData = makeBaseData({ recipes = { Pepperoni = true } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "chiffre d'affaires",
+				rawData = makeBaseData({ stats = { revenue = 10, ratingSum = 0, ratingCount = 0 } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "prestige (Rebirths)",
+				rawData = makeBaseData({ prestige = { rebirths = 1, stars = 0, perks = {} } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "prestige (Jetons Étoile)",
+				rawData = makeBaseData({ prestige = { rebirths = 0, stars = 2, perks = {} } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "prestige (perk)",
+				rawData = makeBaseData({ prestige = { rebirths = 0, stars = 0, perks = { cookSpeed = 1 } } }),
+				rawV7 = startupV7({}, true),
+				money = 0,
+			},
+			{
+				label = "argent seul sur une fiche d'avant la PR #2 (sans spots)",
+				rawData = makeBaseData({ money = 150 }),
+				rawV7 = startupV7({}, false),
+				money = 150,
+			},
+		}
+		for _, case in cases do
+			local data = SaveSchema.sanitize(case.rawData, case.rawV7, deps, NOW)
+			assertLegacyExtensions(data, case.label)
+			Assert.equal(data.money, case.money, case.label .. " : argent inchangé")
+			Assert.deepEqual(data.startup.spots, {}, case.label .. " : repères vidés")
+			-- Fiche v7 valide : Margherita reste non débloquée par défaut après réparation.
+			Assert.equal(data.recipes.Margherita, false, case.label .. " : pas de recette offerte")
+		end
+	end)
+
+	h:add("v7 non legacy avec restaurant complet : legacy, constructions garanties, zéro euro ajouté", function()
+		local rawData = makeBaseData({
+			money = 777,
+			upgrades = { oven = 6, counter = 3, display = 2, ovenSpeed = 2, terrace = 2, tips = 1 },
+			employees = { chef = 2, serveur = 1 },
+			recipes = { Pepperoni = true, Diavola = true },
+			stats = { revenue = 4200, ratingSum = 18, ratingCount = 4 },
+		})
+		local rawV7 = {
+			schema = 1,
+			constructions = { foundation = true, walls = true, oven = true, proKitchen = true },
+			zones = { storage = true },
+			startup = { completed = {}, legacy = false },
+		}
+		local data = SaveSchema.sanitize(rawData, rawV7, deps, NOW)
+		Assert.equal(data.startup.legacy, true)
+		for _, contract in Startup.LIST do
+			Assert.equal(data.startup.completed[contract.id], true, "contrat " .. contract.id)
+		end
+		Assert.equal(countKeys(data.startup.completed), #Startup.LIST)
+		Assert.equal(countKeys(data.constructions), #Constructions.LIST)
+		Assert.equal(data.money, 777, "aucune récompense de contrat ajoutée")
+		Assert.deepEqual(data.startup.spots, {})
+		Assert.equal(data.upgrades.oven, 6)
+		Assert.deepEqual(data.employees, { chef = 2, serveur = 1 })
+		-- Constructions historiques garanties + construction hors héritage conservée.
+		for _, id in Constructions.LEGACY_V1_OWNED do
+			Assert.equal(data.constructions[id], true, "construction historique " .. id)
+		end
+		Assert.equal(data.constructions.proKitchen, true)
+		Assert.equal(data.constructions.storage, false)
+		Assert.equal(data.zones.base, true)
+		Assert.equal(data.zones.terrace, true)
+		Assert.equal(data.zones.storage, true)
+		Assert.equal(data.zones.proKitchen, true)
+		Assert.equal(data.zones.diningRoom, false)
+
+		-- Aller-retour v7 : schéma 1 conservé, réparation stable, aucune autre modification.
+		local base, v7 = SaveSchema.split(SaveSchema.normalizeSaveData(data, deps, NOW), deps)
+		Assert.equal(v7.schema, 1)
+		Assert.equal(v7.startup.legacy, true)
+		Assert.deepEqual(v7.startup.spots, {})
+		for _, contract in Startup.LIST do
+			Assert.equal(v7.startup.completed[contract.id], true, "split contrat " .. contract.id)
+		end
+		Assert.equal(base.version, 7)
+		local reloaded = SaveSchema.sanitize(clone(base), clone(v7), deps, NOW)
+		Assert.truthy(SaveSchema.samePlayerData(clone(base), clone(v7), reloaded, deps, NOW))
+		Assert.equal(reloaded.money, 777)
+		Assert.equal(reloaded.startup.legacy, true)
+	end)
+
+	h:add("v7 non legacy : nouveaux joueurs et chantiers en cours non affectés", function()
+		local function checkNew(data: any, label: string)
+			Assert.equal(data.startup.legacy, false, label .. " : legacy")
+			Assert.deepEqual(data.startup.spots, {}, label .. " : repères")
+			Assert.equal(data.startup.completed.clear_lot, false, label .. " : clear_lot")
+			Assert.equal(data.startup.completed.first_stone, false, label .. " : first_stone")
+			Assert.equal(data.startup.completed.open_service, false, label .. " : open_service")
+			Assert.equal(countKeys(data.startup.completed), #Startup.LIST, label .. " : nombre de contrats")
+			Assert.equal(data.constructions.foundation, false, label .. " : fondation")
+			Assert.equal(data.constructions.walls, false, label .. " : murs")
+		end
+
+		-- Fiche neuve (aucun historique).
+		checkNew(SaveSchema.sanitize(nil, nil, deps, NOW), "fiche neuve")
+
+		-- Nouveau joueur au format PR #2 : 0 €, aucun contrat, aucun repère.
+		local newV7 = {
+			schema = 1,
+			constructions = {},
+			zones = { base = true },
+			startup = { completed = {}, legacy = false, spots = {} },
+		}
+		checkNew(SaveSchema.sanitize(makeBaseData(), newV7, deps, NOW), "nouveau joueur")
+
+		-- Récompense quotidienne réclamée avant le premier gravat (150 €) : l'argent seul ne
+		-- suffit pas, le joueur reste sur son chantier.
+		local daily = SaveSchema.sanitize(makeBaseData({ money = 150 }), newV7, deps, NOW)
+		checkNew(daily, "récompense quotidienne")
+		Assert.equal(daily.money, 150)
+
+		-- Pack de cash Robux acheté avant le premier gravat : même règle.
+		local pack = SaveSchema.sanitize(makeBaseData({ money = 800 }), newV7, deps, NOW)
+		checkNew(pack, "pack Robux")
+		Assert.equal(pack.money, 800)
+
+		-- Chantier en cours : un gravat touché et de l'argent reçu → toujours joueur du chantier.
+		local inProgressV7 = {
+			schema = 1,
+			constructions = {},
+			zones = { base = true },
+			startup = { completed = {}, legacy = false, spots = { clear_lot = { [2] = true } } },
+		}
+		local inProgress = SaveSchema.sanitize(makeBaseData({ money = 150 }), inProgressV7, deps, NOW)
+		Assert.equal(inProgress.startup.legacy, false)
+		Assert.deepEqual(inProgress.startup.spots, { clear_lot = { [2] = true } })
+		Assert.equal(inProgress.startup.completed.clear_lot, false)
+		Assert.equal(inProgress.money, 150)
+
+		-- Contrat clear_lot validé (+30 €) : pas de rétrogradation, même avec de l'argent.
+		local completedV7 = {
+			schema = 1,
+			constructions = {},
+			zones = { base = true },
+			startup = { completed = { clear_lot = true }, legacy = false, spots = {} },
+		}
+		local afterClear = SaveSchema.sanitize(makeBaseData({ money = 30 }), completedV7, deps, NOW)
+		Assert.equal(afterClear.startup.legacy, false)
+		Assert.equal(afterClear.startup.completed.clear_lot, true)
+		Assert.equal(afterClear.startup.completed.trace_slab, false)
+		Assert.equal(afterClear.money, 30)
+
+		-- Chantier avancé après first_stone : fondation possédée, contrats validés, 80 €.
+		local afterFirstStoneV7 = {
+			schema = 1,
+			constructions = { foundation = true },
+			zones = { base = true },
+			startup = {
+				completed = { clear_lot = true, trace_slab = true, first_stone = true },
+				legacy = false,
+				spots = {},
+			},
+		}
+		local midBuild = SaveSchema.sanitize(makeBaseData({ money = 80 }), afterFirstStoneV7, deps, NOW)
+		Assert.equal(midBuild.startup.legacy, false)
+		Assert.equal(midBuild.constructions.foundation, true)
+		Assert.equal(midBuild.constructions.walls, false)
+		Assert.equal(midBuild.startup.completed.first_stone, true)
+		Assert.equal(midBuild.startup.completed.raise_walls, false)
+		Assert.equal(midBuild.startup.completed.open_service, false)
+		Assert.equal(midBuild.money, 80)
+	end)
+
+	h:add("normalizeSaveData : répare une ancienne fiche v7 et laisse un joueur du chantier intact", function()
+		-- Ancienne partie non marquée : réparée à l'écriture, sans récompense.
+		local save: any = Fixtures.newProfile()
+		save.money = 250
+		save.upgrades.oven = 3
+		save.constructions.walls = true
+		local normalized = SaveSchema.normalizeSaveData(save, deps, NOW)
+		Assert.equal(normalized.startup.legacy, true)
+		Assert.equal(normalized.money, 250)
+		Assert.deepEqual(normalized.startup.spots, {})
+		for _, contract in Startup.LIST do
+			Assert.equal(normalized.startup.completed[contract.id], true, "contrat " .. contract.id)
+		end
+		for _, id in Constructions.LEGACY_V1_OWNED do
+			Assert.equal(normalized.constructions[id], true, "construction historique " .. id)
+		end
+		local _, v7 = SaveSchema.split(normalized, deps)
+		Assert.equal(v7.schema, 1)
+		Assert.equal(v7.startup.legacy, true)
+		for _, contract in Startup.LIST do
+			Assert.equal(v7.startup.completed[contract.id], true, "split contrat " .. contract.id)
+		end
+
+		-- Joueur du chantier avec 150 € reçus (récompense quotidienne) avant son premier repère :
+		-- l'argent seul ne suffit pas, il n'est pas converti en ancien joueur.
+		local fresh: any = Fixtures.newProfile()
+		fresh.money = 150
+		local keptNew = SaveSchema.normalizeSaveData(fresh, deps, NOW)
+		Assert.equal(keptNew.startup.legacy, false)
+		Assert.equal(keptNew.money, 150)
+		Assert.equal(keptNew.startup.completed.clear_lot, false)
+		Assert.deepEqual(keptNew.startup.spots, {})
+		for _, id in Constructions.LEGACY_V1_OWNED do
+			Assert.equal(keptNew.constructions[id], false, "construction non offerte " .. id)
+		end
+		local freshBase, freshV7 = SaveSchema.split(fresh, deps)
+		Assert.equal(freshV7.startup.legacy, false)
+		Assert.deepEqual(freshV7.startup.spots, {})
+		local freshReloaded = SaveSchema.sanitize(clone(freshBase), clone(freshV7), deps, NOW)
+		Assert.equal(freshReloaded.startup.legacy, false)
+		Assert.equal(freshReloaded.money, 150)
 	end)
 
 	h:add("sauvegarde de secours : création, empreinte, intégrité, jamais écrasée", function()
