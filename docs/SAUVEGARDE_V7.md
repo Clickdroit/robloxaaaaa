@@ -251,13 +251,19 @@ comme identiques.
   `buildIn` (renvoie `(résultat, nil)` ou `(nil, "unknown_id" | "missing_builder")`),
   `hasBuilderIn`, `getMissingIn`. Le registre partagé du serveur est configuré par
   `PlotBuilder/init.luau` (`ConstructionBuilder.configure(Config.Constructions.ids)`) ; la
-  fondation y est enregistrée (`ConstructionBuilder.register("foundation", Foundation.build)`),
-  les constructeurs des étapes suivantes s'y enregistreront de la même façon.
+  fondation et les constructions du chantier y sont enregistrées par `PlotBuilder`
+  (`ConstructionBuilder.register("foundation", Foundation.build)`, puis `walls`, `oven`,
+  `counter`, `display` depuis `PlotBuilder/Constructions/`), les constructeurs des étapes
+  suivantes s'y enregistreront de la même façon.
 - **`StartupRules`** (module serveur pur) : validation des contrats à partir de
   `Config.Startup.LIST` (repères, conditions, fondation offerte pendant `first_stone`,
-  récompense unique, réparation, `legacy` sans récompense, copie propre de l'état).
-  `StartupService` orchestre le chantier côté serveur et sauvegarde la progression
-  (`startup.spots` comprise).
+  Chef niveau 1 offert pendant `open_service`, récompense unique, réparation, `legacy`
+  sans récompense, copie propre de l'état).
+  `StartupService` orchestre le chantier côté serveur (repères, panneau, sauvegarde de la
+  progression `startup.spots` comprise) et `ConstructionService` gère les boutons physiques
+  (achats des constructions, poste du Chef, sauvegarde immédiate, reconstruction des éléments
+  possédés sans doublon) ; les règles et les prix des boutons sont dans `ConstructionRules`
+  (module serveur pur).
 
 ---
 

@@ -166,6 +166,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 		plotData.pizzas = if visuals then visuals.pizzas else {}
 		plotData.startupSite = nil
 		plotData.lastStartupAction = 0
+		plotData.lastConstructionAction = 0
 		plotData.readyPizzas = {}
 		plotData.takenTickets = {}
 		plotData.waiterTickets = {}

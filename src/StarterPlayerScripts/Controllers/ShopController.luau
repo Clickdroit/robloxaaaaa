@@ -397,6 +397,23 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		end
 	end
 
+	-- Message quand la boutique ne peut pas encore servir : chantier en cours ou terminé.
+	local function showNoPlotMessage()
+		if player:GetAttribute("StartupActive") ~= true then
+			return
+		end
+		local step = player:GetAttribute("StartupStep")
+		local total = player:GetAttribute("StartupTotal")
+		if typeof(step) == "number" and typeof(total) == "number" and total > 0 and step >= total then
+			NotificationController.show(
+				"Chantier terminé ! Le service ouvrira dans une prochaine mise à jour.",
+				"info"
+			)
+		else
+			NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
+		end
+	end
+
 	local function onItemClicked(item: ShopItem)
 		local button = item.button
 		EffectsController.bounce(button)
@@ -412,9 +429,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				return
 			end
 			if not hasPlot() then
-				if player:GetAttribute("StartupActive") == true then
-					NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
-				end
+				showNoPlotMessage()
 				return
 			end
 			if money.Value < recipe.unlockCost then
@@ -437,9 +452,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				return
 			end
 			if not hasPlot() then
-				if player:GetAttribute("StartupActive") == true then
-					NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
-				end
+				showNoPlotMessage()
 				return
 			end
 			local price = Config.getEmployeeUpgradeCost(item.id, level)
@@ -463,9 +476,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			return
 		end
 		if not hasPlot() then
-			if player:GetAttribute("StartupActive") == true then
-				NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
-			end
+			showNoPlotMessage()
 			return
 		end
 		local price = Config.getUpgradeCost(item.id, level)

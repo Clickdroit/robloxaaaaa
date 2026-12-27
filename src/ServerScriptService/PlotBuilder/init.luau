@@ -12,6 +12,8 @@
 	- Terrace : tables et chaises bistrot
 	- Oven : four, présentoir, enseigne et paliers visuels
 	- Foundation : dalle de la pizzeria (constructeur enregistré dans ConstructionBuilder)
+	- Constructions : murs, four, comptoir et présentoir du chantier (constructeurs enregistrés
+	  dans ConstructionBuilder)
 	- StartupSite : terrain vide et chantier des nouveaux joueurs (refonte tycoon)
 	Deux sortes de parcelles : le restaurant complet (buildPlot, anciens joueurs) et le
 	terrain vide du chantier (buildStartupPlot, nouveaux joueurs).
@@ -29,6 +31,11 @@ local Terrace = require(script:WaitForChild("Terrace"))
 local CustomerSpots = require(script:WaitForChild("CustomerSpots"))
 local Foundation = require(script:WaitForChild("Foundation"))
 local StartupSite = require(script:WaitForChild("StartupSite"))
+local ConstructionsFolder = script:WaitForChild("Constructions")
+local ConstructionWalls = require(ConstructionsFolder:WaitForChild("Walls"))
+local ConstructionOven = require(ConstructionsFolder:WaitForChild("Oven"))
+local ConstructionCounter = require(ConstructionsFolder:WaitForChild("Counter"))
+local ConstructionDisplay = require(ConstructionsFolder:WaitForChild("Display"))
 local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
 
 local PLOT_TOP = Common.PLOT_TOP
@@ -40,6 +47,10 @@ local PlotBuilder = {}
 -- Les modules de construction des étapes suivantes s'y enregistrent via ConstructionBuilder.register.
 ConstructionBuilder.configure(Config.Constructions.ids)
 ConstructionBuilder.register("foundation", Foundation.build)
+ConstructionBuilder.register("walls", ConstructionWalls.build)
+ConstructionBuilder.register("oven", ConstructionOven.build)
+ConstructionBuilder.register("counter", ConstructionCounter.build)
+ConstructionBuilder.register("display", ConstructionDisplay.build)
 
 export type PlotVisuals = Common.PlotVisuals
 export type Upgrades = Common.Upgrades

@@ -274,10 +274,11 @@ return function(h)
 		Assert.equal(player.state.completed.first_stone, true)
 
 		-- Les murs ne sont pas construits : le chantier s'arrête proprement à raise_walls.
+		-- Depuis la PR #3, les murs ont leur bouton d'achat : le contrat n'est plus « en attente ».
 		local progress = progressOf(player)
 		Assert.equal(progress.step, 3)
 		Assert.equal(progress.active.id, "raise_walls")
-		Assert.truthy(StartupRules.isWaiting(progress, player.owned))
+		Assert.falsy(StartupRules.isWaiting(progress, player.owned))
 		Assert.equal(
 			StartupRules.formatGuide(progress, player.owned),
 			"Chantier : Élever les murs — Construis les murs de la pizzeria."
@@ -288,6 +289,43 @@ return function(h)
 		Assert.equal(extra, 0)
 		Assert.equal(player.money, 80)
 		Assert.isNil(StartupRules.getFreeConstruction(progress.active, player.owned))
+	end)
+
+	h:add("Chef offert uniquement pendant open_service (règles de contrat)", function()
+		local player = newPlayer()
+		local employees = { chef = 0, serveur = 0 }
+		-- Aucun employé offert sur les cinq premiers contrats, ni sans contrat.
+		for id, contract in Startup.ById do
+			if id ~= "open_service" then
+				Assert.isNil(StartupRules.getFreeEmployee(contract, employees), "contrat " .. id)
+			end
+		end
+		Assert.isNil(StartupRules.getFreeEmployee(nil, employees))
+		local openService = Startup.get("open_service")
+		Assert.isNil(StartupRules.getFreeEmployee(openService, nil))
+		Assert.equal(StartupRules.getFreeEmployee(openService, employees), "chef")
+
+		-- Guide et attente : Chef signalé offert, poste de recrutement disponible.
+		local progress = {
+			active = openService,
+			step = 5,
+			total = 6,
+			done = 0,
+			required = 0,
+			completed = false,
+		}
+		Assert.equal(
+			StartupRules.formatGuide(progress, player.owned, employees),
+			"Chantier : Ouvrir le service — Chef offert"
+		)
+		Assert.falsy(StartupRules.isWaiting(progress, player.owned, employees))
+		-- Une fois le Chef recruté, il n'est plus offert.
+		employees.chef = 1
+		Assert.isNil(StartupRules.getFreeEmployee(openService, employees))
+		Assert.equal(
+			StartupRules.formatGuide(progress, player.owned, employees),
+			"Chantier : Ouvrir le service — Installe le présentoir et recrute ton premier Chef (offert)."
+		)
 	end)
 
 	h:add("ordre strict : des constructions achetées trop tôt ne valident rien avant la fondation", function()

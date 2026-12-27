@@ -105,6 +105,8 @@
       "SaveMigration": { "$path": "src/ServerScriptService/SaveMigration.luau" },
       "ConstructionBuilder": { "$path": "src/ServerScriptService/ConstructionBuilder.luau" },
       "StartupRules": { "$path": "src/ServerScriptService/StartupRules.luau" },
+      "ConstructionRules": { "$path": "src/ServerScriptService/ConstructionRules.luau" },
+      "ConstructionService": { "$path": "src/ServerScriptService/ConstructionService.luau" },
       "StartupService": { "$path": "src/ServerScriptService/StartupService.luau" },
       "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" },
       "RetentionService": { "$path": "src/ServerScriptService/RetentionService.luau" },
