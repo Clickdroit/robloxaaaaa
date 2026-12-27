@@ -152,3 +152,12 @@ Le tableau complet des constantes est dans [docs/CONFIGURATION.md](docs/CONFIGUR
 ---
 
 Développé avec 🍕 et Luau.
+## Synchronisation avec Roblox Studio
+
+Rojo est installé localement dans `.tools/rojo-7.8.1` et le projet utilise `default.project.json`.
+
+1. Installer le plugin `Rojo.rbxm` dans Roblox Studio via `Plugins > Plugins Folder`, puis redémarrer Studio si nécessaire.
+2. Dans VS Code, lancer la tâche `Rojo: démarrer la synchronisation` (`Terminal > Run Task`).
+3. Dans Studio, ouvrir le plugin Rojo, choisir `Connect`, puis le port `34872`.
+
+Les modifications de `src/` seront alors synchronisées automatiquement vers Studio. La tâche `Rojo: vérifier le build` permet de vérifier le projet sans connexion à Studio.

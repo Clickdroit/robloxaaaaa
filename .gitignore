@@ -24,3 +24,6 @@ Thumbs.db
 
 # Dépendances éventuelles
 node_modules/
+.tools/
+PizzeriaTycoon.rbxlx
+Rojo.rbxm
