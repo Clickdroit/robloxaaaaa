@@ -95,6 +95,32 @@ et `startup.spots` est vidé. Sinon, `startup.spots` ne garde que les repères d
 hors plage ou non booléennes sont retirées. Une fiche v7 sans champ `spots` (écrite avant la
 PR #2) reste valide (`schema = 1`) et donne `spots = {}`.
 
+### Correctif : fiche v7 non `legacy` d'une ancienne partie
+
+Une fiche v7 valide peut avoir été créée avant le chantier (version v7 de la PR #1, où le jeu
+était encore l'ancien restaurant) ou modifiée : son bloc `startup` indique `legacy = false`,
+aucun contrat validé et aucun repère, mais les champs v6 contiennent déjà une partie de
+l'ancien jeu. Au chargement (et à l'écriture via `normalizeSaveData`), `SaveSchema.sanitize`
+la répare :
+
+- conditions : bloc `v7` valide, `legacy = false`, **aucun contrat validé**, **aucun repère
+  touché**, et au moins un signe d'ancien jeu ;
+- signes retenus : construction possédée, amélioration au-dessus du niveau 1 (four, comptoir,
+  présentoir, Four rapide, Terrasse, Pourboires), employé recruté, recette payante débloquée,
+  chiffre d'affaires encaissé (`stats.revenue > 0`) ou Prestige (Rebirths, Jetons Étoile ou
+  perk) ;
+- l'argent seul n'est retenu que pour une fiche antérieure à la PR #2 (bloc `startup` sans
+  champ `spots`) : un nouveau joueur du chantier peut recevoir de l'argent (récompense
+  quotidienne, achat Robux) avant de toucher son premier gravat sans être un ancien joueur ;
+- effet : `legacy = true`, tous les contrats validés, `spots = {}`, constructions historiques
+  garanties par union avec `LEGACY_V1_OWNED` (les constructions déjà possédées sont
+  conservées), zones recalculées, **aucune récompense versée** et argent inchangé. Le schéma
+  reste `schema = 1` et le format de l'enregistrement ne change pas.
+
+Ne sont jamais réparées : la fiche neuve (0 €, aucune construction, aucun signe), une fiche
+dont un contrat est validé ou un repère touché (chantier en cours), et une fiche déjà
+`legacy = true` (traitement existant).
+
 ---
 
 ## 2. Migration d'une fiche ancienne (3 temps)
@@ -239,7 +265,7 @@ comme identiques.
 
 ~~~bash
 rokit install                       # installe rojo, selene, stylua, luau-lsp, lune (rokit.toml)
-lune run tests/run.luau             # 62 tests hors Studio
+lune run tests/run.luau             # 66 tests hors Studio
 rojo build default.project.json -o PizzeriaTycoon.rbxlx
 selene src/ && selene tests/
 stylua --check src/                 # + les fichiers de tests
@@ -251,13 +277,15 @@ Les tests couvrent :
   cycle, prix, zones, déblocages (recette Margherita, zones de Prestige), helpers, reconstitution
   de la parcelle v1, formes des contrats, ordre de validation, chaîne finançable de 0 € à 50 €,
   cohérence des `Deps` ;
-- **schéma et migration** (18 tests) : fiche neuve, migrations v1, v2, v3, v4, v5 et v6, reçus
+- **schéma et migration** (22 tests) : fiche neuve, migrations v1, v2, v3, v4, v5 et v6, reçus
   (tri, 100 maximum), conservation de tous les champs, constructions reconstituées, fiche v7
   valide, ancien joueur `legacy`, blocs v7 illisibles, données invalides (NaN, infini, types
   incorrects), fiche vide ambiguë, fence des versions futures, découpage `data`/`v7`,
   `normalizeSaveData`, `samePlayerData`, simulation d'une réécriture par l'ancienne version v6,
-  sauvegarde de secours (création, copie profonde, altérations, empreinte stable,
-  `backupAction`) ;
+  réparation des fiches v7 non `legacy` d'une ancienne partie (chaque signe, restaurant complet
+  préservé sans récompense, nouveaux joueurs et chantiers en cours non affectés, écriture via
+  `normalizeSaveData`), sauvegarde de secours (création, copie profonde, altérations, empreinte
+  stable, `backupAction`) ;
 - **orchestration de la migration** (11 tests, stockage en mémoire imitant `UpdateAsync`) :
   copie absente créée et vérifiée puis fiche migrée sous verrou, copie existante valide jamais
   réécrite, copie illisible (empreinte fausse ou texte) refusée sans écrasement ni écriture v7,
@@ -300,3 +328,6 @@ test publié** avec « Enable Studio Access to API Services » :
    fiche ancienne restent inchangées.
 5. Fiche avec `version = 8` ou `v7.schema = 2` : le joueur est expulsé (`schema`), rien n'est écrit.
 6. Deux connexions rapides, départ pendant la migration, coupure DataStore simulée.
+7. Fiche v7 non `legacy` d'une ancienne partie (argent, améliorations, employés, chiffre
+d'affaires, Prestige) : chargement → `legacy = true`, contrats validés, constructions
+historiques, aucun euro ajouté, fiche réécrite en schéma 1.

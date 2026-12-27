@@ -25,7 +25,11 @@
 	- toute fiche existante sans bloc v7 valide est traitée comme ancienne, même illisible
 	  (la copie de secours conserve la fiche brute) ;
 	- les anciennes constructions sont reconstituées depuis les niveaux (parcelle v1 complète) ;
-	- une fiche neuve démarre à 0 €, sans construction, sans recette, dans la zone de base.
+	- une fiche neuve démarre à 0 €, sans construction, sans recette, dans la zone de base ;
+	- une fiche v7 non legacy qui contient déjà une ancienne partie (construction possédée,
+	  amélioration au-dessus du niveau 1, employé recruté, recette payante débloquée ou
+	  chiffre d'affaires ; ou argent seul pour une fiche antérieure à la PR #2) est réparée :
+	  marquée legacy, contrats validés sans récompense, constructions historiques garanties.
 ]]
 
 local SaveSchema = {}
@@ -625,6 +629,78 @@ local function sanitizeStartupSpots(rawSpots: any, completed: { [string]: boolea
 	return spots
 end
 
+-- Vrai si la fiche contient au moins un signe fort d'une ancienne partie (jeu v1 à v6) :
+-- construction possédée, amélioration au-dessus du niveau de départ, employé recruté,
+-- recette payante débloquée, chiffre d'affaires encaissé ou Prestige (Rebirths, Jetons
+-- Étoile, perk). Ces signes sont impossibles sur un chantier neuf tant qu'aucun contrat
+-- n'est validé (achats et Prestige refusés, aucun client).
+local function hasOldGameSigns(base: BaseData, constructions: ConstructionsMap, deps: Deps): boolean
+	if base.stats.revenue > 0 then
+		return true
+	end
+	if base.prestige.rebirths > 0 or base.prestige.stars > 0 or next(base.prestige.perks) ~= nil then
+		return true
+	end
+	if base.employees.chef > 0 or base.employees.serveur > 0 then
+		return true
+	end
+	local upgrades = base.upgrades
+	if
+		upgrades.oven > 1
+		or upgrades.counter > 1
+		or upgrades.display > 1
+		or upgrades.ovenSpeed > 1
+		or upgrades.terrace > 1
+		or upgrades.tips > 1
+	then
+		return true
+	end
+	for _, id in deps.constructionIds do
+		if constructions[id] == true then
+			return true
+		end
+	end
+	for _, id in deps.recipeIds do
+		if base.recipes[id] == true and deps.defaultRecipeIds[id] ~= true then
+			return true
+		end
+	end
+	return false
+end
+
+-- Vrai si le bloc startup vient d'une fiche v7 écrite avant la PR #2 (chantier) : l'ancien
+-- code n'écrivait pas le champ spots. Une fiche écrite par le chantier possède toujours
+-- startup.spots (table, même vide).
+local function isPreStartupV7(rawStartup: any): boolean
+	return type(rawStartup) == "table" and type(rawStartup.spots) ~= "table"
+end
+
+-- Vrai si une fiche v7 non legacy contient déjà une ancienne partie : aucun contrat validé,
+-- aucun repère touché, et au moins un signe d'ancien jeu. L'argent seul n'est retenu que
+-- pour une fiche antérieure à la PR #2 (sans startup.spots) : un nouveau joueur peut recevoir
+-- de l'argent (récompense quotidienne, achat Robux) avant de toucher son premier gravat.
+local function isOldV7Save(
+	base: BaseData,
+	constructions: ConstructionsMap,
+	completed: { [string]: boolean },
+	spots: StartupSpots,
+	rawStartup: any,
+	deps: Deps
+): boolean
+	for _, id in deps.startupContractIds do
+		if completed[id] == true then
+			return false
+		end
+	end
+	if next(spots) ~= nil then
+		return false
+	end
+	if hasOldGameSigns(base, constructions, deps) then
+		return true
+	end
+	return base.money > 0 and isPreStartupV7(rawStartup)
+end
+
 -- Nettoie (ou reconstitue) le bloc v7 : constructions, zones et contrats de lancement.
 local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps: Deps): V7Data
 	local constructions: ConstructionsMap = {}
@@ -649,6 +725,16 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 			end
 		end
 		legacy = rawV7.startup.legacy == true
+		local touchedSpots: StartupSpots = {}
+		if not legacy then
+			touchedSpots = sanitizeStartupSpots(rawV7.startup.spots, completed, deps)
+			-- Correctif : une fiche v7 non legacy qui contient déjà une ancienne partie est
+			-- traitée comme un ancien joueur. Elle est marquée legacy sans aucune récompense :
+			-- contrats validés, constructions historiques garanties et repères vidés.
+			if isOldV7Save(base, constructions, completed, touchedSpots, rawV7.startup, deps) then
+				legacy = true
+			end
+		end
 		if legacy then
 			-- Ancien joueur migré : ses constructions historiques sont garanties, même si ses
 			-- améliorations ont évolué sur un ancien serveur, et il ne rejoue pas les contrats.
@@ -662,7 +748,7 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 				completed[id] = true
 			end
 		else
-			spots = sanitizeStartupSpots(rawV7.startup.spots, completed, deps)
+			spots = touchedSpots
 		end
 		zones = deriveZones(constructions, deps)
 		if type(rawV7.zones) == "table" then
