@@ -112,6 +112,7 @@ export type PlotData = {
 	pizzas: { Model }, -- les pizzas du présentoir (vide sur un chantier)
 	startupSite: StartupSiteRig?, -- panneau et connexions des contrats (parcelle startup uniquement)
 	lastStartupAction: number, -- dernière interaction de chantier acceptée (anti-spam)
+	lastConstructionAction: number, -- dernière interaction de bouton de construction acceptée (anti-spam)
 	readyPizzas: { ReadyPizza }, -- pizzas cuites prêtes à récupérer (dans l'ordre)
 	takenTickets: { [number]: boolean }, -- clients dont la pizza est déjà prise en charge (joueur ou Serveur)
 	waiterTickets: { [number]: boolean }, -- clients dont la pizza est portée par le Serveur PNJ

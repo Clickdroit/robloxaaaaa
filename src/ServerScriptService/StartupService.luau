@@ -4,13 +4,17 @@
 	Contrats de lancement (chantier) des nouveaux joueurs :
 	- à l'arrivée : valide les contrats « build »/« hire » déjà satisfaits (réparation d'un
 	  état interrompu, récompense unique) ;
-	- sur une parcelle « startup » : pose les repères du chantier (StartupSite), branche les
-	  invitations (gravats, piquets, fondation offerte) et rafraîchit panneau + attributs ;
+	- sur une parcelle « startup » : pose les repères et boutons du chantier (StartupSite),
+	  branche les invitations (gravats, piquets, constructions du contrat actif, poste du Chef)
+	  et rafraîchit panneau + attributs ; les boutons de construction et le poste du Chef sont
+	  traités par ConstructionService (mêmes garanties serveur) ;
 	- chaque interaction est validée côté serveur (propriétaire, parcelle, distance, contrat
 	  actif, repère non déjà touché, anti-spam) : le client n'envoie aucune progression ;
 	- une récompense est versée une seule fois, dans le même bloc synchrone que la validation
 	  du contrat, puis sauvegardée immédiatement ; un repère touché seul est sauvegardé avec un
-	  léger délai (et au plus tard au départ via l'instantané de PlayerService).
+	  léger délai (et au plus tard au départ via l'instantané de PlayerService) ;
+	- les constructions possédées (fondation, murs, four, comptoir, présentoir) sont
+	  reconstruites sans doublon à la reconnexion via ConstructionService.ensureOwned.
 	Les anciens joueurs (startup.legacy) ne reçoivent jamais de récompense de contrat.
 ]]
 
@@ -25,8 +29,9 @@ local GameState = require(script.Parent:WaitForChild("GameState"))
 local Lifecycle = require(script.Parent:WaitForChild("Lifecycle"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
-local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
 local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
+local ConstructionRules = require(script.Parent:WaitForChild("ConstructionRules"))
+local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
 local StartupSite = require(script.Parent:WaitForChild("PlotBuilder"):WaitForChild("StartupSite"))
 
 -- Bannière/son éphémères (payload < 200 octets) : l'état réel (argent, contrat) vient du serveur.
@@ -66,7 +71,32 @@ local function scheduleSave(player: Player)
 	end)
 end
 
--- Vue du chantier d'un joueur pour StartupSite (panneau, repères, aperçu de fondation).
+-- Niveaux des employés sous forme de table simple (clé -> niveau) pour StartupRules.
+local function employeeLevels(player: Player): StartupRules.Employees
+	local employees = GameState.getEmployees(player)
+	return { chef = employees.chef, serveur = employees.serveur }
+end
+
+-- Boutons du contrat actif : une construction demandée ou offerte, pas encore possédée,
+-- avec le prix fixé par le serveur (0 € si elle est offerte pendant ce contrat).
+local function buildButtons(active: StartupRules.Contract?, owned: GameState.Constructions): { StartupSite.BuildButton }
+	local buttons: { StartupSite.BuildButton } = {}
+	if active == nil or active.kind == "spots" then
+		return buttons
+	end
+	for _, id in ConstructionRules.getOfferedIds(active) do
+		if owned[id] ~= true then
+			local def = Config.Constructions.ById[id]
+			local price = ConstructionRules.getPrice(Config.Constructions, id, ConstructionRules.isFree(active, id))
+			if def ~= nil and price ~= nil then
+				table.insert(buttons, { id = id, name = def.name, price = price })
+			end
+		end
+	end
+	return buttons
+end
+
+-- Vue du chantier d'un joueur pour StartupSite (panneau, repères, boutons, aperçu de fondation).
 local function buildView(player: Player, state: StartupRules.StartupState): StartupSite.View
 	local owned = GameState.getConstructions(player)
 	local progress = StartupRules.getProgress(Config.Startup.LIST, state)
@@ -82,6 +112,7 @@ local function buildView(player: Player, state: StartupRules.StartupState): Star
 			end
 		end
 	end
+	local employees = employeeLevels(player)
 	return {
 		ownerName = player.DisplayName,
 		step = progress.step,
@@ -96,43 +127,11 @@ local function buildView(player: Player, state: StartupRules.StartupState): Star
 		spotsTouched = touched,
 		spotsDone = progress.done,
 		freeConstruction = StartupRules.getFreeConstruction(active, owned),
+		freeEmployee = StartupRules.getFreeEmployee(active, employees),
 		foundationOwned = owned.foundation == true,
-		waiting = StartupRules.isWaiting(progress, owned),
+		waiting = StartupRules.isWaiting(progress, owned, employees),
+		buttons = buildButtons(active, owned),
 	}
-end
-
--- Niveaux des employés sous forme de table simple (clé -> niveau) pour StartupRules.
-local function employeeLevels(player: Player): StartupRules.Employees
-	local employees = GameState.getEmployees(player)
-	return { chef = employees.chef, serveur = employees.serveur }
-end
-
--- Construit la fondation dans le contexte de la parcelle (ne modifie ni possession ni contrat).
-local function buildFoundation(data: GameState.PlotData): boolean
-	local context: ConstructionBuilder.BuildContext = {
-		plot = data.model,
-		center = data.center,
-		plotName = data.model.Name,
-		ownerName = data.owner.DisplayName,
-	}
-	local ok, built, reason = pcall(ConstructionBuilder.build, "foundation", context)
-	if not ok then
-		warn(string.format("Fondation impossible à construire pour %s : %s", data.owner.Name, tostring(built)))
-		return false
-	end
-	if built == nil or built.instance == nil then
-		warn(string.format("Constructeur de fondation indisponible pour %s : %s", data.owner.Name, tostring(reason)))
-		return false
-	end
-	return true
-end
-
--- Construit la fondation si elle est possédée mais absente du modèle (reconnexion, réparation).
-local function ensureFoundation(data: GameState.PlotData): boolean
-	if data.model:FindFirstChild("Foundation") then
-		return true
-	end
-	return buildFoundation(data)
 end
 
 local function disconnectSite(data: GameState.PlotData)
@@ -203,57 +202,8 @@ local function onSpotTriggered(
 	end
 end
 
--- Invitation « Construire » de la fondation, offerte pendant le contrat first_stone.
-local function onFoundationTriggered(data: GameState.PlotData, anchor: BasePart, who: Player)
-	-- 1. Propriétaire, parcelle de chantier, distance et anti-spam.
-	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "startup" then
-		return
-	end
-	if not GameState.isPlayerNear(who, anchor.Position, ServerConfig.STARTUP_INTERACT_DISTANCE) then
-		return
-	end
-	local now = os.clock()
-	if now - data.lastStartupAction < ServerConfig.STARTUP_ACTION_COOLDOWN then
-		return
-	end
-	-- 2. La fondation n'est offerte que pendant le contrat actif qui la débloque (first_stone).
-	local state = GameState.getStartup(who)
-	local owned = GameState.getConstructions(who)
-	local active = StartupRules.getActive(Config.Startup.LIST, state)
-	if StartupRules.getFreeConstruction(active, owned) ~= "foundation" or owned.foundation == true then
-		return
-	end
-
-	-- 3. Construction réelle d'abord : en cas d'échec, aucune construction ni contrat n'est validé.
-	if not buildFoundation(data) then
-		return
-	end
-	data.lastStartupAction = now
-
-	-- 4. Construction possédée puis contrats validés dans l'ordre (first_stone : +20 €).
-	owned.foundation = true
-	local advanced, reward =
-		StartupRules.reconcile(state, Config.Startup.LIST, owned, employeeLevels(who), GameState.getRecipes(who))
-	if reward > 0 then
-		GameState.addMoney(who, reward)
-	end
-	EconomyService.refreshPlayer(who)
-	StartupService.refreshSite(data)
-	for _, contract in advanced do
-		notifyContract(who, contract, contract.reward)
-	end
-	if #advanced > 0 then
-		if GameState.saveEnabledByPlayer[who] == true then
-			if not SaveService.savePlayerNow(who) then
-				warn(string.format("Contrats du chantier de %s non sauvegardés tout de suite", who.Name))
-			end
-		end
-	else
-		scheduleSave(who)
-	end
-end
-
--- (Re)construit le chantier de la parcelle (panneau, repères, fondation) et rebranche les invitations.
+-- (Re)construit le chantier de la parcelle (panneau, repères, boutons) et rebranche les invitations.
+-- Les constructions possédées absentes sont reconstruites sans doublon (ensureOwned).
 -- Les connexions précédentes sont retirées de Lifecycle puis déconnectées (aucun doublon).
 function StartupService.refreshSite(data: GameState.PlotData)
 	if data.plotKind ~= "startup" or GameState.plotsByPlayer[data.owner] ~= data then
@@ -262,10 +212,9 @@ function StartupService.refreshSite(data: GameState.PlotData)
 	local player = data.owner
 	disconnectSite(data)
 
-	local owned = GameState.getConstructions(player)
-	if owned.foundation == true then
-		ensureFoundation(data)
-	end
+	-- Éléments possédés (fondation, murs, four, comptoir, présentoir) : reconstruction
+	-- idempotente, un élément déjà présent n'est jamais recréé.
+	ConstructionService.ensureOwned(data)
 
 	local view = buildView(player, GameState.getStartup(player))
 	local visuals = StartupSite.render(data.model, data.center, view)
@@ -281,16 +230,22 @@ function StartupService.refreshSite(data: GameState.PlotData)
 		rig = existing
 	end
 	for _, spec in visuals.prompts do
-		local connection: RBXScriptConnection
+		local connection: RBXScriptConnection? = nil
 		if spec.kind == "spot" and spec.contractId ~= nil and spec.index ~= nil then
 			local contractId = spec.contractId
 			local index = spec.index
 			connection = spec.prompt.Triggered:Connect(function(who: Player)
 				onSpotTriggered(data, contractId, index, spec.anchor, who)
 			end)
-		elseif spec.kind == "foundation" then
+		elseif spec.kind == "construction" and spec.constructionId ~= nil then
+			local constructionId = spec.constructionId
 			connection = spec.prompt.Triggered:Connect(function(who: Player)
-				onFoundationTriggered(data, spec.anchor, who)
+				ConstructionService.onConstructionTriggered(data, constructionId, spec.anchor, who)
+			end)
+		elseif spec.kind == "employee" and spec.employeeId ~= nil then
+			local employeeId = spec.employeeId
+			connection = spec.prompt.Triggered:Connect(function(who: Player)
+				ConstructionService.onEmployeeTriggered(data, employeeId, spec.anchor, who)
 			end)
 		end
 		if connection ~= nil then

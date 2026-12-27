@@ -5,7 +5,8 @@
 	- conditions `requires` d'un contrat (construction possédée, employé, recette) ;
 	- repères physiques des contrats « spots » (gravats, piquets), dans n'importe quel ordre ;
 	- validation des contrats dans l'ordre de la liste, sans trou ni double récompense ;
-	- élément offert gratuitement pendant le contrat actif (fondation du contrat first_stone).
+	- élément offert gratuitement pendant le contrat actif (fondation du contrat first_stone,
+	  Chef niveau 1 du contrat open_service).
 
 	Le module n'a aucun require : la liste ordonnée des contrats (Config.Startup.LIST) est
 	passée en argument, ce qui le rend testable hors Studio avec Lune. Les fonctions qui
@@ -141,6 +142,24 @@ function StartupRules.getFreeConstruction(contract: Contract?, owned: Owned): st
 	return nil
 end
 
+-- Employé offert gratuitement PENDANT le contrat actif (nil si aucun ou déjà recruté).
+-- Aujourd'hui : le Chef niveau 1, uniquement tant que open_service est le contrat actif.
+-- employees nil (appelant sans niveaux) : aucun employé offert.
+function StartupRules.getFreeEmployee(contract: Contract?, employees: Employees?): string?
+	if contract == nil or employees == nil then
+		return nil
+	end
+	local id = contract.unlocksEmployee
+	if id == nil or id ~= "chef" then
+		return nil
+	end
+	local level = employees[id]
+	if not isFiniteNumber(level) or level < 1 then
+		return id
+	end
+	return nil
+end
+
 -- Le joueur touche un repère (gravats ou piquet) du contrat `contractId`.
 -- Renvoie (résultat, récompense due) avec résultat = "ignored", "progressed" ou "completed".
 -- Seul le contrat actif accepte des repères, chaque index une seule fois, dans n'importe
@@ -256,7 +275,7 @@ function StartupRules.getProgress(contracts: { Contract }, state: StartupState):
 end
 
 -- Ligne courte du contrat en cours pour le HUD et le guide (guideLabel).
-function StartupRules.formatGuide(progress: Progress, owned: Owned): string
+function StartupRules.formatGuide(progress: Progress, owned: Owned, employees: Employees?): string
 	local active = progress.active
 	if active == nil then
 		return "Chantier terminé !"
@@ -266,6 +285,9 @@ function StartupRules.formatGuide(progress: Progress, owned: Owned): string
 	end
 	if StartupRules.getFreeConstruction(active, owned) == "foundation" then
 		return string.format("Chantier : %s — fondation offerte", active.title)
+	end
+	if StartupRules.getFreeEmployee(active, employees) == "chef" then
+		return string.format("Chantier : %s — Chef offert", active.title)
 	end
 	return string.format("Chantier : %s — %s", active.title, active.description)
 end
@@ -308,14 +330,30 @@ function StartupRules.copyState(source: StartupState, contracts: { Contract }): 
 	return { completed = completed, legacy = legacy, spots = spots }
 end
 
--- Vrai si le contrat actif n'a encore aucune interaction disponible dans cette version
--- (contrats « build » / « hire » hors fondation offerte : en attente des boutons d'achat).
-function StartupRules.isWaiting(progress: Progress, owned: Owned): boolean
+-- Vrai si le contrat actif n'a aucune interaction disponible (repère, construction offerte
+-- ou à acheter, employé offert). Faux pour les six contrats actuels : chaque étape a un bouton.
+function StartupRules.isWaiting(progress: Progress, owned: Owned, employees: Employees?): boolean
 	local active = progress.active
 	if active == nil or active.kind == "spots" then
 		return false
 	end
-	return StartupRules.getFreeConstruction(active, owned) == nil
+	if StartupRules.getFreeConstruction(active, owned) ~= nil then
+		return false
+	end
+	for _, requirement in active.requires do
+		if requirement.kind == "construction" then
+			if owned[requirement.id] ~= true then
+				return false -- bouton d'achat présent sur la parcelle
+			end
+		elseif requirement.kind == "employee" then
+			local level = if employees then employees[requirement.id] else 0
+			local needed = requirement.level or 1
+			if (not isFiniteNumber(level) or level < needed) and active.unlocksEmployee == requirement.id then
+				return false -- poste de recrutement offert
+			end
+		end
+	end
+	return true
 end
 
 return StartupRules

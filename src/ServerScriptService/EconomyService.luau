@@ -232,10 +232,17 @@ local function setStartupAttributes(player: Player)
 		player:SetAttribute("StartupText", "")
 		return
 	end
+	local employees = GameState.getEmployees(player)
 	player:SetAttribute("StartupActive", true)
 	player:SetAttribute("StartupContract", if active then active.id else "")
 	player:SetAttribute("StartupTitle", if active then active.title else "Chantier terminé")
-	player:SetAttribute("StartupText", StartupRules.formatGuide(progress, GameState.getConstructions(player)))
+	player:SetAttribute(
+		"StartupText",
+		StartupRules.formatGuide(progress, GameState.getConstructions(player), {
+			chef = employees.chef,
+			serveur = employees.serveur,
+		})
+	)
 end
 
 -- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.

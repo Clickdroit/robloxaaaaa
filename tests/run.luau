@@ -3,8 +3,9 @@
 	Lanceur de tests hors Studio : lune run tests/run.luau
 	Vérifie le catalogue, les contrats de lancement, le schéma de sauvegarde v7, la migration
 	v1 à v6, la sauvegarde de secours, l'orchestration de la migration, l'interface de
-	construction et les règles du chantier de départ (PR #2 : repères, fondation offerte,
-	récompenses uniques, sauvegarde des repères, reconnexion, ancien joueur).
+	construction, les règles du chantier de départ (PR #2 : repères, fondation offerte,
+	récompenses uniques, sauvegarde des repères, reconnexion, ancien joueur) et les boutons
+	physiques de construction (PR #3 : prix, refus, Chef offert, reconstruction, solde 50 €).
 ]]
 
 local Harness = require("./harness")
@@ -17,6 +18,7 @@ local specs: { { name: string, run: Spec } } = {
 	{ name = "Orchestration de la migration (stockage simulé)", run = require("./migration_spec") },
 	{ name = "Interface de construction", run = require("./builder_spec") },
 	{ name = "Chantier de départ : contrats, récompenses et sauvegarde", run = require("./startup_spec") },
+	{ name = "Boutons de construction : règles, prix, Chef et reconstruction", run = require("./construction_spec") },
 }
 
 local totalPassed = 0

@@ -43,6 +43,8 @@ local SaveService = require(script.Parent:WaitForChild("SaveService"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local PrestigeService = require(script.Parent:WaitForChild("PrestigeService"))
+local StartupService = require(script.Parent:WaitForChild("StartupService"))
+local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
 local PlayerService = require(script.Parent:WaitForChild("PlayerService"))
 
 -- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
@@ -68,6 +70,12 @@ EconomyService.init({
 
 -- RequestPrestige / RequestPrestigePerk.
 PrestigeService.init()
+
+-- Boutons de construction du chantier : rafraîchit panneau, boutons et attributs après un achat
+-- ou un recrutement (rappel fourni pour éviter une dépendance circulaire).
+ConstructionService.init({
+	refreshSite = StartupService.refreshSite,
+})
 
 ------------------------------------------------------------------------------
 -- 2. Services existants : mêmes rappels qu'avant le découpage

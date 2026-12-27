@@ -5,11 +5,15 @@
 	- terrain nu : sol de terre, marche d'accès, cônes de chantier (prepareGround, une fois) ;
 	- panneau « CHANTIER » avec le contrat en cours (render) ;
 	- repères interactifs des contrats « spots » : tas de gravats (clear_lot) et piquets (trace_slab) ;
-	- aperçu de la fondation et invitation « Construire » quand first_stone est actif (offerte).
+	- boutons physiques (ProximityPrompt) des constructions du contrat actif : aperçu de la
+	  fondation offerte (first_stone), panneaux « Construire » des murs, du four, du comptoir et
+	  du présentoir (raise_walls, kitchen, open_service) ;
+	- poste « Recruter » du Chef niveau 1 offert pendant open_service.
 
-	Le module ne décide de rien : les règles, les récompenses et les validations sont dans
-	StartupService. Il renvoie les invitations créées ; l'appelant les branche et les suit via
-	Lifecycle. Aucun bâtiment, four, comptoir, présentoir ni table n'est construit ici.
+	Le module ne décide de rien : les règles, les récompenses, les prix et les validations sont
+	dans ConstructionRules, ConstructionService et StartupService. Il renvoie les invitations
+	créées ; l'appelant les branche et les suit via Lifecycle. Aucun bâtiment, four, comptoir,
+	présentoir ni table n'est construit ici.
 ]]
 
 local ServerStorage = game:GetService("ServerStorage")
@@ -42,6 +46,9 @@ local COLOR_PREVIEW = Color3.fromRGB(236, 196, 120)
 local COLOR_BOARD = Common.COLOR_SIGN
 local COLOR_BOARD_HEADER = Color3.fromRGB(255, 196, 96)
 local COLOR_BOARD_TEXT = Common.COLOR_SIGN_TEXT
+local COLOR_BUTTON = Color3.fromRGB(240, 142, 44)
+local COLOR_BUTTON_FREE = Color3.fromRGB(86, 184, 96)
+local COLOR_CHEF_HAT = Color3.fromRGB(250, 248, 242)
 
 -- Positions relatives au centre de la parcelle.
 local CONE_OFFSETS = { Vector3.new(-5.6, 0, 13.4), Vector3.new(5.6, 0, 13.4) }
@@ -60,6 +67,22 @@ local BOARD_OFFSET = Vector3.new(6.8, 0, 7.2)
 local FOUNDATION_PROMPT_OFFSET =
 	Vector3.new(0, Common.PLOT_TOP + 1.4, Foundation.SLAB_OFFSET.Z + Foundation.SLAB_SIZE.Z / 2 + 1.6)
 
+-- Panneaux de construction (boutons physiques) : positions relatives au centre de la parcelle.
+local BUILD_BUTTON_OFFSETS: { [string]: Vector3 } = {
+	walls = Vector3.new(-9.2, 0, 4.9),
+	oven = Vector3.new(-0.6, 0, -8.6),
+	counter = Vector3.new(0.6, 0, -0.6),
+	display = Vector3.new(3.6, 0, -5.4),
+}
+local CHEF_POST_OFFSET = Vector3.new(-1.4, 0, -2.6)
+
+-- Bouton de construction affiché par le chantier (prix fixé par le serveur).
+export type BuildButton = {
+	id: string, -- identifiant du catalogue (ex. "walls")
+	name: string,
+	price: number, -- prix serveur affiché (0 = offerte)
+}
+
 -- Vue d'une parcelle chantier, calculée par StartupService à partir de l'état des contrats.
 export type View = {
 	ownerName: string,
@@ -75,15 +98,19 @@ export type View = {
 	spotsTouched: { [number]: boolean },
 	spotsDone: number,
 	freeConstruction: string?, -- construction offerte pendant le contrat actif (ex. "foundation")
+	freeEmployee: string?, -- employé offert pendant le contrat actif (ex. "chef")
 	foundationOwned: boolean,
-	waiting: boolean, -- contrat actif sans interaction disponible dans cette version
+	waiting: boolean, -- contrat actif sans interaction disponible
+	buttons: { BuildButton }, -- constructions à construire pendant le contrat actif
 }
 
 -- Invitation créée par le rendu, à brancher par StartupService.
 export type PromptSpec = {
-	kind: string, -- "spot" ou "foundation"
+	kind: string, -- "spot", "construction" ou "employee"
 	contractId: string?,
 	index: number?,
+	constructionId: string?,
+	employeeId: string?,
 	prompt: ProximityPrompt,
 	anchor: BasePart,
 }
@@ -93,14 +120,20 @@ export type Visuals = {
 	prompts: { PromptSpec },
 }
 
--- Crée une invitation standard sur un repère.
-local function makePrompt(anchor: BasePart, name: string, actionText: string, objectText: string): ProximityPrompt
+-- Crée une invitation standard sur un repère ou un bouton.
+local function makePrompt(
+	anchor: BasePart,
+	name: string,
+	actionText: string,
+	objectText: string,
+	maxDistance: number?
+): ProximityPrompt
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Name = name
 	prompt.ActionText = actionText
 	prompt.ObjectText = objectText
 	prompt.HoldDuration = 0
-	prompt.MaxActivationDistance = ServerConfig.STARTUP_INTERACT_DISTANCE
+	prompt.MaxActivationDistance = maxDistance or ServerConfig.STARTUP_INTERACT_DISTANCE
 	prompt.RequiresLineOfSight = false
 	prompt.Enabled = true
 	prompt.Parent = anchor
@@ -411,11 +444,208 @@ local function addFoundationPreview(parent: Instance, center: Vector3, prompts: 
 		)
 	end
 
-	local prompt = makePrompt(anchor, "BuildFoundationPrompt", "Construire", "Fondation (offerte)")
+	-- Même distance que la validation serveur des boutons de construction (ConstructionService).
+	local prompt = makePrompt(
+		anchor,
+		"BuildFoundationPrompt",
+		"Construire",
+		"Fondation (offerte)",
+		ServerConfig.CONSTRUCTION_INTERACT_DISTANCE
+	)
 	table.insert(prompts, {
-		kind = "foundation",
+		kind = "construction",
 		contractId = nil,
 		index = nil,
+		constructionId = "foundation",
+		employeeId = nil,
+		prompt = prompt,
+		anchor = anchor,
+	})
+	model.Parent = parent
+end
+
+-- Panneau de construction interactif (bouton physique) : pied, panneau avec le nom et le prix
+-- serveur, gros bouton coloré et invitation « Construire ». L'identifiant est fixé par le
+-- serveur dans l'invitation : le joueur ne choisit ni le prix ni la construction.
+local function addConstructionButton(
+	parent: Instance,
+	center: Vector3,
+	button: BuildButton,
+	offset: Vector3,
+	prompts: { PromptSpec }
+)
+	local model = Instance.new("Model")
+	model.Name = "BuildButton_" .. button.id
+	local basePos = center + Vector3.new(offset.X, PLOT_TOP, offset.Z)
+	local priceText = if button.price > 0 then string.format("%d €", button.price) else "offerte"
+
+	local anchor = Common.createPart(
+		model,
+		"BuildAnchor",
+		Vector3.new(0.6, 0.6, 0.6),
+		basePos + Vector3.new(0, 1.8, 0),
+		COLOR_BUTTON,
+		Enum.Material.SmoothPlastic
+	)
+	anchor.Transparency = 1
+	Common.createPart(
+		model,
+		"Post",
+		Vector3.new(0.22, 1.1, 0.22),
+		basePos + Vector3.new(0, 0.55, 0),
+		COLOR_STAKE_DARK,
+		Enum.Material.Wood,
+		nil,
+		false,
+		true
+	)
+	local panel = Common.createPart(
+		model,
+		"Panel",
+		Vector3.new(2.5, 0.95, 0.16),
+		basePos + Vector3.new(0, 1.5, 0),
+		COLOR_BOARD,
+		Enum.Material.WoodPlanks,
+		nil,
+		nil,
+		true
+	)
+	local label = string.format("%s\n%s", button.name, priceText)
+	Common.addSurfaceText(
+		panel,
+		Enum.NormalId.Front,
+		label,
+		COLOR_BOARD,
+		COLOR_BOARD_HEADER,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.addSurfaceText(panel, Enum.NormalId.Back, label, COLOR_BOARD, COLOR_BOARD_HEADER, Enum.Font.GothamBold, 0.05)
+	-- Gros bouton physique sur le dessus du panneau : vert si offert, orange sinon.
+	Common.createPart(
+		model,
+		"Button",
+		Vector3.new(0.72, 0.36, 0.72),
+		basePos + Vector3.new(0, 2.14, 0),
+		if button.price > 0 then COLOR_BUTTON else COLOR_BUTTON_FREE,
+		Enum.Material.Neon,
+		nil,
+		nil,
+		true
+	)
+
+	local prompt = makePrompt(
+		anchor,
+		"BuildPrompt",
+		"Construire",
+		string.format("%s · %s", button.name, priceText),
+		ServerConfig.CONSTRUCTION_INTERACT_DISTANCE
+	)
+	table.insert(prompts, {
+		kind = "construction",
+		contractId = nil,
+		index = nil,
+		constructionId = button.id,
+		employeeId = nil,
+		prompt = prompt,
+		anchor = anchor,
+	})
+	model.Parent = parent
+end
+
+-- Poste de recrutement du Chef (offert pendant open_service) : pupitre, toque blanche et
+-- invitation « Recruter ».
+local function addChefPost(parent: Instance, center: Vector3, prompts: { PromptSpec })
+	local model = Instance.new("Model")
+	model.Name = "ChefPost"
+	local basePos = center + Vector3.new(CHEF_POST_OFFSET.X, PLOT_TOP, CHEF_POST_OFFSET.Z)
+
+	local anchor = Common.createPart(
+		model,
+		"ChefAnchor",
+		Vector3.new(0.6, 0.6, 0.6),
+		basePos + Vector3.new(0, 1.8, 0),
+		COLOR_BUTTON_FREE,
+		Enum.Material.SmoothPlastic
+	)
+	anchor.Transparency = 1
+	Common.createPart(
+		model,
+		"Post",
+		Vector3.new(0.22, 1.1, 0.22),
+		basePos + Vector3.new(0, 0.55, 0),
+		COLOR_STAKE_DARK,
+		Enum.Material.Wood,
+		nil,
+		false,
+		true
+	)
+	local panel = Common.createPart(
+		model,
+		"Panel",
+		Vector3.new(2.5, 0.95, 0.16),
+		basePos + Vector3.new(0, 1.5, 0),
+		COLOR_BOARD,
+		Enum.Material.WoodPlanks,
+		nil,
+		nil,
+		true
+	)
+	Common.addSurfaceText(
+		panel,
+		Enum.NormalId.Front,
+		"CHEF\nOFFERT",
+		COLOR_BOARD,
+		COLOR_BOARD_HEADER,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	Common.addSurfaceText(
+		panel,
+		Enum.NormalId.Back,
+		"CHEF\nOFFERT",
+		COLOR_BOARD,
+		COLOR_BOARD_HEADER,
+		Enum.Font.GothamBold,
+		0.05
+	)
+	-- Toque blanche posée sur le pupitre.
+	Common.createPart(
+		model,
+		"ToqueBand",
+		Vector3.new(0.62, 0.18, 0.62),
+		basePos + Vector3.new(0, 2.08, 0),
+		COLOR_CHEF_HAT,
+		Enum.Material.SmoothPlastic,
+		nil,
+		nil,
+		true
+	)
+	Common.createPart(
+		model,
+		"Toque",
+		Vector3.new(0.66, 0.46, 0.66),
+		basePos + Vector3.new(0, 2.36, 0),
+		COLOR_CHEF_HAT,
+		Enum.Material.SmoothPlastic,
+		Enum.PartType.Ball,
+		nil,
+		true
+	)
+
+	local prompt = makePrompt(
+		anchor,
+		"ChefPrompt",
+		"Recruter",
+		"Chef niveau 1 · offert",
+		ServerConfig.CONSTRUCTION_INTERACT_DISTANCE
+	)
+	table.insert(prompts, {
+		kind = "employee",
+		contractId = nil,
+		index = nil,
+		constructionId = nil,
+		employeeId = "chef",
 		prompt = prompt,
 		anchor = anchor,
 	})
@@ -516,10 +746,13 @@ local function makeBoardText(view: View): string
 	if view.freeConstruction == "foundation" and not view.foundationOwned then
 		return string.format("%s\nFondation offerte : utilise le repère « Construire ».", view.description)
 	end
+	if view.freeEmployee == "chef" then
+		return string.format("%s\nChef niveau 1 offert : utilise le panneau « Recruter ».", view.description)
+	end
 	if view.waiting then
 		return string.format("%s\nNouvelles étapes du chantier bientôt disponibles.", view.description)
 	end
-	return view.description
+	return string.format("%s\nUtilise les panneaux de construction.", view.description)
 end
 
 -- (Re)construit le contenu du chantier (panneau, repères, aperçu de fondation) selon la vue.
@@ -557,8 +790,25 @@ function StartupSite.render(plot: Model, center: Vector3, view: View): Visuals
 					addStake(spotsFolder, center, offset, index, touched, view.activeId, prompts)
 				end
 			end
-		elseif view.freeConstruction == "foundation" and not view.foundationOwned then
-			addFoundationPreview(spotsFolder, center, prompts)
+		else
+			-- Contrat « build » ou « hire » : boutons physiques des constructions du contrat actif.
+			if view.freeConstruction == "foundation" and not view.foundationOwned then
+				addFoundationPreview(spotsFolder, center, prompts)
+			end
+			for _, button in view.buttons do
+				local offset = BUILD_BUTTON_OFFSETS[button.id]
+				if button.id ~= "foundation" then
+					if offset ~= nil then
+						addConstructionButton(spotsFolder, center, button, offset, prompts)
+					else
+						-- Signal visible dans les journaux Studio : bouton manquant pour ce contrat.
+						warn(string.format("Bouton de construction sans position : %s", button.id))
+					end
+				end
+			end
+			if view.freeEmployee == "chef" then
+				addChefPost(spotsFolder, center, prompts)
+			end
 		end
 	end
 
