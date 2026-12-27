@@ -106,6 +106,8 @@
       "ConstructionBuilder": { "$path": "src/ServerScriptService/ConstructionBuilder.luau" },
       "StartupRules": { "$path": "src/ServerScriptService/StartupRules.luau" },
       "ConstructionRules": { "$path": "src/ServerScriptService/ConstructionRules.luau" },
+      "ConstructionProgression": { "$path": "src/ServerScriptService/ConstructionProgression.luau" },
+      "ConstructionAnimator": { "$path": "src/ServerScriptService/ConstructionAnimator.luau" },
       "ConstructionService": { "$path": "src/ServerScriptService/ConstructionService.luau" },
       "StartupService": { "$path": "src/ServerScriptService/StartupService.luau" },
       "MonetizationService": { "$path": "src/ServerScriptService/MonetizationService.luau" },

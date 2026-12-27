@@ -23,6 +23,7 @@ local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local StartupService = require(script.Parent:WaitForChild("StartupService"))
+local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
 
 local PlotService = {}
 
@@ -93,6 +94,10 @@ end
 -- clients / tables sales et détruit la parcelle.
 -- Sert au départ d'un joueur et à la reconstruction complète lors d'un Prestige.
 function PlotService.destroyPlotRuntime(data: GameState.PlotData)
+	-- Animations de construction en cours : les arrêter avant de détruire la parcelle
+	-- (la progression est déjà sauvegardée, l'animation est purement visuelle).
+	ConstructionService.releasePlot(data)
+
 	-- 1. Toutes les connexions de la parcelle (invitations four, présentoir, tables sales).
 	Lifecycle.cleanupPlot(data)
 

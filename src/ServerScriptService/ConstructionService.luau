@@ -19,6 +19,13 @@
 	panneau du chantier sont rafraîchis, le joueur est prévenu, puis l'achat est sauvegardé
 	immédiatement. À la reconnexion, les éléments possédés absents de la parcelle sont
 	reconstruits sans jamais recréer un élément déjà présent (ensureOwned).
+
+	Construction progressive (PR4) : le modèle final d'une construction achetée est construit et
+	posé sur la parcelle, puis ConstructionAnimator révèle ses pièces étape par étape (fondu
+	court, purement visuel et non bloquant). La possession, les contrats et la sauvegarde sont
+	validés avant l'animation : une animation interrompue ou en échec ne retire jamais une
+	construction payée et la progression continue. La reconstruction après reconnexion pose
+	directement l'état final, sans rejouer d'animation.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -35,6 +42,7 @@ local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuil
 local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
 local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
 local ConstructionRules = require(script.Parent:WaitForChild("ConstructionRules"))
+local ConstructionAnimator = require(script.Parent:WaitForChild("ConstructionAnimator"))
 
 -- Bannière/son éphémères (payload < 450 octets) : l'état réel (argent, construction, contrat)
 -- vient du serveur.
@@ -128,8 +136,36 @@ local function interactionAllowed(data: GameState.PlotData, anchor: BasePart, wh
 	}) == nil
 end
 
--- Construit l'élément s'il est absent de la parcelle (idempotent : un élément déjà présent
--- n'est jamais recréé, donc aucun doublon après une reconnexion ou un double appel).
+-- Construit le modèle final d'une construction sans le laisser sur la parcelle : le modèle
+-- est détaché pour que l'appelant choisisse de le poser directement (reconstruction) ou de
+-- préparer d'abord son animation progressive. Ne modifie ni l'argent ni la possession.
+local function buildModel(data: GameState.PlotData, id: string): Model?
+	local context: ConstructionBuilder.BuildContext = {
+		plot = data.model,
+		center = data.center,
+		plotName = data.model.Name,
+		ownerName = data.owner.DisplayName,
+	}
+	local ok, built, reason = pcall(ConstructionBuilder.build, id, context)
+	if not ok then
+		warn(string.format("Construction %s impossible pour %s : %s", id, data.owner.Name, tostring(built)))
+		return nil
+	end
+	if built == nil or built.instance == nil then
+		warn(string.format("Constructeur de %s indisponible pour %s : %s", id, data.owner.Name, tostring(reason)))
+		return nil
+	end
+	-- Les constructeurs parentent le modèle à la parcelle : on le détache jusqu'à ce que
+	-- l'appelant décide (animation préparée pièces masquées, ou pose directe).
+	if built.instance.Parent ~= nil then
+		built.instance.Parent = nil
+	end
+	return built.instance :: Model
+end
+
+-- Construit l'élément s'il est absent de la parcelle, directement dans son état final
+-- (idempotent : un élément déjà présent n'est jamais recréé, donc aucun doublon après une
+-- reconnexion ou un double appel). Utilisé à la reconnexion : aucune animation n'est rejouée.
 -- Ne modifie ni l'argent ni la possession : l'appelant décide.
 function ConstructionService.ensureBuilt(data: GameState.PlotData, id: string): boolean
 	local name = MODEL_NAMES[id]
@@ -140,30 +176,18 @@ function ConstructionService.ensureBuilt(data: GameState.PlotData, id: string): 
 	if data.model:FindFirstChild(name) ~= nil then
 		return true
 	end
-	local context: ConstructionBuilder.BuildContext = {
-		plot = data.model,
-		center = data.center,
-		plotName = data.model.Name,
-		ownerName = data.owner.DisplayName,
-	}
-	local ok, built, reason = pcall(ConstructionBuilder.build, id, context)
-	if not ok then
-		warn(string.format("Construction %s impossible pour %s : %s", id, data.owner.Name, tostring(built)))
+	local model = buildModel(data, id)
+	if model == nil then
 		return false
 	end
-	if built == nil or built.instance == nil then
-		warn(string.format("Constructeur de %s indisponible pour %s : %s", id, data.owner.Name, tostring(reason)))
-		return false
-	end
-	if built.instance.Parent ~= data.model then
-		built.instance.Parent = data.model
-	end
+	model.Parent = data.model
 	return true
 end
 
 -- Reconstruit tous les éléments possédés mais absents de la parcelle (reconnexion, réparation),
--- dans l'ordre de construction, sans jamais recréer un élément déjà présent. Les constructions
--- déjà possédées ne sont jamais écrasées ni supprimées.
+-- dans l'ordre de construction, directement dans leur état final (aucune animation rejouée),
+-- sans jamais recréer un élément déjà présent. Les constructions déjà possédées ne sont jamais
+-- écrasées ni supprimées.
 function ConstructionService.ensureOwned(data: GameState.PlotData)
 	local owned = GameState.getConstructions(data.owner)
 	local present: { [string]: boolean } = {}
@@ -175,6 +199,13 @@ function ConstructionService.ensureOwned(data: GameState.PlotData)
 	for _, id in ConstructionRules.getMissingConstructions(owned, present) do
 		ConstructionService.ensureBuilt(data, id)
 	end
+end
+
+-- Libère les animations de construction d'une parcelle condamnée (départ du joueur,
+-- Prestige) : les tâches en attente s'arrêtent sans toucher au modèle qui va être détruit.
+-- La possession et la sauvegarde ne dépendent jamais de l'animation.
+function ConstructionService.releasePlot(data: GameState.PlotData)
+	ConstructionAnimator.cancelPlot(data, false)
 end
 
 -- Bouton « Construire » d'une construction (fondation offerte, murs, four, comptoir, présentoir).
@@ -208,20 +239,40 @@ function ConstructionService.onConstructionTriggered(
 		ConstructionRules.isFree(active, constructionId)
 	) or 0
 
-	-- 3. Construction réelle d'abord : en cas d'échec, ni argent ni possession ne changent.
-	if not ConstructionService.ensureBuilt(data, constructionId) then
+	-- 3. Modèle final d'abord : en cas d'échec, ni argent ni possession ne changent.
+	--    Un modèle déjà présent n'est jamais recréé (aucun doublon, aucune animation rejouée).
+	local modelName = MODEL_NAMES[constructionId]
+	if modelName == nil then
+		warn(string.format("Construction %s sans nom de modèle", constructionId))
 		return
+	end
+	local animate = false
+	if data.model:FindFirstChild(modelName) == nil then
+		local model = buildModel(data, constructionId)
+		if model == nil then
+			return
+		end
+		-- Animation préparée avant de poser le modèle : les pièces des étapes futures sont déjà
+		-- masquées quand le bâtiment devient visible sur la parcelle (aucun flash du modèle final).
+		animate = ConstructionAnimator.prepare(data, constructionId, model)
+		model.Parent = data.model
 	end
 	data.lastConstructionAction = now
 
 	-- 4. Débit, possession, contrats et récompense dans le même bloc synchrone (aucun doublon).
+	--    La possession est enregistrée avant l'animation : une construction payée reste acquise
+	--    même si l'animation est interrompue (déconnexion, erreur, rafraîchissement).
 	if price > 0 then
 		money.Value = math.max(0, money.Value - price)
 	end
 	owned[constructionId] = true
 	local advanced = applyContracts(who, state, owned)
 
-	-- 5. HUD, panneau du chantier, notifications puis sauvegarde immédiate de l'achat.
+	-- 5. Construction progressive (visuelle, non bloquante), HUD, panneau, notifications puis
+	--    sauvegarde immédiate de l'achat. L'état sauvegardé est déjà l'état final.
+	if animate then
+		ConstructionAnimator.start(data, constructionId)
+	end
 	EconomyService.refreshPlayer(who)
 	hooks.refreshSite(data)
 	local def = Config.Constructions.ById[constructionId]
