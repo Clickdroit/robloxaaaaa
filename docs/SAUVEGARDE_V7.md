@@ -266,9 +266,10 @@ comme identiques.
   (module serveur pur).
 - **construction progressive** (`ConstructionProgression`, module serveur pur, et
   `ConstructionAnimator`, rendu serveur) : aucune nouvelle donnée sauvegardée, le schéma reste
-  v7 (`v7.schema = 1`). La possession, le contrat, la récompense et la sauvegarde sont validés
-  dans le même instant que l'achat, avant l'animation ; l'état visuel (étape en cours, pièces
-  visibles) n'est jamais persisté et n'a aucune valeur pour la progression. Une animation
+  v7 (`v7.schema = 1`). La possession, le contrat et la récompense sont validés dans le même instant que l'achat,
+  puis la sauvegarde immédiate est terminée avant le démarrage de l'animation ; l'état visuel
+  (étape en cours, pièces visibles) n'est jamais persisté et n'a aucune valeur pour la
+  progression. Une animation
   interrompue ou en erreur est remplacée par l'état final exact des pièces ; à la reconnexion,
   `ensureOwned` reconstruit directement l'état final sans rejouer d'animation et sans doublon.
   `PlotService.destroyPlotRuntime` libère les animations de la parcelle avant sa destruction.

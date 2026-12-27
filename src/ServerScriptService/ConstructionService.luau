@@ -16,16 +16,16 @@
 
 	L'état (construction, argent, employé, contrats) est modifié dans un même bloc synchrone,
 	sans céder le pas : impossible de débiter deux fois ou de verser deux récompenses. HUD et
-	panneau du chantier sont rafraîchis, le joueur est prévenu, puis l'achat est sauvegardé
+	panneau du chantier sont rafraîchis, le joueur est prévenu et l'achat est sauvegardé
 	immédiatement. À la reconnexion, les éléments possédés absents de la parcelle sont
 	reconstruits sans jamais recréer un élément déjà présent (ensureOwned).
 
 	Construction progressive (PR4) : le modèle final d'une construction achetée est construit et
-	posé sur la parcelle, puis ConstructionAnimator révèle ses pièces étape par étape (fondu
-	court, purement visuel et non bloquant). La possession, les contrats et la sauvegarde sont
-	validés avant l'animation : une animation interrompue ou en échec ne retire jamais une
-	construction payée et la progression continue. La reconstruction après reconnexion pose
-	directement l'état final, sans rejouer d'animation.
+	posé sur la parcelle. La possession, les contrats et la sauvegarde immédiate sont validés
+	avant le démarrage de l'animation ; ConstructionAnimator révèle ensuite ses pièces étape par
+	étape (fondu court, purement visuel et non bloquant). Une animation interrompue ou en échec
+	ne retire jamais une construction payée et la progression continue. La reconstruction après
+	reconnexion pose directement l'état final, sans rejouer d'animation.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -268,21 +268,44 @@ function ConstructionService.onConstructionTriggered(
 	owned[constructionId] = true
 	local advanced = applyContracts(who, state, owned)
 
-	-- 5. Construction progressive (visuelle, non bloquante), HUD, panneau, notifications puis
-	--    sauvegarde immédiate de l'achat. L'état sauvegardé est déjà l'état final.
+	-- 5. HUD, panneau du chantier et notifications : étapes d'affichage protégées pour qu'une
+	--    erreur d'affichage n'empêche ni la sauvegarde ni le démarrage de l'animation.
+	local uiOk, uiErr = pcall(function()
+		EconomyService.refreshPlayer(who)
+		hooks.refreshSite(data)
+		local def = Config.Constructions.ById[constructionId]
+		if def ~= nil then
+			notifyPurchase(who, def, price)
+		end
+		for _, contract in advanced do
+			notifyContract(who, contract, contract.reward)
+		end
+	end)
+	if not uiOk then
+		warn(string.format("Achat %s : affichage en échec pour %s : %s", constructionId, who.Name, tostring(uiErr)))
+	end
+
+	-- 6. Sauvegarde immédiate de l'achat (l'état sauvegardé est déjà l'état final), terminée
+	--    avant le démarrage de l'animation. Une sauvegarde qui échoue est signalée sans
+	--    empêcher l'animation.
+	local saveOk, saveErr = pcall(saveNow, who, "Achat " .. constructionId)
+	if not saveOk then
+		warn(
+			string.format(
+				"Achat %s : sauvegarde immédiate en échec pour %s : %s",
+				constructionId,
+				who.Name,
+				tostring(saveErr)
+			)
+		)
+	end
+
+	-- 7. Construction progressive (visuelle, non bloquante) : elle démarre après la sauvegarde
+	--    immédiate, une fois l'achat validé. Une animation interrompue ou en échec ne retire
+	--    jamais la construction payée.
 	if animate then
 		ConstructionAnimator.start(data, constructionId)
 	end
-	EconomyService.refreshPlayer(who)
-	hooks.refreshSite(data)
-	local def = Config.Constructions.ById[constructionId]
-	if def ~= nil then
-		notifyPurchase(who, def, price)
-	end
-	for _, contract in advanced do
-		notifyContract(who, contract, contract.reward)
-	end
-	saveNow(who, "Achat " .. constructionId)
 end
 
 -- Poste « Recruter » du Chef : niveau 1 offert pendant open_service uniquement, une seule fois.
