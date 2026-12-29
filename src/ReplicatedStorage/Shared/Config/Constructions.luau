@@ -4,10 +4,15 @@
 	Catalogue central des éléments constructibles de la pizzeria (refonte tycoon).
 	Module pur (aucune API Roblox) : partagé serveur + client et testable hors Studio avec Lune.
 
-	Chaque construction s'achète une seule fois (identifiant -> true dans la sauvegarde v7).
-	Le catalogue fixe le prix, les prérequis, la zone et le niveau de Prestige minimal.
+	Chaque construction se débloque une seule fois depuis son emplacement physique sur le
+	terrain (identifiant -> true dans la sauvegarde v7). Le catalogue fixe le prix, les
+	prérequis, la zone, le niveau de Prestige minimal et les informations de l'hologramme.
 	Les recettes payantes et les employés gardent leur propre source unique
 	(Config.Recipes et Config.Employees) : le catalogue ne les duplique pas.
+
+	Kit de départ gratuit (prix 0) : four, comptoir et présentoir. Ce sont les dépendances
+	minimales du vrai service (CustomerService + OvenService) : le joueur peut ouvrir son
+	service et gagner ses premiers revenus sans bâtiment, puis financer le reste.
 ]]
 
 export type ConstructionKind = "structure" | "equipment" | "furniture" | "decor" | "extension"
@@ -16,8 +21,9 @@ export type ConstructionDef = {
 	id: string,
 	name: string,
 	description: string,
+	info: string, -- information utile affichée sur l'hologramme
 	kind: ConstructionKind,
-	price: number, -- en euros ; 0 = construction offerte (débloquée par un contrat de lancement)
+	price: number, -- montant sans symbole monétaire ; 0 = installation gratuite
 	prerequisites: { string }, -- identifiants à posséder avant de construire (toujours listés avant)
 	zone: string, -- zone de la parcelle où l'élément est construit
 	minPrestige: number, -- nombre de Rebirths minimum (0 = disponible sans Prestige)
@@ -40,9 +46,10 @@ Constructions.LIST = {
 	{
 		id = "foundation",
 		name = "Fondation",
-		description = "Coule la dalle de la pizzeria : premier pas du chantier.",
+		description = "Coule la dalle de la pizzeria.",
+		info = "Dalle praticable : support des murs et des équipements.",
 		kind = "structure",
-		price = 0,
+		price = 120,
 		prerequisites = {},
 		zone = "base",
 		minPrestige = 0,
@@ -51,8 +58,9 @@ Constructions.LIST = {
 		id = "walls",
 		name = "Murs",
 		description = "Monte les murs de la salle.",
+		info = "Structure de la salle avec ouverture d'entrée.",
 		kind = "structure",
-		price = 25,
+		price = 250,
 		prerequisites = { "foundation" },
 		zone = "base",
 		minPrestige = 0,
@@ -61,8 +69,9 @@ Constructions.LIST = {
 		id = "windows",
 		name = "Fenêtres",
 		description = "Ouvre la salle sur la rue.",
+		info = "Vitres et cadres sur les murs de la salle.",
 		kind = "structure",
-		price = 20,
+		price = 90,
 		prerequisites = { "walls" },
 		zone = "base",
 		minPrestige = 0,
@@ -71,8 +80,9 @@ Constructions.LIST = {
 		id = "door",
 		name = "Porte",
 		description = "Perce l'entrée des clients.",
+		info = "Porte vitrée à l'entrée de la salle.",
 		kind = "structure",
-		price = 20,
+		price = 110,
 		prerequisites = { "walls" },
 		zone = "base",
 		minPrestige = 0,
@@ -81,8 +91,9 @@ Constructions.LIST = {
 		id = "roof",
 		name = "Toiture",
 		description = "Couvre la salle et protège la cuisine.",
+		info = "Toit en tuiles au-dessus de la salle.",
 		kind = "structure",
-		price = 35,
+		price = 400,
 		prerequisites = { "walls" },
 		zone = "base",
 		minPrestige = 0,
@@ -91,9 +102,10 @@ Constructions.LIST = {
 		id = "oven",
 		name = "Four à pizza",
 		description = "Installe le four napolitain et débloque la Margherita.",
+		info = "Cuit les pizzas commandées par tes clients.",
 		kind = "equipment",
-		price = 40,
-		prerequisites = { "foundation", "walls" },
+		price = 0,
+		prerequisites = {},
 		zone = "base",
 		minPrestige = 0,
 		unlocksRecipe = "Margherita",
@@ -101,10 +113,11 @@ Constructions.LIST = {
 	{
 		id = "counter",
 		name = "Comptoir",
-		description = "Installe le comptoir de service en libre-service.",
+		description = "Installe le comptoir de service.",
+		info = "Point de service où les clients passent commande.",
 		kind = "equipment",
-		price = 25,
-		prerequisites = { "foundation", "walls" },
+		price = 0,
+		prerequisites = {},
 		zone = "base",
 		minPrestige = 0,
 	},
@@ -112,8 +125,9 @@ Constructions.LIST = {
 		id = "display",
 		name = "Présentoir",
 		description = "Garde les pizzas prêtes à être servies.",
+		info = "Vitrine des pizzas prêtes à récupérer.",
 		kind = "equipment",
-		price = 20,
+		price = 0,
 		prerequisites = { "counter" },
 		zone = "base",
 		minPrestige = 0,
@@ -121,9 +135,10 @@ Constructions.LIST = {
 	{
 		id = "tables",
 		name = "Tables et chaises",
-		description = "Installe les tables de la terrasse.",
+		description = "Installe les tables de la salle.",
+		info = "Deux tables pour asseoir les clients.",
 		kind = "furniture",
-		price = 30,
+		price = 300,
 		prerequisites = { "foundation", "roof" },
 		zone = "base",
 		minPrestige = 0,
@@ -132,8 +147,9 @@ Constructions.LIST = {
 		id = "lighting",
 		name = "Éclairage",
 		description = "Éclaire la salle et la terrasse.",
+		info = "Lampes chaudes au-dessus de la salle.",
 		kind = "decor",
-		price = 30,
+		price = 200,
 		prerequisites = { "roof" },
 		zone = "base",
 		minPrestige = 0,
@@ -142,8 +158,9 @@ Constructions.LIST = {
 		id = "decor",
 		name = "Décoration",
 		description = "Guirlandes, plantes et ambiance italienne.",
+		info = "Plantes, cadres et guirlandes lumineuses.",
 		kind = "decor",
-		price = 40,
+		price = 350,
 		prerequisites = { "lighting" },
 		zone = "base",
 		minPrestige = 0,
@@ -152,8 +169,9 @@ Constructions.LIST = {
 		id = "terrace",
 		name = "Terrasse",
 		description = "Ouvre la terrasse repas et ses tables.",
+		info = "Terrasse en bois avec 4 tables pour les clients.",
 		kind = "extension",
-		price = 450,
+		price = 1_500,
 		prerequisites = { "foundation", "roof", "tables" },
 		zone = "terrace",
 		minPrestige = 0,
@@ -163,33 +181,38 @@ Constructions.LIST = {
 		id = "storage",
 		name = "Stockage",
 		description = "Ouvre un local de stockage pour la réserve.",
+		info = "Annexe de stockage : caisses et étagères.",
 		kind = "extension",
-		price = 900,
+		price = 3_000,
 		prerequisites = { "foundation", "walls" },
 		zone = "storage",
-		minPrestige = 1,
+		-- Le Prestige n'est pas encore accessible sur les parcelles startup : aucun élément
+		-- du catalogue n'exige de Rebirth (sinon contenu définitivement inaccessible).
+		minPrestige = 0,
 		unlocksZone = "storage",
 	},
 	{
 		id = "proKitchen",
 		name = "Cuisine professionnelle",
 		description = "Ouvre une cuisine professionnelle pour aller plus vite.",
+		info = "Annexe cuisine : piano, hotte et four de secours.",
 		kind = "extension",
-		price = 2_000,
+		price = 6_000,
 		prerequisites = { "roof", "oven", "counter", "display" },
 		zone = "proKitchen",
-		minPrestige = 1,
+		minPrestige = 0,
 		unlocksZone = "proKitchen",
 	},
 	{
 		id = "diningRoom",
 		name = "Salle supplémentaire",
 		description = "Ouvre une seconde salle pour accueillir plus de clients.",
+		info = "Annexe avec deux tables supplémentaires.",
 		kind = "extension",
-		price = 3_500,
+		price = 10_000,
 		prerequisites = { "roof", "tables", "lighting", "terrace" },
 		zone = "diningRoom",
-		minPrestige = 2,
+		minPrestige = 0,
 		unlocksZone = "diningRoom",
 	},
 } :: { ConstructionDef }

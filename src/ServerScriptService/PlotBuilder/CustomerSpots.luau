@@ -4,8 +4,9 @@
 	Pose les repères invisibles dont CustomerService a besoin sur chaque parcelle :
 	- Entrance (Part, enfant direct de la parcelle) : point d'arrivée devant l'arche d'entrée ;
 	- Counter.ServiceSpot (Part, dans le modèle Counter) : place du client au comptoir ;
-	- Terrace (Dossier) avec Table1, Table2... : places des clients aux tables de la terrasse.
-	Une table ajoutée plus tard (amélioration « Terrasse ») reçoit son repère via addTableSpot.
+	- TableSpots (Dossier) avec Table1, Table2... : places des clients aux tables (nom distinct
+	  du modèle de construction « Terrace »). Une table ajoutée plus tard (amélioration
+	  « Terrasse ») reçoit son repère via addTableSpot.
 	Ne décide de rien : aucun gameplay ici.
 ]]
 
@@ -32,24 +33,25 @@ local function createMarker(parent: Instance, name: string, position: Vector3): 
 	return marker
 end
 
--- Ajoute (ou retrouve) le dossier Terrace de la parcelle.
-local function getTerraceFolder(plot: Model): Folder
-	local existing = plot:FindFirstChild("Terrace")
+-- Ajoute (ou retrouve) le dossier TableSpots de la parcelle (jamais nommé « Terrace » pour
+-- ne pas entrer en collision avec le modèle de construction « Terrace »).
+local function getTableSpotsFolder(plot: Model): Folder
+	local existing = plot:FindFirstChild("TableSpots")
 	if existing and existing:IsA("Folder") then
 		return existing
 	end
-	local terrace = Instance.new("Folder")
-	terrace.Name = "Terrace"
-	terrace.Parent = plot
-	return terrace
+	local folder = Instance.new("Folder")
+	folder.Name = "TableSpots"
+	folder.Parent = plot
+	return folder
 end
 
--- Ajoute le repère d'une table (assise de la chaise sud) dans le dossier Terrace.
+-- Ajoute le repère d'une table (assise de la chaise sud) dans le dossier TableSpots.
 -- index est le numéro de la table (DiningTable<index> -> repère Table<index>).
 function CustomerSpots.addTableSpot(plot: Model, tableModel: Model, index: number)
-	local terrace = getTerraceFolder(plot)
+	local tableSpots = getTableSpotsFolder(plot)
 	local markerName = "Table" .. index
-	if terrace:FindFirstChild(markerName) then
+	if tableSpots:FindFirstChild(markerName) then
 		return
 	end
 
@@ -62,7 +64,7 @@ function CustomerSpots.addTableSpot(plot: Model, tableModel: Model, index: numbe
 	-- Assise : haut du coussin + la moitié du torse (1 stud) = centre du torse assis.
 	local seatTop = cushion.Position.Y + cushion.Size.Y / 2
 	local spotPos = Vector3.new(cushion.Position.X, seatTop + 1.0, cushion.Position.Z)
-	local marker = createMarker(terrace, markerName, spotPos)
+	local marker = createMarker(tableSpots, markerName, spotPos)
 	marker:SetAttribute("Kind", "table")
 	marker:SetAttribute("TableName", tableModel.Name)
 end
@@ -85,9 +87,9 @@ function CustomerSpots.build(plot: Model, center: Vector3)
 		end
 	end
 
-	-- 3. Terrasse : un repère par table déjà construite, à la place de la chaise sud (côté allée).
-	local terrace = getTerraceFolder(plot)
-	terrace:ClearAllChildren()
+	-- 3. Tables : un repère par table déjà construite, à la place de la chaise sud (côté allée).
+	local tableSpots = getTableSpotsFolder(plot)
+	tableSpots:ClearAllChildren()
 
 	local tables: { Model } = {}
 	for _, child in plot:GetChildren() do
@@ -102,6 +104,48 @@ function CustomerSpots.build(plot: Model, center: Vector3)
 	for index, tableModel in tables do
 		CustomerSpots.addTableSpot(plot, tableModel, index)
 	end
+end
+
+-- Repères d'accueil d'une parcelle « startup » (refonte holographique) : ajoutés au fur et à
+-- mesure des constructions, sans jamais recréer un repère existant.
+--   - Doorway (enfant direct de la parcelle) : passage de la porte d'entrée, utilisé par les
+--     trajets des clients vers le comptoir et les tables intérieures ;
+--   - Counter.ServiceSpot (dans le modèle Counter) : place du client devant le comptoir ;
+--   - Entrance (enfant direct de la parcelle) : arrivée des clients devant la parcelle.
+-- Renvoie true si un repère a été ajouté ou déplacé.
+function CustomerSpots.ensureStartupSpots(plot: Model, center: Vector3, serviceReady: boolean): boolean
+	local changed = false
+
+	-- 1. Comptoir : place du client devant l'extrémité sud du comptoir, face à lui.
+	local counter = plot:FindFirstChild("Counter")
+	if counter then
+		local top = counter:FindFirstChild("Top")
+		local existing = counter:FindFirstChild("ServiceSpot")
+		if top and top:IsA("BasePart") and existing == nil then
+			local spotPos =
+				Vector3.new(top.Position.X, center.Y + PLOT_TOP + 2.8, top.Position.Z + top.Size.Z / 2 + 1.2)
+			local marker = createMarker(counter, "ServiceSpot", spotPos)
+			marker:SetAttribute("Kind", "counter")
+			changed = true
+		end
+	end
+
+	-- 2. Passage de la porte : au centre de l'ouverture du mur avant (z = 2,75).
+	if plot:FindFirstChild("Walls") ~= nil and plot:FindFirstChild("Doorway") == nil then
+		local doorway = createMarker(plot, "Doorway", center + Vector3.new(0, PLOT_TOP + 0.5, 2.95))
+		doorway:SetAttribute("Kind", "doorway")
+		changed = true
+	end
+
+	-- 3. Entrée : seulement quand le service peut ouvrir (aucun client tant que le four, le
+	--    comptoir et le présentoir ne sont pas tous construits).
+	if serviceReady and plot:FindFirstChild("Entrance") == nil then
+		local entrance = createMarker(plot, "Entrance", center + Vector3.new(0, PLOT_TOP + 0.5, 17.2))
+		entrance:SetAttribute("Kind", "entrance")
+		changed = true
+	end
+
+	return changed
 end
 
 return CustomerSpots

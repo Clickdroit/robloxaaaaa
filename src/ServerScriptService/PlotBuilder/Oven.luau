@@ -73,7 +73,7 @@ function Oven.makeSignText(ownerName: string, upgrades: Common.Upgrades): string
 		title = string.format("★ %s · Prestige %d ★", title, rebirths)
 	end
 	return string.format(
-		"%s\nFour niv. %d · Pizza %d €\nComptoir niv. %d · 1 pizza / %s",
+		"%s\nFour niv. %d · Pizza %d\nComptoir niv. %d · 1 pizza / %s",
 		title,
 		upgrades.oven,
 		Config.getPizzaValue(upgrades.oven),

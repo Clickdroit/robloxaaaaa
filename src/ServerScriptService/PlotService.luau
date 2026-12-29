@@ -22,8 +22,9 @@ local Lifecycle = require(script.Parent:WaitForChild("Lifecycle"))
 local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
-local StartupService = require(script.Parent:WaitForChild("StartupService"))
 local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
+local ConstructionSlotService = require(script.Parent:WaitForChild("ConstructionSlotService"))
+local RestaurantService = require(script.Parent:WaitForChild("RestaurantService"))
 
 local PlotService = {}
 
@@ -137,7 +138,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 
 	local ok, err = pcall(function()
 		-- 1. Ancien joueur migré (startup.legacy) : restaurant complet d'origine. Nouveau joueur :
-		--    terrain vide du chantier, sans four, comptoir, présentoir ni table.
+		--    terrain totalement vide (ni bâtiment, ni four, ni comptoir, ni présentoir, ni table).
 		local legacyPlot = GameState.getStartup(player).legacy == true
 		local builtPlot: Model
 		local visuals: PlotBuilder.PlotVisuals? = nil
@@ -162,6 +163,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 		plotData.center = center
 		plotData.model = builtPlot
 		plotData.plotKind = if legacyPlot then "legacy" else "startup"
+		plotData.restaurantOpen = legacyPlot
 		plotData.signLabel = if visuals then visuals.signLabel else nil
 		plotData.cookPrompt = if visuals then visuals.cookPrompt else nil
 		plotData.takePrompt = if visuals then visuals.takePrompt else nil
@@ -169,7 +171,6 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 		plotData.takeAnchor = if visuals then visuals.takeAnchor else nil
 		plotData.statusLabel = if visuals then visuals.statusLabel else nil
 		plotData.pizzas = if visuals then visuals.pizzas else {}
-		plotData.startupSite = nil
 		plotData.lastStartupAction = 0
 		plotData.lastConstructionAction = 0
 		plotData.readyPizzas = {}
@@ -230,7 +231,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 			deliver = function(ticketId: number): boolean
 				return OvenService.deliverForEmployee(plotData, ticketId)
 			end,
-		})
+		}, if legacyPlot then "legacy" else "startup")
 		employeeSession = newEmployeeSession
 		plotData.employeeSession = newEmployeeSession
 
@@ -272,7 +273,9 @@ function PlotService.givePlot(player: Player, slot: number)
 
 		-- 3. On enregistre la parcelle du joueur, puis on branche ses invitations :
 		--    - parcelle legacy : four et présentoir (connexions suivies par Lifecycle) ;
-		--    - parcelle chantier : repères des contrats via StartupService.
+		--    - parcelle startup : constructions possédées reconstruites à l'identique (aucune
+		--      animation rejouée), emplacements restants posés, puis ouverture éventuelle du
+		--      restaurant (four + comptoir + présentoir).
 		GameState.plotsByPlayer[player] = data
 		if data.plotKind == "legacy" then
 			local cookPrompt = data.cookPrompt
@@ -294,7 +297,9 @@ function PlotService.givePlot(player: Player, slot: number)
 				)
 			end
 		else
-			StartupService.attachSite(data)
+			ConstructionService.ensureOwned(data)
+			ConstructionSlotService.refreshPads(data)
+			RestaurantService.sync(data)
 		end
 
 		-- 4. Le joueur apparaît sur sa parcelle (il y revient à chaque réapparition via PlayerService).

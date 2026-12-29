@@ -19,7 +19,7 @@ export type PrestigePerkDef = {
 	maxLevel: number,
 	costs: { number }, -- coût en Jetons Étoile de chaque niveau (costs[niveau + 1])
 	step: number?, -- gain par niveau (bonus)
-	unit: string?, -- "%" ou "€"
+	unit: string?, -- "%" ou ""
 }
 
 -- Plancher du multiplicateur de temps de cuisson (perk « Four de maître »).
@@ -90,8 +90,8 @@ Prestige.PRESTIGE_PERKS = {
 		kind = "bonus",
 		maxLevel = 3,
 		costs = { 2, 3, 5 },
-		step = 300, -- +300 € au départ par niveau
-		unit = "€",
+		step = 300, -- +300 au départ par niveau
+		unit = "",
 	},
 	goldSign = {
 		id = "goldSign",

@@ -12,9 +12,11 @@
 	- Terrace : tables et chaises bistrot
 	- Oven : four, présentoir, enseigne et paliers visuels
 	- Foundation : dalle de la pizzeria (constructeur enregistré dans ConstructionBuilder)
-	- Constructions : murs, four, comptoir et présentoir du chantier (constructeurs enregistrés
-	  dans ConstructionBuilder)
-	- StartupSite : terrain vide et chantier des nouveaux joueurs (refonte tycoon)
+	- Constructions : éléments du chantier (fondation, murs, fenêtres, porte, toit, four,
+	  comptoir, présentoir, tables, éclairage, décor, terrasse, stockage, cuisine pro, salle
+	  supplémentaire), constructeurs enregistrés dans ConstructionBuilder
+	- StartupSite : terrain vide des nouveaux joueurs (refonte holographique)
+	- TableSet : tables bistrot des zones construites
 	Deux sortes de parcelles : le restaurant complet (buildPlot, anciens joueurs) et le
 	terrain vide du chantier (buildStartupPlot, nouveaux joueurs).
 	Il ne décide de rien : l'argent et les achats sont gérés par TycoonServer.
@@ -36,6 +38,16 @@ local ConstructionWalls = require(ConstructionsFolder:WaitForChild("Walls"))
 local ConstructionOven = require(ConstructionsFolder:WaitForChild("Oven"))
 local ConstructionCounter = require(ConstructionsFolder:WaitForChild("Counter"))
 local ConstructionDisplay = require(ConstructionsFolder:WaitForChild("Display"))
+local ConstructionWindows = require(ConstructionsFolder:WaitForChild("Windows"))
+local ConstructionDoor = require(ConstructionsFolder:WaitForChild("Door"))
+local ConstructionRoof = require(ConstructionsFolder:WaitForChild("Roof"))
+local ConstructionTables = require(ConstructionsFolder:WaitForChild("Tables"))
+local ConstructionLighting = require(ConstructionsFolder:WaitForChild("Lighting"))
+local ConstructionDecor = require(ConstructionsFolder:WaitForChild("Decor"))
+local ConstructionTerrace = require(ConstructionsFolder:WaitForChild("Terrace"))
+local ConstructionStorage = require(ConstructionsFolder:WaitForChild("Storage"))
+local ConstructionProKitchen = require(ConstructionsFolder:WaitForChild("ProKitchen"))
+local ConstructionDiningRoom = require(ConstructionsFolder:WaitForChild("DiningRoom"))
 local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
 
 local PLOT_TOP = Common.PLOT_TOP
@@ -51,6 +63,16 @@ ConstructionBuilder.register("walls", ConstructionWalls.build)
 ConstructionBuilder.register("oven", ConstructionOven.build)
 ConstructionBuilder.register("counter", ConstructionCounter.build)
 ConstructionBuilder.register("display", ConstructionDisplay.build)
+ConstructionBuilder.register("windows", ConstructionWindows.build)
+ConstructionBuilder.register("door", ConstructionDoor.build)
+ConstructionBuilder.register("roof", ConstructionRoof.build)
+ConstructionBuilder.register("tables", ConstructionTables.build)
+ConstructionBuilder.register("lighting", ConstructionLighting.build)
+ConstructionBuilder.register("decor", ConstructionDecor.build)
+ConstructionBuilder.register("terrace", ConstructionTerrace.build)
+ConstructionBuilder.register("storage", ConstructionStorage.build)
+ConstructionBuilder.register("proKitchen", ConstructionProKitchen.build)
+ConstructionBuilder.register("diningRoom", ConstructionDiningRoom.build)
 
 export type PlotVisuals = Common.PlotVisuals
 export type Upgrades = Common.Upgrades
@@ -94,8 +116,8 @@ function PlotBuilder.buildPlot(
 	return plot, visuals
 end
 
--- Construit le terrain vide d'un nouveau joueur (chantier de lancement) : sol nu et décor
--- de chantier. Les repères des contrats sont posés ensuite par StartupSite (StartupService).
+-- Construit le terrain vide d'un nouveau joueur : sol nu et décor de chantier. Les
+-- emplacements (SlotPads) et les constructions possédées sont posés ensuite par les services.
 function PlotBuilder.buildStartupPlot(_ownerName: string, plotName: string, center: Vector3): Model
 	local plot = Instance.new("Model")
 	plot.Name = plotName

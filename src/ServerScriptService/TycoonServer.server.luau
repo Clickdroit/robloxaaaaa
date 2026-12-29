@@ -43,8 +43,9 @@ local SaveService = require(script.Parent:WaitForChild("SaveService"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
 local PrestigeService = require(script.Parent:WaitForChild("PrestigeService"))
-local StartupService = require(script.Parent:WaitForChild("StartupService"))
 local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
+local ConstructionSlotService = require(script.Parent:WaitForChild("ConstructionSlotService"))
+local RestaurantService = require(script.Parent:WaitForChild("RestaurantService"))
 local PlayerService = require(script.Parent:WaitForChild("PlayerService"))
 
 -- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
@@ -71,11 +72,16 @@ EconomyService.init({
 -- RequestPrestige / RequestPrestigePerk.
 PrestigeService.init()
 
--- Boutons de construction du chantier : rafraîchit panneau, boutons et attributs après un achat
--- ou un recrutement (rappel fourni pour éviter une dépendance circulaire).
+-- Déblocage des emplacements : rafraîchit les emplacements restants et l'ouverture du
+-- restaurant après chaque déblocage (rappel fourni pour éviter une dépendance circulaire).
 ConstructionService.init({
-	refreshSite = StartupService.refreshSite,
+	onUnlocked = function(data: GameState.PlotData, _id: string)
+		ConstructionSlotService.refreshPads(data)
+		RestaurantService.sync(data)
+	end,
 })
+-- Modèles d'aperçu (HologramTemplates) et RemoteEvent RequestSlotUnlock.
+ConstructionSlotService.init()
 
 ------------------------------------------------------------------------------
 -- 2. Services existants : mêmes rappels qu'avant le découpage

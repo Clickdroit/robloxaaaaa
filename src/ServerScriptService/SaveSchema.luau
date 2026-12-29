@@ -25,7 +25,7 @@
 	- toute fiche existante sans bloc v7 valide est traitée comme ancienne, même illisible
 	  (la copie de secours conserve la fiche brute) ;
 	- les anciennes constructions sont reconstituées depuis les niveaux (parcelle v1 complète) ;
-	- une fiche neuve démarre à 0 €, sans construction, sans recette, dans la zone de base ;
+	- une fiche neuve démarre à 0, sans construction, sans recette, dans la zone de base ;
 	- une fiche v7 non legacy qui contient déjà une ancienne partie (construction possédée,
 	  amélioration au-dessus du niveau 1, employé recruté, recette payante débloquée ou
 	  chiffre d'affaires ; ou argent seul pour une fiche antérieure à la PR #2) est réparée :
@@ -115,9 +115,10 @@ export type SpotProgress = { [number]: boolean }
 export type StartupSpots = { [string]: SpotProgress }
 
 export type StartupData = {
-	completed: { [string]: boolean }, -- contrats de lancement validés
+	completed: { [string]: boolean }, -- contrats de lancement validés (historique)
 	legacy: boolean, -- true = ancien joueur (v1 à v6) : contrats déjà validés
 	spots: StartupSpots, -- contrat "spots" en cours : index du repère touché -> true (vide sinon)
+	slots: boolean?, -- true = démarrage par emplacements : achats possédés sans contrat validé
 }
 
 -- Bloc record.v7 : champs propres à la refonte, conservés par une ancienne version du jeu.
@@ -185,7 +186,7 @@ export type Deps = {
 	chefMaxLevel: number,
 	serveurMaxLevel: number,
 	recipeIds: { string },
-	defaultRecipeIds: { [string]: boolean }, -- recettes à 0 € (débloquées d'office pour les anciennes fiches)
+	defaultRecipeIds: { [string]: boolean }, -- recettes à 0 (débloquées d'office pour les anciennes fiches)
 	dailyRewardCount: number,
 	maxRebirths: number,
 	prestigeMaxStars: number,
@@ -687,6 +688,11 @@ local function isOldV7Save(
 	rawStartup: any,
 	deps: Deps
 ): boolean
+	-- Marqueur du démarrage par emplacements (refonte holographique) : un achat d'emplacement
+	-- sans contrat validé est un état normal, jamais une ancienne partie.
+	if type(rawStartup) == "table" and rawStartup.slots == true then
+		return false
+	end
 	for _, id in deps.startupContractIds do
 		if completed[id] == true then
 			return false
@@ -780,7 +786,9 @@ local function sanitizeExtensions(rawData: any, rawV7: any, base: BaseData, deps
 		schema = SaveSchema.RECORD_SCHEMA,
 		constructions = constructions,
 		zones = zones,
-		startup = { completed = completed, legacy = legacy, spots = spots },
+		-- Un joueur non legacy est toujours sur le démarrage par emplacements : le marqueur
+		-- est réécrit à chaque sauvegarde pour stabiliser les fiches déjà converties.
+		startup = { completed = completed, legacy = legacy, spots = spots, slots = not legacy },
 	}
 end
 
@@ -790,7 +798,7 @@ end
 function SaveSchema.sanitize(rawData: any, rawV7: any, deps: Deps, now: number): PlayerData
 	local hasRecord = type(rawData) == "table"
 	local validV7 = SaveSchema.hasValidV7Block(rawV7)
-	-- Ancienne fiche (existante sans bloc v7 valide) : les recettes à 0 € (Margherita) sont
+	-- Ancienne fiche (existante sans bloc v7 valide) : les recettes à 0 (Margherita) sont
 	-- considérées comme débloquées, comme dans l'ancien nettoyage. Fiche neuve ou v7 : seules
 	-- les recettes explicitement débloquées le restent.
 	local isLegacy = hasRecord and not validV7
@@ -827,7 +835,9 @@ function SaveSchema.normalizeSaveData(saveData: SaveData, deps: Deps, now: numbe
 		schema = SaveSchema.RECORD_SCHEMA,
 		constructions = if type(saveData.constructions) == "table" then saveData.constructions else {},
 		zones = if type(saveData.zones) == "table" then saveData.zones else {},
-		startup = if type(startup) == "table" then startup else { completed = {}, legacy = false, spots = {} },
+		startup = if type(startup) == "table"
+			then startup
+			else { completed = {}, legacy = false, spots = {}, slots = true },
 	}
 	return SaveSchema.sanitize(saveData, rawV7, deps, now)
 end
@@ -879,6 +889,7 @@ function SaveSchema.split(data: PlayerData, deps: Deps): (BaseData, V7Data)
 			legacy = legacy,
 			-- Mêmes règles de nettoyage qu'au chargement (legacy ou contrat validé : aucun repère).
 			spots = if legacy then {} else sanitizeStartupSpots(data.startup.spots, completed, deps),
+			slots = not legacy,
 		},
 	}
 	return base, v7
@@ -970,6 +981,7 @@ local function sameCanonical(a: PlayerData, b: PlayerData): boolean
 		and sameBooleanMaps(a.constructions, b.constructions)
 		and sameBooleanMaps(a.zones, b.zones)
 		and a.startup.legacy == b.startup.legacy
+		and a.startup.slots == b.startup.slots
 		and sameBooleanMaps(a.startup.completed, b.startup.completed)
 		and sameSpotMaps(a.startup.spots, b.startup.spots)
 end

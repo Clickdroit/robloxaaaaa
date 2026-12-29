@@ -502,7 +502,7 @@ local function computeObjective(): Objective?
 		end
 		return {
 			key = "buy:" .. offer.id,
-			text = string.format("4 · Améliore : %s (%s €)", offer.label, Config.formatMoney(offer.price)),
+			text = string.format("4 · Améliore : %s (%s)", offer.label, Config.formatMoney(offer.price)),
 			target = offer.target,
 			button = button,
 		}
@@ -518,7 +518,7 @@ local function computeObjective(): Objective?
 		end
 		return {
 			key = "shop:" .. shopOffer.label,
-			text = string.format("4 · Boutique : %s (%s €)", shopOffer.label, Config.formatMoney(shopOffer.price)),
+			text = string.format("4 · Boutique : %s (%s)", shopOffer.label, Config.formatMoney(shopOffer.price)),
 			target = targets.ovenBase,
 			button = shopTarget,
 		}

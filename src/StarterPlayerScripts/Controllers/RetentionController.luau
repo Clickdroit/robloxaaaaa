@@ -551,18 +551,18 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			if quest then
 				if quest.claimed then
 					button.Text =
-						string.format("✓ %s — réclamée (+%s €)", quest.text, Config.formatMoney(quest.reward))
+						string.format("✓ %s — réclamée (+%s)", quest.text, Config.formatMoney(quest.reward))
 					setButtonLook(button, COLOR_BUTTON_DONE, COLOR_TEXT_OFF)
 				elseif quest.ready then
 					button.Text = string.format(
-						"✓ %s — terminée ! Touchez pour réclamer %s €",
+						"✓ %s — terminée ! Touchez pour réclamer %s",
 						quest.text,
 						Config.formatMoney(quest.reward)
 					)
 					setButtonLook(button, COLOR_BUTTON_CLAIM, COLOR_TEXT_GOLD)
 				else
 					button.Text = string.format(
-						"%s — %s · récompense : %s €",
+						"%s — %s · récompense : %s",
 						quest.text,
 						quest.progressText or string.format("%d/%d", quest.progress, quest.target),
 						Config.formatMoney(quest.reward)
@@ -627,7 +627,7 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 		for index, label in revenueRows do
 			local entry = board.byRevenue[index]
 			if entry then
-				label.Text = string.format("%d. %s — %s €", index, entry.name, Config.formatMoney(entry.revenue))
+				label.Text = string.format("%d. %s — %s", index, entry.name, Config.formatMoney(entry.revenue))
 				label.TextColor3 = if index == 1 then COLOR_GOLD_ROW else COLOR_LABEL
 			else
 				label.Text = if index == 1 and #board.byRevenue == 0
@@ -658,7 +658,7 @@ function RetentionController.init(hud: ScreenGui, card: Frame)
 			local entry = board.byPrestige[index]
 			if entry then
 				label.Text = string.format(
-					"%d. %s — ★ %d Rebirths · %s €",
+					"%d. %s — ★ %d Rebirths · %s",
 					index,
 					entry.name,
 					entry.rebirths,

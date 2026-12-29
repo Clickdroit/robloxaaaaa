@@ -1,10 +1,13 @@
 --!strict
 --[[
-	Tests du catalogue Config.Constructions et des contrats Config.Startup :
+	Tests du catalogue Config.Constructions (refonte holographique) et des contrats
+	Config.Startup (historique conservé pour la compatibilité des sauvegardes) :
 	- identifiants uniques, prérequis connus et sans cycle (ordre topologique) ;
-	- prix finis, fondation offerte, zones cohérentes, déblocages de recette et de zone ;
+	- prix finis, kit de départ gratuit (four, comptoir, présentoir), prix du chantier ;
+	- zones cohérentes, extensions déblocables, Prestige, recettes ;
 	- reconstitution des anciennes constructions (parcelle v1) ;
-	- contrats de lancement : formes, ordre de validation et chaîne finançable sans blocage.
+	- contrats historiques : formes et références valides ;
+	- dépendances de sauvegarde (SaveSchema.buildDeps).
 ]]
 
 local Assert = require("./assert")
@@ -27,6 +30,9 @@ return function(h)
 			Assert.equal(Constructions.get(def.id), def, "get(" .. def.id .. ")")
 			Assert.truthy(#def.name > 0, def.id .. " sans nom")
 			Assert.truthy(#def.description > 0, def.id .. " sans description")
+			Assert.truthy(#def.info > 0, def.id .. " sans information pour l'hologramme")
+			Assert.isNil(string.find(def.info, "€", 1, true), def.id .. " : symbole monétaire interdit")
+			Assert.isNil(string.find(def.name, "€", 1, true), def.id .. " : symbole monétaire interdit")
 			Assert.truthy(
 				def.kind == "structure"
 					or def.kind == "equipment"
@@ -63,27 +69,45 @@ return function(h)
 		end
 	end)
 
-	h:add("constructions : prix finis, fondation offerte, prix validés du lancement", function()
+	h:add("constructions : prix finis, kit de départ gratuit et prix validés", function()
 		local free: { string } = {}
 		for _, def in Constructions.LIST do
 			Assert.finite(def.price, def.id .. " : prix")
 			Assert.equal(math.floor(def.price), def.price, def.id .. " : prix entier")
 			Assert.truthy(def.price >= 0, def.id .. " : prix négatif")
 			Assert.truthy(def.price < Economy.MAX_MONEY, def.id .. " : prix démesuré")
+			Assert.truthy(
+				def.id ~= "storage" or def.price > 0,
+				"storage : le Prestige n'offre pas un équipement gratuit"
+			)
 			if def.price == 0 then
 				table.insert(free, def.id)
 			end
 		end
-		-- Une seule construction gratuite : la fondation, débloquée par un contrat de lancement.
-		Assert.deepEqual(free, { "foundation" })
-		Assert.equal(#Constructions.ById.foundation.prerequisites, 0)
-		Assert.equal(Constructions.ById.foundation.zone, "base")
-		Assert.equal(Constructions.getPrice("foundation"), 0)
-		-- Prix validés de la mécanique de démarrage (vérifiés aussi par la chaîne finançable).
-		Assert.equal(Constructions.getPrice("walls"), 25)
-		Assert.equal(Constructions.getPrice("oven"), 40)
-		Assert.equal(Constructions.getPrice("counter"), 25)
-		Assert.equal(Constructions.getPrice("display"), 20)
+		-- Kit de départ gratuit : four, comptoir et présentoir (dépendances minimales du service).
+		Assert.deepEqual(free, { "oven", "counter", "display" })
+		Assert.equal(#Constructions.ById.oven.prerequisites, 0)
+		Assert.equal(#Constructions.ById.counter.prerequisites, 0)
+		Assert.deepEqual(Constructions.ById.display.prerequisites, { "counter" })
+		for _, id in free do
+			Assert.equal(Constructions.ById[id].zone, "base", id .. " : kit dans la zone de base")
+		end
+		Assert.equal(Constructions.getPrice("oven"), 0)
+		Assert.equal(Constructions.getPrice("counter"), 0)
+		Assert.equal(Constructions.getPrice("display"), 0)
+		-- Prix de la construction progressive du restaurant.
+		Assert.equal(Constructions.getPrice("foundation"), 120)
+		Assert.equal(Constructions.getPrice("walls"), 250)
+		Assert.equal(Constructions.getPrice("windows"), 90)
+		Assert.equal(Constructions.getPrice("door"), 110)
+		Assert.equal(Constructions.getPrice("roof"), 400)
+		Assert.equal(Constructions.getPrice("tables"), 300)
+		Assert.equal(Constructions.getPrice("lighting"), 200)
+		Assert.equal(Constructions.getPrice("decor"), 350)
+		Assert.equal(Constructions.getPrice("terrace"), 1_500)
+		Assert.equal(Constructions.getPrice("storage"), 3_000)
+		Assert.equal(Constructions.getPrice("proKitchen"), 6_000)
+		Assert.equal(Constructions.getPrice("diningRoom"), 10_000)
 	end)
 
 	h:add("constructions : zones cohérentes et extensions déblocables", function()
@@ -114,23 +138,27 @@ return function(h)
 		end
 	end)
 
-	h:add("constructions : Prestige, recettes et déblocages", function()
+	h:add("constructions : zones, recettes et déblocages accessibles sans cul-de-sac", function()
 		for _, def in Constructions.LIST do
 			Assert.equal(math.floor(def.minPrestige), def.minPrestige, def.id .. " : minPrestige entier")
 			Assert.truthy(def.minPrestige >= 0, def.id .. " : minPrestige négatif")
 			if def.minPrestige > 0 then
 				Assert.equal(def.kind, "extension", def.id .. " : seul le Prestige ouvre des extensions")
 			end
+			-- Le Prestige n'est pas encore ouvert sur les parcelles startup : aucun élément ne
+			-- doit exiger de Rebirth (sinon contenu et zone définitivement inaccessibles).
+			Assert.equal(def.minPrestige, 0, def.id .. " : Prestige inaccessible sur terrain vide")
 		end
-		-- Le Prestige ouvre de nouvelles zones (sans Prestige : seulement la terrasse).
-		Assert.equal(Constructions.ById.terrace.minPrestige, 0)
-		local prestigeZones: { string } = {}
+		-- Toutes les zones du catalogue sont ouvertes par une extension atteignable.
+		local extensionZones: { string } = {}
 		for _, def in Constructions.LIST do
-			if def.unlocksZone ~= nil and def.minPrestige >= 1 then
-				table.insert(prestigeZones, def.id)
+			if def.unlocksZone ~= nil then
+				Assert.equal(def.kind, "extension", def.id .. " : zone ouverte par une extension")
+				table.insert(extensionZones, def.id)
 			end
 		end
-		Assert.deepEqual(prestigeZones, { "storage", "proKitchen", "diningRoom" })
+		Assert.deepEqual(extensionZones, { "terrace", "storage", "proKitchen", "diningRoom" })
+		Assert.truthy(Constructions.ById.terrace.minPrestige == 0)
 		-- Le Four débloque la Margherita.
 		Assert.equal(Constructions.ById.oven.unlocksRecipe, "Margherita")
 		Assert.truthy(Economy.Recipes.Margherita ~= nil)
@@ -151,17 +179,23 @@ return function(h)
 			Assert.equal(owned[def.id], false, "createOwned " .. def.id)
 		end
 		Assert.equal(Fixtures.countKeys(owned), #Constructions.LIST)
-		Assert.falsy(Constructions.prerequisitesMet("walls", owned))
+		-- La fondation n'a aucun prérequis ; les murs exigent la fondation.
 		Assert.truthy(Constructions.prerequisitesMet("foundation", owned))
+		Assert.falsy(Constructions.prerequisitesMet("walls", owned))
+		Assert.truthy(Constructions.prerequisitesMet("oven", owned))
+		Assert.truthy(Constructions.prerequisitesMet("counter", owned))
+		Assert.falsy(Constructions.prerequisitesMet("display", owned))
 		Assert.falsy(Constructions.prerequisitesMet("inconnu", owned))
+		owned.oven = true
+		owned.counter = true
+		Assert.truthy(Constructions.prerequisitesMet("display", owned))
 		owned.foundation = true
 		Assert.truthy(Constructions.prerequisitesMet("walls", owned))
 		Assert.falsy(Constructions.prerequisitesMet("windows", owned))
-		Assert.falsy(Constructions.prerequisitesMet("oven", owned))
+		Assert.falsy(Constructions.prerequisitesMet("roof", owned))
 		owned.walls = true
-		Assert.truthy(Constructions.prerequisitesMet("oven", owned))
 		Assert.truthy(Constructions.prerequisitesMet("windows", owned))
-		Assert.falsy(Constructions.prerequisitesMet("display", owned))
+		Assert.truthy(Constructions.prerequisitesMet("roof", owned))
 		local zones = Constructions.createZones()
 		for _, zoneId in Constructions.ZONES do
 			Assert.equal(zones[zoneId], zoneId == "base", "createZones " .. zoneId)
@@ -224,13 +258,8 @@ return function(h)
 		Assert.equal(constructions0.foundation, true)
 	end)
 
-	h:add("startup : identifiants, formes et références valides", function()
+	h:add("startup : identifiants, formes et références valides (historique)", function()
 		local seen: { [string]: boolean } = {}
-		local totalRewards = 0
-		local spotKinds: { [string]: boolean } = {}
-		for _, kind in Startup.SPOT_KINDS do
-			spotKinds[kind] = true
-		end
 		for _, contract in Startup.LIST do
 			Assert.falsy(seen[contract.id], "contrat en double : " .. contract.id)
 			seen[contract.id] = true
@@ -240,67 +269,36 @@ return function(h)
 			Assert.truthy(#contract.title > 0, contract.id .. " sans titre")
 			Assert.truthy(#contract.description > 0, contract.id .. " sans description")
 			Assert.finite(contract.reward, contract.id .. " : récompense")
-			Assert.equal(math.floor(contract.reward), contract.reward, contract.id .. " : récompense entière")
 			Assert.truthy(contract.reward >= 0, contract.id .. " : récompense négative")
-			totalRewards += contract.reward
-			if contract.kind == "spots" then
-				Assert.truthy(contract.spotsKind ~= nil and spotKinds[contract.spotsKind] == true, contract.id)
-				Assert.truthy(contract.spotsCount ~= nil and contract.spotsCount > 0, contract.id)
-				Assert.equal(math.floor(contract.spotsCount), contract.spotsCount, contract.id)
-				Assert.equal(#contract.requires, 0, contract.id .. " : un contrat spots n'a pas de conditions")
-				Assert.isNil(contract.unlocksConstruction)
-				Assert.isNil(contract.unlocksEmployee)
-			elseif contract.kind == "build" or contract.kind == "hire" then
-				Assert.isNil(contract.spotsKind, contract.id)
-				Assert.isNil(contract.spotsCount, contract.id)
-				Assert.truthy(#contract.requires > 0, contract.id .. " : aucune condition")
-			else
-				error(contract.id .. " : type de contrat inconnu")
-			end
+			Assert.isNil(string.find(contract.title, "€", 1, true), contract.id .. " : symbole monétaire")
+			Assert.isNil(string.find(contract.description, "€", 1, true), contract.id .. " : symbole monétaire")
 			if contract.unlocksConstruction ~= nil then
-				Assert.truthy(
-					Constructions.ById[contract.unlocksConstruction] ~= nil,
-					contract.id .. " : construction débloquée inconnue"
-				)
+				Assert.truthy(Constructions.ById[contract.unlocksConstruction] ~= nil, contract.id)
 			end
 			if contract.unlocksEmployee ~= nil then
-				Assert.truthy(
-					Employees.Employees[contract.unlocksEmployee] ~= nil,
-					contract.id .. " : employé débloqué inconnu"
-				)
+				Assert.truthy(Employees.Employees[contract.unlocksEmployee] ~= nil, contract.id)
 			end
 			for _, requirement in contract.requires do
 				if requirement.kind == "construction" then
-					Assert.truthy(
-						Constructions.ById[requirement.id] ~= nil,
-						contract.id .. " : construction inconnue " .. requirement.id
-					)
-					Assert.isNil(requirement.level, contract.id .. " : niveau interdit pour une construction")
+					Assert.truthy(Constructions.ById[requirement.id] ~= nil, contract.id)
 				elseif requirement.kind == "employee" then
-					local def = Employees.Employees[requirement.id]
-					Assert.truthy(def ~= nil, contract.id .. " : employé inconnu " .. requirement.id)
-					Assert.truthy(requirement.level ~= nil, contract.id .. " : niveau d'employé manquant")
-					local level = requirement.level or 0
-					Assert.truthy(level >= 1 and level <= def.maxLevel, contract.id .. " : niveau d'employé invalide")
+					Assert.truthy(Employees.Employees[requirement.id] ~= nil, contract.id)
 				elseif requirement.kind == "recipe" then
-					Assert.truthy(
-						Economy.Recipes[requirement.id] ~= nil,
-						contract.id .. " : recette inconnue " .. requirement.id
-					)
+					Assert.truthy(Economy.Recipes[requirement.id] ~= nil, contract.id)
 				else
 					error(contract.id .. " : type de condition inconnu")
 				end
 			end
 		end
 		Assert.equal(Fixtures.countKeys(Startup.ids), #Startup.LIST)
-		Assert.equal(totalRewards, 160)
 		Assert.isNil(Startup.get("inconnu"))
 		Assert.deepEqual(Startup.SPOT_KINDS, { "rubble", "stake" })
 	end)
 
-	h:add("startup : validation dans l'ordre et contrat actif", function()
+	h:add("startup : validation dans l'ordre et contrat actif (historique)", function()
 		local state = Startup.createState()
 		Assert.equal(state.legacy, false)
+		Assert.equal(state.slots, true)
 		Assert.isNil(next(state.completed))
 		Assert.equal(Startup.getStep(state.completed), 0)
 		Assert.equal(Startup.getActive(state.completed).id, "clear_lot")
@@ -311,15 +309,8 @@ return function(h)
 			completed[contract.id] = true
 			Assert.equal(Startup.getStep(completed), index)
 			Assert.equal(Startup.isCompleted(completed), index == #Startup.LIST)
-			local active = Startup.getActive(completed)
-			if index < #Startup.LIST then
-				Assert.equal(active.id, Startup.LIST[index + 1].id)
-			else
-				Assert.isNil(active)
-			end
 		end
 
-		-- Un trou bloque l'étape suivante (contrats validés dans l'ordre uniquement).
 		local holes = { clear_lot = true, kitchen = true }
 		Assert.equal(Startup.getStep(holes), 1)
 		Assert.equal(Startup.getActive(holes).id, "trace_slab")
@@ -327,107 +318,6 @@ return function(h)
 		local all = Startup.createCompleted()
 		Assert.truthy(Startup.isCompleted(all))
 		Assert.equal(Startup.getStep(all), #Startup.LIST)
-	end)
-
-	h:add("startup : chaîne finançable sans blocage (0 € au départ)", function()
-		-- Simulation d'un nouveau joueur : 0 €, aucune construction, aucun employé.
-		-- Chaque contrat doit pouvoir être financé par l'argent déjà gagné, sans jamais
-		-- de solde négatif. Un contrat peut offrir une construction ou un employé (prix 0).
-		local balance = 0
-		local owned = Constructions.createOwned()
-		local employees = { chef = 0, serveur = 0 }
-		local freeConstructions: { [string]: boolean } = {}
-		local freeEmployees: { [string]: boolean } = {}
-
-		for _, contract in Startup.LIST do
-			if contract.unlocksConstruction ~= nil then
-				freeConstructions[contract.unlocksConstruction] = true
-			end
-			if contract.unlocksEmployee ~= nil then
-				freeEmployees[contract.unlocksEmployee] = true
-			end
-			if contract.kind == "build" or contract.kind == "hire" then
-				local hasEmployeeRequirement = false
-				for _, requirement in contract.requires do
-					if requirement.kind == "construction" then
-						Assert.falsy(
-							owned[requirement.id],
-							contract.id .. " : " .. requirement.id .. " déjà construit"
-						)
-						Assert.truthy(
-							Constructions.prerequisitesMet(requirement.id, owned),
-							contract.id .. " : prérequis de " .. requirement.id .. " absents"
-						)
-						local price = if freeConstructions[requirement.id] == true
-							then 0
-							else Constructions.ById[requirement.id].price
-						Assert.truthy(
-							balance >= price,
-							string.format(
-								"%s : %d € requis pour %s, solde %d €",
-								contract.id,
-								price,
-								requirement.id,
-								balance
-							)
-						)
-						balance -= price
-						owned[requirement.id] = true
-					elseif requirement.kind == "employee" then
-						hasEmployeeRequirement = true
-						Assert.equal(employees[requirement.id], 0, contract.id .. " : employé déjà recruté")
-						local level = requirement.level or 1
-						if freeEmployees[requirement.id] ~= true then
-							local cost = Employees.getEmployeeUpgradeCost(requirement.id, 0)
-							Assert.truthy(balance >= cost, contract.id .. " : recrutement non finançable")
-							balance -= cost
-						end
-						employees[requirement.id] = level
-					end
-				end
-				if contract.kind == "hire" then
-					Assert.truthy(hasEmployeeRequirement, contract.id .. " : un contrat hire doit exiger un employé")
-				elseif hasEmployeeRequirement then
-					error(contract.id .. " : un contrat build ne doit pas exiger d'employé")
-				end
-			end
-			balance += contract.reward
-			Assert.truthy(balance >= 0, contract.id .. " : solde négatif")
-		end
-
-		-- Fin du lancement : toute la chaîne de base est construite, le Chef est recruté,
-		-- et il reste 50 € au joueur (160 € de récompenses - 110 € de constructions).
-		for _, id in ipairs({ "foundation", "walls", "oven", "counter", "display" }) do
-			Assert.truthy(owned[id] == true, "construction manquante en fin de lancement : " .. id)
-		end
-		Assert.equal(employees.chef, 1)
-		Assert.equal(balance, 50)
-		Assert.equal(Startup.isCompleted(Startup.createCompleted()), true)
-
-		-- Cohérence des déblocages : ce qu'un contrat offre est exigé par ce même contrat.
-		for index, contract in Startup.LIST do
-			if contract.unlocksConstruction ~= nil then
-				local required = false
-				for _, requirement in contract.requires do
-					if requirement.kind == "construction" and requirement.id == contract.unlocksConstruction then
-						required = true
-					end
-				end
-				Assert.truthy(required, contract.id .. " : construction offerte non exigée")
-				-- La construction offerte n'est pas gratuite par hasard dans le catalogue.
-				Assert.equal(Constructions.ById[contract.unlocksConstruction].price, 0)
-			end
-			if contract.unlocksEmployee ~= nil then
-				local required = false
-				for _, requirement in contract.requires do
-					if requirement.kind == "employee" and requirement.id == contract.unlocksEmployee then
-						required = true
-					end
-				end
-				Assert.truthy(required, contract.id .. " : employé offert non exigé")
-				Assert.truthy(index == #Startup.LIST, contract.id .. " : employé offert hors du dernier contrat")
-			end
-		end
 	end)
 
 	h:add("deps : limites et identifiants lus dans Config/ServerConfig", function()

@@ -297,11 +297,21 @@ local function findSpots(plotModel: Model): (BasePart?, { Spot })
 		end
 	end
 
-	-- 2. Tables de la terrasse : une place par repère, dans l'ordre des noms.
-	local terrace = plotModel:FindFirstChild("Terrace")
-	if terrace then
+	-- 2. Tables : une place par repère, dans l'ordre des noms. Les repères sont dans le
+	--    dossier « TableSpots » (repli « Terrace » pour une parcelle legacy non reconstruite).
+	local markerFolder: Folder? = nil
+	local tableSpots = plotModel:FindFirstChild("TableSpots")
+	if tableSpots and tableSpots:IsA("Folder") then
+		markerFolder = tableSpots
+	else
+		local legacyFolder = plotModel:FindFirstChild("Terrace")
+		if legacyFolder and legacyFolder:IsA("Folder") then
+			markerFolder = legacyFolder
+		end
+	end
+	if markerFolder then
 		local markers: { BasePart } = {}
-		for _, child in terrace:GetChildren() do
+		for _, child in markerFolder:GetChildren() do
 			if child:IsA("BasePart") then
 				table.insert(markers, child)
 			end
@@ -315,7 +325,9 @@ local function findSpots(plotModel: Model): (BasePart?, { Spot })
 			local lookTarget = marker.Position - Vector3.new(0, 0, 5)
 			local tableName = marker:GetAttribute("TableName")
 			if type(tableName) == "string" then
-				local tableModel = plotModel:FindFirstChild(tableName)
+				-- Recherche récursive : les tables du chantier sont enfants de leur construction
+				-- (Tables, Terrace, DiningRoom), celles de l'ancien jeu à la racine de la parcelle.
+				local tableModel = plotModel:FindFirstChild(tableName, true)
 				if tableModel then
 					local plate = tableModel:FindFirstChild("Plate")
 					if plate and plate:IsA("BasePart") then
@@ -1012,15 +1024,36 @@ local function getRoute(session: Session, spot: Spot): Route
 	local cz = session.center.Z
 	local gateIn = Vector3.new(cx, 0, cz + 12.4)
 	local markerPos = spot.marker.Position
+	local localX = markerPos.X - cx
+	local localZ = markerPos.Z - cz
 	local approach: { Vector3 }
 	local exit: { Vector3 }
-	if spot.kind == "table" then
-		-- Approche : arche → allée à droite des tables → devant la chaise.
-		local approachZ = markerPos.Z + 1.7
-		local aisle = Vector3.new(cx - 6.2, 0, approachZ + 0.6)
-		approach = { gateIn, aisle, Vector3.new(markerPos.X, 0, approachZ) }
-		-- Sortie : allée à droite des tables (jamais à travers une autre table) → arche.
-		exit = { Vector3.new(cx - 6.2, 0, markerPos.Z + 2.3), gateIn }
+
+	-- Parcelle startup : le passage de porte (Doorway) mène aux places intérieures
+	-- (comptoir et tables de la salle) sans traverser les murs. Les tables des annexes
+	-- (salle supplémentaire à gauche) et de la terrasse (à droite devant) sont accessibles
+	-- par l'extérieur.
+	local doorway = session.plotModel:FindFirstChild("Doorway")
+	local interior = localZ < 2.6 and localX > -12.5
+	if doorway and doorway:IsA("BasePart") and (spot.kind == "counter" or (spot.kind == "table" and interior)) then
+		local door = doorway.Position
+		local doorPoint = Vector3.new(door.X, 0, door.Z)
+		approach = { gateIn, doorPoint, Vector3.new(markerPos.X, 0, markerPos.Z) }
+		exit = { doorPoint, gateIn }
+	elseif spot.kind == "table" then
+		if localX < -12.5 then
+			-- Annexe de gauche : contourner la salle par l'extérieur (côté sud puis ouest).
+			local corner = Vector3.new(markerPos.X, 0, cz + 11.0)
+			approach = { gateIn, corner, Vector3.new(markerPos.X, 0, markerPos.Z) }
+			exit = { corner, gateIn }
+		else
+			-- Approche : arche → allée à droite des tables → devant la chaise.
+			local approachZ = markerPos.Z + 1.7
+			local aisle = Vector3.new(cx - 6.2, 0, approachZ + 0.6)
+			approach = { gateIn, aisle, Vector3.new(markerPos.X, 0, approachZ) }
+			-- Sortie : allée à droite des tables (jamais à travers une autre table) → arche.
+			exit = { Vector3.new(cx - 6.2, 0, markerPos.Z + 2.3), gateIn }
+		end
 	else
 		approach = { gateIn, Vector3.new(markerPos.X, 0, markerPos.Z) }
 		exit = { gateIn }
@@ -1477,6 +1510,9 @@ function CustomerService.refreshSpots(session: Session)
 	local entrance, spots = findSpots(session.plotModel)
 	session.entrance = entrance
 	session.spots = spots
+	-- Les repères ont pu apparaître ou bouger (ouverture du service, nouvelles tables) : les
+	-- trajets en cache sont recalculés au prochain client.
+	table.clear(session.routes)
 end
 
 -- Fait apparaître un Critique Culinaire devant l'entrée (commande tirée dans les recettes débloquées).

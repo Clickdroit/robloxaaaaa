@@ -143,7 +143,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			button.BackgroundColor3 = COLOR_BUTTON_OWNED
 			button.TextColor3 = COLOR_TEXT_ON
 			button.Text = string.format(
-				"%s · %s — débloquée\n+%s € · %d s · %s",
+				"%s · %s — débloquée\n+%s · %d s · %s",
 				recipe.name,
 				recipe.rarity,
 				Config.formatMoney(salePrice),
@@ -155,7 +155,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			button.BackgroundColor3 = if canAfford then COLOR_BUTTON_ON else COLOR_BUTTON_OFF
 			button.TextColor3 = if canAfford then COLOR_TEXT_ON else COLOR_TEXT_OFF
 			button.Text = string.format(
-				"Débloquer %s · %s — %s €\n+%s € · %d s · %s",
+				"Débloquer %s · %s — %s\n+%s · %d s · %s",
 				recipe.name,
 				recipe.rarity,
 				Config.formatMoney(recipe.unlockCost),
@@ -187,7 +187,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local nextLevel = level + 1
 		if level <= 0 then
 			button.Text = string.format(
-				"Recruter un %s — %s €\n%s\nVitesse %s studs/s · pause %s s",
+				"Recruter un %s — %s\n%s\nVitesse %s studs/s · pause %s s",
 				def.name,
 				Config.formatMoney(price),
 				def.description,
@@ -196,7 +196,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			)
 		else
 			button.Text = string.format(
-				"%s niv. %d → %d · %s €\n%s\nVitesse %s → %s · pause %s → %s s",
+				"%s niv. %d → %d · %s\n%s\nVitesse %s → %s · pause %s → %s s",
 				def.name,
 				level,
 				nextLevel,
@@ -252,7 +252,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		button.TextColor3 = if canAfford then COLOR_TEXT_ON else COLOR_TEXT_OFF
 		local impact = getUpgradeImpact(id, level)
 		button.Text = string.format(
-			"%s niv. %d → %d · %s €\n%s\n%s",
+			"%s niv. %d → %d · %s\n%s\n%s",
 			def.name,
 			level,
 			level + 1,
@@ -389,7 +389,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		AudioController.play("error")
 		if missing > 0 then
 			NotificationController.show(
-				string.format("Pas assez d'argent : il manque %s €", Config.formatMoney(missing)),
+				string.format("Pas assez d'argent : il manque %s", Config.formatMoney(missing)),
 				"error"
 			)
 		else
@@ -397,21 +397,17 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		end
 	end
 
-	-- Message quand la boutique ne peut pas encore servir : chantier en cours ou terminé.
+	-- Message quand la boutique ne peut pas encore servir : le service n'est pas ouvert.
+	-- Sur un terrain vide, il faut d'abord débloquer les équipements gratuits (four,
+	-- comptoir, présentoir) en marchant sur leurs emplacements lumineux.
 	local function showNoPlotMessage()
 		if player:GetAttribute("StartupActive") ~= true then
 			return
 		end
-		local step = player:GetAttribute("StartupStep")
-		local total = player:GetAttribute("StartupTotal")
-		if typeof(step) == "number" and typeof(total) == "number" and total > 0 and step >= total then
-			NotificationController.show(
-				"Chantier terminé ! Le service ouvrira dans une prochaine mise à jour.",
-				"info"
-			)
-		else
-			NotificationController.show("Termine d'abord le chantier de ta pizzeria.", "info")
-		end
+		NotificationController.show(
+			"Débloque d'abord le four, le comptoir et le présentoir (gratuits) en marchant sur leurs emplacements lumineux.",
+			"info"
+		)
 	end
 
 	local function onItemClicked(item: ShopItem)

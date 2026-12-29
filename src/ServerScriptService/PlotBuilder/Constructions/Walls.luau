@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlotBuilder.Constructions.Walls (module serveur)
-	Constructeur des murs du chantier (contrat raise_walls, 25 €), enregistré sous
+	Constructeur des murs du chantier (contrat raise_walls, 25), enregistré sous
 	l'identifiant "walls" dans ConstructionBuilder par PlotBuilder.
 	Quatre murs de salle posés sur la dalle de la fondation, avec l'ouverture de la porte
 	d'entrée au centre du mur avant (la porte elle-même reste une construction optionnelle).

@@ -359,11 +359,7 @@ end
 -- Alerte : une quête du jour vient d'être terminée, sa récompense attend d'être réclamée.
 function NotificationController.showQuestComplete(questText: string, reward: number)
 	NotificationController.show(
-		string.format(
-			"Quête terminée : %s ! Récompense à réclamer : %s €",
-			questText,
-			Config.formatMoney(reward)
-		),
+		string.format("Quête terminée : %s ! Récompense à réclamer : %s", questText, Config.formatMoney(reward)),
 		"reward",
 		5
 	)

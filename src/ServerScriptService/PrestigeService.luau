@@ -124,10 +124,7 @@ local function performPrestige(player: Player, data: GameState.PlotData): boolea
 	if money.Value < cost then
 		return refusePrestige(
 			player,
-			string.format(
-				"Il manque %s € pour ouvrir une nouvelle franchise.",
-				Config.formatMoney(cost - money.Value)
-			)
+			string.format("Il manque %s pour ouvrir une nouvelle franchise.", Config.formatMoney(cost - money.Value))
 		)
 	end
 	if not GameState.isPlayerNear(player, data.center, ServerConfig.PRESTIGE_REQUEST_DISTANCE) then

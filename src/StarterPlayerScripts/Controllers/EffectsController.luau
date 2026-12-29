@@ -2,7 +2,7 @@
 --[[
 	EffectsController (module client)
 	Effets visuels de "juice" côté client, sans jamais bloquer le thread principal :
-	- textes flottants 3D (+45 € !, Pourboire +3 € !, Pizza prête !) qui montent et s'effacent ;
+	- textes flottants 3D (+45 !, Pourboire +3 !, Pizza prête !) qui montent et s'effacent ;
 	- petites particules à la sortie du four et à l'encaissement ;
 	- animation de rebond (Tween) sur les boutons de l'interface.
 	Toutes les instances temporaires sont supprimées automatiquement avec Debris.
@@ -418,7 +418,7 @@ function EffectsController.onPizzaReady()
 	EffectsController.floatText(position + Vector3.new(0, 1.6, 0), "Pizza prête !", COLOR_TIP)
 end
 
--- Effets quand un client paie : texte "+45 € !", pourboire éventuel, bonus et particules.
+-- Effets quand un client paie : texte "+45 !", pourboire éventuel, bonus et particules.
 -- badge : libellé serveur facultatif (« Service éclair », « Pizza chaude », « Critique conquis ×3 »…).
 -- price : facture de base (sert à repérer un gros pourboire).
 function EffectsController.onSale(
@@ -431,7 +431,7 @@ function EffectsController.onSale(
 )
 	local top = position + Vector3.new(0, 2.6, 0)
 	local mainColor = if vip then COLOR_GOLD else COLOR_GAIN
-	local amountText = string.format("+%s € !", Config.formatMoney(amount))
+	local amountText = string.format("+%s !", Config.formatMoney(amount))
 	if vip then
 		amountText = "★ " .. amountText
 	end
@@ -443,14 +443,14 @@ function EffectsController.onSale(
 		if bigTip then
 			EffectsController.floatText(
 				top,
-				string.format("Gros pourboire +%s € !", Config.formatMoney(tip)),
+				string.format("Gros pourboire +%s !", Config.formatMoney(tip)),
 				COLOR_GOLD,
 				delay
 			)
 		else
 			EffectsController.floatText(
 				top,
-				string.format("Pourboire +%s € !", Config.formatMoney(tip)),
+				string.format("Pourboire +%s !", Config.formatMoney(tip)),
 				COLOR_TIP,
 				delay
 			)

@@ -147,6 +147,13 @@ local WAITER_HOME_OFFSET = Vector3.new(8.5, 0, 0.6) -- devant le présentoir
 local WAITER_STAND_OFFSET = Vector3.new(8.5, 0, -1.3) -- au ras du présentoir pour prendre la pizza
 local WAITER_WAYPOINT_OFFSET = Vector3.new(1.2, 0, 3.2) -- allée centrale, loin des obstacles
 
+-- Positions locales sur une parcelle « startup » (salle construite autour du four, du
+-- comptoir et du présentoir gratuits, porte au centre du mur avant).
+local STARTUP_CHEF_HOME_OFFSET = Vector3.new(-2.6, 0, -8.4)
+local STARTUP_WAITER_HOME_OFFSET = Vector3.new(8.2, 0, -3.4)
+local STARTUP_WAITER_STAND_OFFSET = Vector3.new(8.2, 0, -4.6)
+local STARTUP_WAITER_WAYPOINT_OFFSET = Vector3.new(3.0, 0, 3.6)
+
 local COLOR_SKIN = Color3.fromRGB(232, 190, 156)
 local COLOR_HAIR = Color3.fromRGB(72, 48, 34)
 local COLOR_CHEF_COAT = Color3.fromRGB(242, 238, 228)
@@ -562,7 +569,8 @@ end
 ------------------------------------------------------------------------------
 
 -- Crée la session d'employés d'une parcelle (aucun employé au départ : voir setEmployeeLevel).
-function EmployeeService.createSession(plotModel: Model, center: Vector3, hooks: Hooks): Session
+function EmployeeService.createSession(plotModel: Model, center: Vector3, hooks: Hooks, plotKind: string?): Session
+	local startup = plotKind == "startup"
 	local session: Session = {
 		plotModel = plotModel,
 		center = center,
@@ -572,10 +580,10 @@ function EmployeeService.createSession(plotModel: Model, center: Vector3, hooks:
 		speedMultiplier = 1,
 		alive = true,
 		-- Points de passage précalculés une seule fois : aucun recalcul de trajet pendant le jeu.
-		chefHome = localPoint(center, CHEF_HOME_OFFSET),
-		waiterHome = localPoint(center, WAITER_HOME_OFFSET),
-		waiterStand = localPoint(center, WAITER_STAND_OFFSET),
-		waiterWaypoint = localPoint(center, WAITER_WAYPOINT_OFFSET),
+		chefHome = localPoint(center, if startup then STARTUP_CHEF_HOME_OFFSET else CHEF_HOME_OFFSET),
+		waiterHome = localPoint(center, if startup then STARTUP_WAITER_HOME_OFFSET else WAITER_HOME_OFFSET),
+		waiterStand = localPoint(center, if startup then STARTUP_WAITER_STAND_OFFSET else WAITER_STAND_OFFSET),
+		waiterWaypoint = localPoint(center, if startup then STARTUP_WAITER_WAYPOINT_OFFSET else WAITER_WAYPOINT_OFFSET),
 	}
 	table.insert(activeSessions, session)
 	return session

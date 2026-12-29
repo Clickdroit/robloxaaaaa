@@ -1,12 +1,12 @@
 --!strict
 --[[
 	Lanceur de tests hors Studio : lune run tests/run.luau
-	Vérifie le catalogue, les contrats de lancement, le schéma de sauvegarde v7, la migration
-	v1 à v6, la sauvegarde de secours, l'orchestration de la migration, l'interface de
-	construction, les règles du chantier de départ (PR #2 : repères, fondation offerte,
-	récompenses uniques, sauvegarde des repères, reconnexion, ancien joueur), les boutons
-	physiques de construction (PR #3 : prix, refus, Chef offert, reconstruction, solde 50 €) et
-	la construction progressive (PR4 : étapes ordonnées, interruptions, reconnexion, erreurs).
+	Vérifie le catalogue et les emplacements, le schéma de sauvegarde v7, la migration v1 à v6,
+	l'orchestration de la migration, l'interface de construction, les règles du chantier
+	historique (compatibilité), les emplacements de construction (règles, config, sauvegarde),
+	les hologrammes (détection, prix, textes sans symbole monétaire), la première boucle
+	économique (kit gratuit, vente, réinvestissement) et la construction progressive
+	(étapes ordonnées, interruptions, reconnexion, erreurs).
 ]]
 
 local Harness = require("./harness")
@@ -19,7 +19,9 @@ local specs: { { name: string, run: Spec } } = {
 	{ name = "Orchestration de la migration (stockage simulé)", run = require("./migration_spec") },
 	{ name = "Interface de construction", run = require("./builder_spec") },
 	{ name = "Chantier de départ : contrats, récompenses et sauvegarde", run = require("./startup_spec") },
-	{ name = "Boutons de construction : règles, prix, Chef et reconstruction", run = require("./construction_spec") },
+	{ name = "Emplacements de construction : règles, config et sauvegarde", run = require("./construction_spec") },
+	{ name = "Hologrammes : détection, prix et textes sans symbole monétaire", run = require("./hologram_spec") },
+	{ name = "Première boucle économique : kit gratuit, vente et réinvestissement", run = require("./loop_spec") },
 	{
 		name = "Construction progressive : étapes, interruptions et reconstruction",
 		run = require("./progression_spec"),

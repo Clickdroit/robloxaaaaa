@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlotBuilder.Constructions.Counter (module serveur)
-	Constructeur du comptoir du chantier (contrat kitchen, 25 €), enregistré sous
+	Constructeur du comptoir du chantier (contrat kitchen, 25), enregistré sous
 	l'identifiant "counter" dans ConstructionBuilder par PlotBuilder.
 	Comptoir de service en briques et marbre posé dans la salle, avec ses accessoires
 	(planche à pâte, sauce, boîtes à pizza, caisse). Le module ne décide de rien : l'achat,

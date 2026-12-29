@@ -1,8 +1,8 @@
 --!strict
 --[[
 	Config.Startup
-	Contrats de lancement de la pizzeria (refonte tycoon) : le joueur part d'un terrain vide
-	et 0 €, puis enchaîne ces contrats pour construire sa pizzeria.
+	Contrats de lancement (historique, conservé pour la compatibilité des sauvegardes v7) :
+	le nouveau démarrage utilise les emplacements de construction (Config.ConstructionSlots).
 	Module pur (aucune API Roblox) : partagé serveur + client et testable hors Studio avec Lune.
 
 	Les contrats se valident dans l'ordre de Startup.LIST :
@@ -34,7 +34,7 @@ export type StartupContract = {
 	spotsKind: string?, -- "rubble" ou "stake" (kind = "spots")
 	spotsCount: number?, -- nombre de repères à toucher (kind = "spots")
 	requires: { StartupRequirement }, -- conditions à remplir (kind = "build" ou "hire")
-	reward: number, -- euros versés à la validation
+	reward: number, -- montant versé à la validation (sans symbole monétaire)
 	unlocksConstruction: string?, -- construction dont le bouton est ouvert gratuitement pendant ce contrat
 	unlocksEmployee: string?, -- employé recrutable gratuitement pendant ce contrat
 }
@@ -43,6 +43,7 @@ export type StartupState = {
 	completed: { [string]: boolean }, -- contrats validés (identifiant -> true)
 	legacy: boolean, -- true = ancien joueur (v1 à v6) : contrats déjà considérés comme validés
 	spots: { [string]: { [number]: boolean } }, -- contrat "spots" en cours : index du repère touché -> true
+	slots: boolean?, -- true = sauvegarde du démarrage par emplacements (refonte holographique)
 }
 
 local Startup = {}
@@ -52,8 +53,8 @@ Startup.SPOT_KINDS = { "rubble", "stake" } :: { string }
 
 -- Contrats de lancement, dans l'ordre de validation.
 -- Chaîne économique validée par les tests : chaque contrat rapporte assez pour financer
--- les constructions qu'il demande (fondation 0 €, murs 25 €, four 40 €, comptoir 25 €,
--- présentoir 20 €, Chef offert) et laisse 50 € au joueur à la fin.
+-- les constructions qu'il demande (fondation 0, murs 25, four 40, comptoir 25,
+-- présentoir 20, Chef offert) et laisse 50 au joueur à la fin.
 Startup.LIST = {
 	{
 		id = "clear_lot",
@@ -132,9 +133,11 @@ function Startup.get(id: string): StartupContract?
 	return byId[id]
 end
 
--- État de départ d'un nouveau joueur : aucun contrat validé, aucun repère touché, pas un ancien joueur.
+-- État de départ d'un nouveau joueur : aucun contrat validé, aucun repère touché, pas un ancien
+-- joueur, et marqueur des emplacements de construction (pour ne jamais être confondu avec
+-- une ancienne fiche lors du chargement).
 function Startup.createState(): StartupState
-	return { completed = {}, legacy = false, spots = {} }
+	return { completed = {}, legacy = false, spots = {}, slots = true }
 end
 
 -- Table avec tous les contrats validés (ancien joueur migré).
