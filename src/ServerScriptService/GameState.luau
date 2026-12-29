@@ -91,28 +91,22 @@ export type DirtyTable = {
 -- "startup" = terrain vide du chantier de lancement (nouveaux joueurs, refonte).
 export type PlotKind = "legacy" | "startup"
 
--- Repères du chantier d'une parcelle "startup" (connexions et panneau du contrat en cours).
-export type StartupSiteRig = {
-	boardLabel: TextLabel?,
-	connections: { RBXScriptConnection },
-}
-
 export type PlotData = {
 	owner: Player,
 	slot: number, -- numéro d'emplacement de la parcelle (1 à MAX_PLOTS)
 	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
 	model: Model, -- la parcelle elle-même
-	plotKind: PlotKind, -- "legacy" (restaurant complet) ou "startup" (chantier)
+	plotKind: PlotKind, -- "legacy" (restaurant complet) ou "startup" (terrain vide à construire)
+	restaurantOpen: boolean, -- true = service ouvert (parcelle legacy, ou four + comptoir + présentoir construits)
 	signLabel: TextLabel?, -- enseigne au-dessus du four (parcelle legacy uniquement)
 	cookPrompt: ProximityPrompt?, -- invitation « Cuisiner » du four (parcelle legacy uniquement)
 	takePrompt: ProximityPrompt?, -- invitation « Récupérer » du présentoir (parcelle legacy uniquement)
 	cookAnchor: BasePart?, -- partie du four où se tient le joueur pour cuisiner (parcelle legacy)
 	takeAnchor: BasePart?, -- partie du présentoir où se tient le joueur pour récupérer (parcelle legacy)
 	statusLabel: TextLabel?, -- bandeau d'état au-dessus de la bouche du four (parcelle legacy)
-	pizzas: { Model }, -- les pizzas du présentoir (vide sur un chantier)
-	startupSite: StartupSiteRig?, -- panneau et connexions des contrats (parcelle startup uniquement)
-	lastStartupAction: number, -- dernière interaction de chantier acceptée (anti-spam)
-	lastConstructionAction: number, -- dernière interaction de bouton de construction acceptée (anti-spam)
+	pizzas: { Model }, -- les pizzas du présentoir (vitrine dynamique sur une parcelle startup ouverte)
+	lastStartupAction: number, -- dernière interaction de chantier acceptée (historique)
+	lastConstructionAction: number, -- dernière demande de déblocage d'emplacement acceptée (anti-spam)
 	readyPizzas: { ReadyPizza }, -- pizzas cuites prêtes à récupérer (dans l'ordre)
 	takenTickets: { [number]: boolean }, -- clients dont la pizza est déjà prise en charge (joueur ou Serveur)
 	waiterTickets: { [number]: boolean }, -- clients dont la pizza est portée par le Serveur PNJ

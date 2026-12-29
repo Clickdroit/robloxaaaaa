@@ -973,8 +973,11 @@ return function(h)
 		save.money = 250
 		save.upgrades.oven = 3
 		save.constructions.walls = true
+		-- Fiche v7 antérieure à la refonte : pas encore de marqueur d'emplacements.
+		save.startup.slots = nil
 		local normalized = SaveSchema.normalizeSaveData(save, deps, NOW)
 		Assert.equal(normalized.startup.legacy, true)
+		Assert.equal(normalized.startup.slots, false)
 		Assert.equal(normalized.money, 250)
 		Assert.deepEqual(normalized.startup.spots, {})
 		for _, contract in Startup.LIST do
@@ -994,8 +997,10 @@ return function(h)
 		-- l'argent seul ne suffit pas, il n'est pas converti en ancien joueur.
 		local fresh: any = Fixtures.newProfile()
 		fresh.money = 150
+		Assert.equal(fresh.startup.slots, true)
 		local keptNew = SaveSchema.normalizeSaveData(fresh, deps, NOW)
 		Assert.equal(keptNew.startup.legacy, false)
+		Assert.equal(keptNew.startup.slots, true)
 		Assert.equal(keptNew.money, 150)
 		Assert.equal(keptNew.startup.completed.clear_lot, false)
 		Assert.deepEqual(keptNew.startup.spots, {})

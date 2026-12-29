@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlotBuilder.Constructions.Display (module serveur)
-	Constructeur du présentoir du chantier (contrat open_service, 20 €), enregistré sous
+	Constructeur du présentoir du chantier (contrat open_service, 20), enregistré sous
 	l'identifiant "display" dans ConstructionBuilder par PlotBuilder.
 	Vitrine à pizzas en bois et verre posée dans la salle : meuble, plateau, vitrine, pizzas
 	exposées et enseigne « PRÉSENTOIR ». Le module ne décide de rien : l'achat, le prix et le

@@ -55,7 +55,7 @@ Customers.EARLY_OPENING_RUSH_SECONDS = 180
 -- Clients 45 % plus fréquents pendant le rush d'ouverture.
 Customers.EARLY_OPENING_RUSH_SPAWN_FACTOR = 0.55
 
--- Pourboire entier de base (en €) selon la patience restante et le prix de la commande.
+-- Pourboire entier de base (en) selon la patience restante et le prix de la commande.
 -- Les multiplicateurs (amélioration « Pourboires », événements, réputation, VIP) s'appliquent ensuite.
 function Customers.getTip(orderPrice: number, remainingPatience: number, patienceSeconds: number): number
 	if patienceSeconds <= 0 then

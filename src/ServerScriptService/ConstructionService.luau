@@ -1,31 +1,34 @@
 --!strict
 --[[
 	ConstructionService (module serveur)
-	Boutons physiques de construction du chantier (refonte tycoon) : murs, four, comptoir,
-	présentoir et poste de recrutement du Chef. Chaque bouton est une ProximityPrompt posée
-	par StartupSite et branchée par StartupService ; le client n'envoie aucune donnée.
+	Déblocage des emplacements de construction d'une parcelle « startup » (refonte
+	holographique) : le joueur marche sur un emplacement, le client demande son déblocage
+	(RequestSlotUnlock) et le serveur valide tout. Le client n'envoie qu'un identifiant
+	d'emplacement : ni prix, ni argent, ni état.
 
-	Chaque interaction est validée côté serveur, dans cet ordre :
+	Chaque demande est validée côté serveur, dans cet ordre :
 	- gardes : propriétaire de la parcelle, parcelle « startup », joueur non legacy, distance
-	  serveur (CONSTRUCTION_INTERACT_DISTANCE) et anti-spam (CONSTRUCTION_ACTION_COOLDOWN) ;
-	- règles pures ConstructionRules : construction du catalogue, non déjà possédée, demandée
-	  ou offerte par le contrat actif, prérequis remplis, prix serveur (0 € si offerte) et
-	  argent suffisant ; pour le Chef : niveau 1 offert uniquement pendant open_service ;
-	- construction réelle (ConstructionBuilder) ou PNJ du Chef (EmployeeService) d'abord :
-	  en cas d'échec, ni argent ni possession ne changent.
+	  serveur (rayon de l'emplacement + tolérance, calculée par ConstructionSlotService) et
+	  anti-spam ;
+	- règles pures ConstructionSlotRules : construction du catalogue, achat unique (jamais
+	  deux fois), prérequis remplis, Prestige minimal, prix lu dans le catalogue serveur et
+	  solde suffisant (un déblocage gratuit ne débite rien) ;
+	- construction réelle (ConstructionBuilder) d'abord : en cas d'échec, ni argent ni
+	  possession ne changent.
 
-	L'état (construction, argent, employé, contrats) est modifié dans un même bloc synchrone,
-	sans céder le pas : impossible de débiter deux fois ou de verser deux récompenses. HUD et
-	panneau du chantier sont rafraîchis, le joueur est prévenu et l'achat est sauvegardé
-	immédiatement. À la reconnexion, les éléments possédés absents de la parcelle sont
-	reconstruits sans jamais recréer un élément déjà présent (ensureOwned).
+	L'état (construction, zone, argent) est modifié dans un même bloc synchrone, sans céder le
+	pas : impossible de débiter deux fois ou de débloquer deux fois le même emplacement.
+	HUD, emplacements et restaurant sont rafraîchis, le joueur est prévenu (sans symbole
+	monétaire) et l'achat est sauvegardé immédiatement. À la reconnexion, les éléments
+	possédés absents de la parcelle sont reconstruits sans jamais recréer un élément déjà
+	présent (ensureOwned).
 
-	Construction progressive (PR4) : le modèle final d'une construction achetée est construit et
-	posé sur la parcelle. La possession, les contrats et la sauvegarde immédiate sont validés
-	avant le démarrage de l'animation ; ConstructionAnimator révèle ensuite ses pièces étape par
-	étape (fondu court, purement visuel et non bloquant). Une animation interrompue ou en échec
-	ne retire jamais une construction payée et la progression continue. La reconstruction après
-	reconnexion pose directement l'état final, sans rejouer d'animation.
+	Construction progressive : le modèle final d'un emplacement débloqué est construit, préparé
+	pièces masquées (ConstructionAnimator.prepare) puis posé sur la parcelle. La possession, la
+	sauvegarde immédiate et l'ouverture du service sont validées avant le démarrage de
+	l'animation ; ConstructionAnimator révèle ensuite les pièces étape par étape (fondu court,
+	purement visuel et non bloquant). Une animation interrompue ou en échec ne retire jamais un
+	emplacement débloqué ; la reconstruction après reconnexion pose directement l'état final.
 ]]
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -34,44 +37,33 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Remotes = Shared:WaitForChild("Remotes")
 
 local Config = require(Shared:WaitForChild("Config"))
+local HologramRules = require(Shared:WaitForChild("HologramRules"))
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local GameState = require(script.Parent:WaitForChild("GameState"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
 local ConstructionBuilder = require(script.Parent:WaitForChild("ConstructionBuilder"))
-local EmployeeService = require(script.Parent:WaitForChild("EmployeeService"))
-local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
-local ConstructionRules = require(script.Parent:WaitForChild("ConstructionRules"))
+local ConstructionSlotRules = require(script.Parent:WaitForChild("ConstructionSlotRules"))
 local ConstructionAnimator = require(script.Parent:WaitForChild("ConstructionAnimator"))
 
--- Bannière/son éphémères (payload < 450 octets) : l'état réel (argent, construction, contrat)
+-- Bannière/son éphémères (payload < 450 octets) : l'état réel (argent, construction, zone)
 -- vient du serveur.
 local RetentionNotice = Remotes:WaitForChild("RetentionNotice") :: UnreliableRemoteEvent
 
 local ConstructionService = {}
 
--- Nom du modèle construit pour chaque construction du chantier (dossier à la racine de la parcelle).
--- StartupSite recrée son dossier « StartupSite » à chaque rendu : les constructions restent à part.
-local MODEL_NAMES: { [string]: string } = {
-	foundation = "Foundation",
-	walls = "Walls",
-	oven = "Oven",
-	counter = "Counter",
-	display = "Display",
-}
-
--- Rappels fournis par TycoonServer pour éviter les dépendances circulaires :
--- refreshSite = StartupService.refreshSite (panneau du chantier et boutons).
+-- Rappel fourni par TycoonServer pour éviter les dépendances circulaires : rafraîchit les
+-- emplacements restants (SlotPads) et l'ouverture du restaurant après un déblocage.
 export type Hooks = {
-	refreshSite: (data: GameState.PlotData) -> (),
+	onUnlocked: (data: GameState.PlotData, id: string) -> (),
 }
 
 local hooks: Hooks = {
-	refreshSite = function(_data: GameState.PlotData) end,
+	onUnlocked = function(_data: GameState.PlotData, _id: string) end,
 }
 local started = false
 
--- Enregistre les rappels du bootstrap (appelé une fois par TycoonServer).
+-- Enregistre le rappel du bootstrap (appelé une fois par TycoonServer).
 function ConstructionService.init(newHooks: Hooks)
 	if started then
 		return
@@ -80,40 +72,47 @@ function ConstructionService.init(newHooks: Hooks)
 	hooks = newHooks
 end
 
--- Niveaux des employés sous forme de table simple (clé -> niveau) pour StartupRules.
-local function employeeLevels(player: Player): StartupRules.Employees
-	local employees = GameState.getEmployees(player)
-	return { chef = employees.chef, serveur = employees.serveur }
-end
-
-local function notifyPurchase(player: Player, def: ConstructionRules.ConstructionDef, price: number)
+local function notifyPurchase(player: Player, def: ConstructionSlotRules.ConstructionDef, price: number)
 	local message = if price > 0
-		then string.format("Construit · −%d €", price)
-		else "Construit · offert par le contrat"
+		then string.format("−%s", HologramRules.formatPrice(price))
+		else "Installation gratuite"
 	RetentionNotice:FireClient(player, "build", def.name, message)
 end
 
-local function notifyHire(player: Player, name: string)
-	RetentionNotice:FireClient(player, "build", name .. " recruté", "Niveau 1 · offert par le contrat")
-end
-
-local function notifyContract(player: Player, contract: StartupRules.Contract, reward: number)
-	local message = if reward > 0 then string.format("+%d €", reward) else "Contrat validé"
-	RetentionNotice:FireClient(player, "contract", "Contrat terminé : " .. contract.title, message)
-end
-
--- Valide les contrats de tête satisfaits et verse leur récompense une seule fois.
--- Appelé dans le même bloc synchrone que l'achat ou le recrutement (aucun doublon possible).
-local function applyContracts(player: Player, state: StartupRules.StartupState, owned: StartupRules.Owned): { any }
-	local advanced, reward =
-		StartupRules.reconcile(state, Config.Startup.LIST, owned, employeeLevels(player), GameState.getRecipes(player))
-	if reward > 0 then
-		GameState.addMoney(player, reward)
+-- Prévient le joueur qu'un déblocage est refusé (jamais de débit dans ce cas).
+local function notifyRefusal(player: Player, id: string, reason: string)
+	local def = Config.Constructions.ById[id]
+	local name = if def then def.name else "Construction"
+	if reason == "money" and def then
+		local money = GameState.moneyByPlayer[player]
+		local missing = math.max(0, def.price - (if money then money.Value else 0))
+		RetentionNotice:FireClient(
+			player,
+			"build",
+			name .. " : fonds insuffisants",
+			string.format("Il manque %s", HologramRules.formatPrice(missing))
+		)
+	elseif reason == "prerequisites" and def then
+		local missing: { string } = {}
+		local owned = GameState.getConstructions(player)
+		for _, prerequisite in def.prerequisites do
+			if owned[prerequisite] ~= true then
+				local prerequisiteDef = Config.Constructions.ById[prerequisite]
+				table.insert(missing, if prerequisiteDef then prerequisiteDef.name else prerequisite)
+			end
+		end
+		RetentionNotice:FireClient(player, "build", name .. " : prérequis manquants", table.concat(missing, ", "))
+	elseif reason == "prestige" and def then
+		RetentionNotice:FireClient(
+			player,
+			"build",
+			name .. " : Prestige requis",
+			string.format("Prestige %d minimum", def.minPrestige)
+		)
 	end
-	return advanced
 end
 
--- Sauvegarde immédiate d'un achat (jamais pour un joueur non sauvegardable).
+-- Sauvegarde immédiate d'un déblocage (jamais pour un joueur non sauvegardable).
 local function saveNow(player: Player, context: string)
 	if GameState.saveEnabledByPlayer[player] ~= true then
 		return
@@ -121,19 +120,6 @@ local function saveNow(player: Player, context: string)
 	if not SaveService.savePlayerNow(player) then
 		warn(string.format("%s de %s non sauvegardé tout de suite", context, player.Name))
 	end
-end
-
--- Gardes serveur communes : propriétaire, parcelle de chantier, joueur non legacy, distance
--- raisonnable du bouton (position serveur du personnage) et anti-spam.
-local function interactionAllowed(data: GameState.PlotData, anchor: BasePart, who: Player, now: number): boolean
-	local state = GameState.getStartup(who)
-	return ConstructionRules.checkInteraction({
-		ownerMatches = GameState.plotsByPlayer[who] == data,
-		plotKind = data.plotKind,
-		nearEnough = GameState.isPlayerNear(who, anchor.Position, ServerConfig.CONSTRUCTION_INTERACT_DISTANCE),
-		cooldownReady = now - data.lastConstructionAction >= ServerConfig.CONSTRUCTION_ACTION_COOLDOWN,
-		legacy = state.legacy == true,
-	}) == nil
 end
 
 -- Construit le modèle final d'une construction sans le laisser sur la parcelle : le modèle
@@ -168,7 +154,7 @@ end
 -- reconnexion ou un double appel). Utilisé à la reconnexion : aucune animation n'est rejouée.
 -- Ne modifie ni l'argent ni la possession : l'appelant décide.
 function ConstructionService.ensureBuilt(data: GameState.PlotData, id: string): boolean
-	local name = MODEL_NAMES[id]
+	local name = Config.ConstructionSlots.MODEL_NAMES[id]
 	if name == nil then
 		warn(string.format("Construction %s sans nom de modèle", id))
 		return false
@@ -185,18 +171,19 @@ function ConstructionService.ensureBuilt(data: GameState.PlotData, id: string): 
 end
 
 -- Reconstruit tous les éléments possédés mais absents de la parcelle (reconnexion, réparation),
--- dans l'ordre de construction, directement dans leur état final (aucune animation rejouée),
--- sans jamais recréer un élément déjà présent. Les constructions déjà possédées ne sont jamais
+-- dans l'ordre du catalogue, directement dans leur état final (aucune animation rejouée), sans
+-- jamais recréer un élément déjà présent. Les constructions déjà possédées ne sont jamais
 -- écrasées ni supprimées.
 function ConstructionService.ensureOwned(data: GameState.PlotData)
 	local owned = GameState.getConstructions(data.owner)
 	local present: { [string]: boolean } = {}
-	for _, id in ConstructionRules.PROGRESSION_IDS do
-		if data.model:FindFirstChild(MODEL_NAMES[id]) ~= nil then
-			present[id] = true
+	for _, def in Config.Constructions.LIST do
+		local name = Config.ConstructionSlots.MODEL_NAMES[def.id]
+		if name ~= nil and data.model:FindFirstChild(name) ~= nil then
+			present[def.id] = true
 		end
 	end
-	for _, id in ConstructionRules.getMissingConstructions(owned, present) do
+	for _, id in ConstructionSlotRules.getMissingConstructions(Config.Constructions, owned, present) do
 		ConstructionService.ensureBuilt(data, id)
 	end
 end
@@ -208,91 +195,105 @@ function ConstructionService.releasePlot(data: GameState.PlotData)
 	ConstructionAnimator.cancelPlot(data, false)
 end
 
--- Bouton « Construire » d'une construction (fondation offerte, murs, four, comptoir, présentoir).
--- L'identifiant vient de la fermeture serveur de StartupSite, jamais du client.
-function ConstructionService.onConstructionTriggered(
+-- Déblocage d'un emplacement de construction (demandé par le client après avoir marché sur
+-- l'emplacement). L'identifiant est validé par ConstructionSlotService ; nearEnough est la
+-- vérification de distance serveur (position du personnage par rapport à l'emplacement).
+-- Renvoie true si l'emplacement est débloqué (ou déjà possédé), false sinon.
+function ConstructionService.unlockSlot(
 	data: GameState.PlotData,
 	constructionId: string,
-	anchor: BasePart,
-	who: Player
-)
+	who: Player,
+	nearEnough: boolean
+): boolean
 	-- 1. Gardes d'interaction : propriétaire, parcelle startup, non legacy, distance, anti-spam.
 	local now = os.clock()
-	if not interactionAllowed(data, anchor, who, now) then
-		return
+	local startup = GameState.getStartup(who)
+	local guardReason = ConstructionSlotRules.checkInteraction({
+		ownerMatches = GameState.plotsByPlayer[who] == data,
+		plotKind = data.plotKind,
+		nearEnough = nearEnough,
+		cooldownReady = now - data.lastConstructionAction >= ServerConfig.CONSTRUCTION_ACTION_COOLDOWN,
+		legacy = startup.legacy == true,
+	})
+	if guardReason ~= nil then
+		return false
 	end
 
-	-- 2. Règles pures : catalogue, achat unique, contrat actif, prérequis, prix serveur, argent.
+	-- 2. Règles pures : catalogue, achat unique, prérequis, Prestige, prix serveur, argent.
 	local money = GameState.moneyByPlayer[who]
 	if money == nil then
-		return
+		return false
 	end
-	local state = GameState.getStartup(who)
 	local owned = GameState.getConstructions(who)
-	local active = StartupRules.getActive(Config.Startup.LIST, state)
-	if ConstructionRules.checkConstruction(Config.Constructions, constructionId, owned, money.Value, active) ~= nil then
-		return
+	local prestige = GameState.getPrestige(who)
+	local reason =
+		ConstructionSlotRules.checkUnlock(Config.Constructions, constructionId, owned, money.Value, prestige.rebirths)
+	if reason ~= nil then
+		if reason ~= "owned" and reason ~= "unknown" then
+			notifyRefusal(who, constructionId, reason)
+		end
+		return false
 	end
-	local price = ConstructionRules.getPrice(
-		Config.Constructions,
-		constructionId,
-		ConstructionRules.isFree(active, constructionId)
-	) or 0
+
+	-- Le prix vient uniquement du catalogue serveur (jamais du client) ; 0 ne débite rien.
+	local price = ConstructionSlotRules.getPrice(Config.Constructions, constructionId) or 0
+	local def = Config.Constructions.ById[constructionId]
+	local modelName = Config.ConstructionSlots.MODEL_NAMES[constructionId]
+	if modelName == nil then
+		warn(string.format("Construction %s sans nom de modèle", constructionId))
+		return false
+	end
 
 	-- 3. Modèle final d'abord : en cas d'échec, ni argent ni possession ne changent.
 	--    Un modèle déjà présent n'est jamais recréé (aucun doublon, aucune animation rejouée).
-	local modelName = MODEL_NAMES[constructionId]
-	if modelName == nil then
-		warn(string.format("Construction %s sans nom de modèle", constructionId))
-		return
-	end
 	local animate = false
 	if data.model:FindFirstChild(modelName) == nil then
 		local model = buildModel(data, constructionId)
 		if model == nil then
-			return
+			return false
 		end
 		-- Animation préparée avant de poser le modèle : les pièces des étapes futures sont déjà
-		-- masquées quand le bâtiment devient visible sur la parcelle (aucun flash du modèle final).
+		-- masquées quand la construction devient visible sur la parcelle (aucun flash).
 		animate = ConstructionAnimator.prepare(data, constructionId, model)
 		model.Parent = data.model
 	end
 	data.lastConstructionAction = now
 
-	-- 4. Débit, possession, contrats et récompense dans le même bloc synchrone (aucun doublon).
-	--    La possession est enregistrée avant l'animation : une construction payée reste acquise
+	-- 4. Débit, possession et zone dans le même bloc synchrone (aucun doublon possible).
+	--    La possession est enregistrée avant l'animation : un emplacement débloqué le reste
 	--    même si l'animation est interrompue (déconnexion, erreur, rafraîchissement).
 	if price > 0 then
 		money.Value = math.max(0, money.Value - price)
 	end
 	owned[constructionId] = true
-	local advanced = applyContracts(who, state, owned)
+	if def ~= nil and def.unlocksZone ~= nil then
+		local zones = GameState.getZones(who)
+		zones[def.unlocksZone] = true
+	end
 
-	-- 5. HUD, panneau du chantier et notifications : étapes d'affichage protégées pour qu'une
-	--    erreur d'affichage n'empêche ni la sauvegarde ni le démarrage de l'animation.
+	-- 5. Emplacements, restaurant, HUD et notification : étapes d'affichage protégées pour
+	--    qu'une erreur d'affichage n'empêche ni la sauvegarde ni le démarrage de l'animation.
 	local uiOk, uiErr = pcall(function()
+		hooks.onUnlocked(data, constructionId)
 		EconomyService.refreshPlayer(who)
-		hooks.refreshSite(data)
-		local def = Config.Constructions.ById[constructionId]
 		if def ~= nil then
 			notifyPurchase(who, def, price)
 		end
-		for _, contract in advanced do
-			notifyContract(who, contract, contract.reward)
-		end
 	end)
 	if not uiOk then
-		warn(string.format("Achat %s : affichage en échec pour %s : %s", constructionId, who.Name, tostring(uiErr)))
+		warn(
+			string.format("Déblocage %s : affichage en échec pour %s : %s", constructionId, who.Name, tostring(uiErr))
+		)
 	end
 
-	-- 6. Sauvegarde immédiate de l'achat (l'état sauvegardé est déjà l'état final), terminée
+	-- 6. Sauvegarde immédiate du déblocage (l'état sauvegardé est déjà l'état final), terminée
 	--    avant le démarrage de l'animation. Une sauvegarde qui échoue est signalée sans
 	--    empêcher l'animation.
-	local saveOk, saveErr = pcall(saveNow, who, "Achat " .. constructionId)
+	local saveOk, saveErr = pcall(saveNow, who, "Déblocage " .. constructionId)
 	if not saveOk then
 		warn(
 			string.format(
-				"Achat %s : sauvegarde immédiate en échec pour %s : %s",
+				"Déblocage %s : sauvegarde immédiate en échec pour %s : %s",
 				constructionId,
 				who.Name,
 				tostring(saveErr)
@@ -301,61 +302,12 @@ function ConstructionService.onConstructionTriggered(
 	end
 
 	-- 7. Construction progressive (visuelle, non bloquante) : elle démarre après la sauvegarde
-	--    immédiate, une fois l'achat validé. Une animation interrompue ou en échec ne retire
-	--    jamais la construction payée.
+	--    immédiate, une fois le déblocage validé. Une animation interrompue ou en échec ne
+	--    retire jamais l'emplacement débloqué.
 	if animate then
 		ConstructionAnimator.start(data, constructionId)
 	end
-end
-
--- Poste « Recruter » du Chef : niveau 1 offert pendant open_service uniquement, une seule fois.
--- L'identifiant vient de la fermeture serveur de StartupSite, jamais du client.
-function ConstructionService.onEmployeeTriggered(
-	data: GameState.PlotData,
-	employeeId: string,
-	anchor: BasePart,
-	who: Player
-)
-	-- 1. Gardes d'interaction : propriétaire, parcelle startup, non legacy, distance, anti-spam.
-	local now = os.clock()
-	if not interactionAllowed(data, anchor, who, now) then
-		return
-	end
-
-	-- 2. Règles pures : seul le Chef niveau 1, uniquement pendant le contrat actif open_service.
-	if GameState.moneyByPlayer[who] == nil then
-		return
-	end
-	local state = GameState.getStartup(who)
-	local employees = GameState.getEmployees(who)
-	local active = StartupRules.getActive(Config.Startup.LIST, state)
-	local levels: StartupRules.Employees = { chef = employees.chef, serveur = employees.serveur }
-	if ConstructionRules.checkFreeEmployee(active, employeeId, levels) ~= nil then
-		return
-	end
-
-	-- 3. Employé PNJ d'abord : s'il ne peut pas être posé, rien n'est validé.
-	EmployeeService.setEmployeeLevel(data.employeeSession, employeeId, ConstructionRules.FREE_EMPLOYEE_LEVEL)
-	if employeeId == "chef" and data.employeeSession.chef == nil then
-		warn(string.format("Chef impossible à recruter pour %s", who.Name))
-		return
-	end
-	data.lastConstructionAction = now
-
-	-- 4. Niveau enregistré puis contrats validés (open_service : +20 €), sans céder le pas.
-	GameState.setEmployeeLevel(employees, employeeId, ConstructionRules.FREE_EMPLOYEE_LEVEL)
-	local owned = GameState.getConstructions(who)
-	local advanced = applyContracts(who, state, owned)
-
-	-- 5. HUD, panneau du chantier, notifications puis sauvegarde immédiate.
-	EconomyService.refreshPlayer(who)
-	hooks.refreshSite(data)
-	local def = Config.getEmployee(employeeId)
-	notifyHire(who, if def then def.name else "Chef")
-	for _, contract in advanced do
-		notifyContract(who, contract, contract.reward)
-	end
-	saveNow(who, "Recrutement du Chef")
+	return true
 end
 
 return ConstructionService

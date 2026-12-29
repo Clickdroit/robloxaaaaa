@@ -445,7 +445,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				local done = req.current >= req.target
 				if req.isCash then
 					label.Text = string.format(
-						"%s %s : %s € / %s €",
+						"%s %s : %s / %s",
 						if done then "✓" else "✗",
 						req.label,
 						Config.formatMoney(req.current),
@@ -477,7 +477,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 			gainLabel.Text = "Prestige maximum atteint : ta franchise est au sommet !"
 		else
 			gainLabel.Text = string.format(
-				"Gagné : franchise n° %d · revenus ×%s → ×%s · +%d ✦ Jetons Étoile · capital de départ : %s €",
+				"Gagné : franchise n° %d · revenus ×%s → ×%s · +%d ✦ Jetons Étoile · capital de départ : %s",
 				nextRebirths,
 				formatMultiplier(multiplier),
 				formatMultiplier(nextMultiplier),
@@ -510,7 +510,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local skin = Config.getPrestigeSignSkin(perks)
 		local skinText = if skin == "neonSign" then "néon" elseif skin == "goldSign" then "dorée" else "standard"
 		bonusLabel.Text = string.format(
-			"Bonus permanents actuels : employés +%d %% · pourboires +%d %% · cuisson −%d %% · capital +%s € · enseigne %s",
+			"Bonus permanents actuels : employés +%d %% · pourboires +%d %% · cuisson −%d %% · capital +%s · enseigne %s",
 			employeeBonus,
 			tipBonus,
 			cookReduction,
@@ -580,7 +580,7 @@ function PrestigeController.init(hud: ScreenGui, card: Frame, money: IntValue)
 				if missing.isCash then
 					NotificationController.show(
 						string.format(
-							"Il manque %s € pour ouvrir une nouvelle franchise.",
+							"Il manque %s pour ouvrir une nouvelle franchise.",
 							Config.formatMoney(missing.target - money.Value)
 						),
 						"error"

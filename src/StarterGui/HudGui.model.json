@@ -156,7 +156,7 @@
               ]
             },
             "BackgroundTransparency": 1,
-            "Text": "0 €",
+            "Text": "0",
             "TextColor3": [
               1,
               0.808,
@@ -257,7 +257,7 @@
                       ]
                     },
                     "BackgroundTransparency": 1,
-                    "Text": "€",
+                    "Text": "",
                     "TextColor3": [
                       0.32,
                       0.18,
@@ -431,7 +431,7 @@
               ]
             },
             "BackgroundTransparency": 1,
-            "Text": "Pizzas prêtes : 0/3 · en attente : 0\nMargherita : 4 s · 5 €",
+            "Text": "Pizzas prêtes : 0/3 · en attente : 0\nMargherita : 4 s · 5",
             "TextColor3": [
               0.859,
               0.816,
@@ -477,7 +477,7 @@
               0.149
             ],
             "BorderSizePixel": 0,
-            "Text": "Four niv. 1 → 2 · 25 €",
+            "Text": "Four niv. 1 → 2 · 25",
             "TextColor3": [
               1,
               1,
@@ -532,7 +532,7 @@
               0.149
             ],
             "BorderSizePixel": 0,
-            "Text": "Comptoir niv. 1 → 2 · 30 €",
+            "Text": "Comptoir niv. 1 → 2 · 30",
             "TextColor3": [
               1,
               1,
@@ -587,7 +587,7 @@
               0.149
             ],
             "BorderSizePixel": 0,
-            "Text": "Présentoir niv. 1 → 2 · 50 €",
+            "Text": "Présentoir niv. 1 → 2 · 50",
             "TextColor3": [
               1,
               1,

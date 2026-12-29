@@ -424,73 +424,57 @@ return function(h)
 		Assert.isNil(StartupRules.getFreeConstruction(nil, owned))
 	end)
 
-	h:add("chaîne complète : 160 € de récompenses, 110 € de constructions, solde final 50 €", function()
+	h:add("chaîne historique : 160 de récompenses dues et fin des contrats (compatibilité état v7)", function()
+		-- Les contrats ne servent plus au démarrage (remplacés par les emplacements), mais leur
+		-- état reste lu et réécrit dans les sauvegardes v7 : la chaîne doit rester intacte.
+		-- Les prix du catalogue ne sont plus ceux des contrats : on ne débite rien ici.
 		local player = newPlayer()
 		local totalRewards = 0
-		local totalSpent = 0
-		local function pay(id: string)
-			local price = Constructions.getPrice(id)
-			Assert.equal(price, Constructions.ById[id].price)
-			Assert.truthy(player.money >= (price or math.huge), "solde insuffisant pour " .. id)
-			player.money -= price or 0
-			totalSpent += price or 0
-		end
 
-		-- 1. clear_lot : 4 gravats, +30 €.
+		-- 1. clear_lot : 4 gravats, +30.
 		for index = 1, 4 do
 			local _, reward = touch(player, "clear_lot", index)
 			totalRewards += reward
 		end
 		Assert.equal(player.money, 30)
 
-		-- 2. trace_slab : 3 piquets, +30 €.
+		-- 2. trace_slab : 3 piquets, +30.
 		for index = 1, 3 do
 			local _, reward = touch(player, "trace_slab", index)
 			totalRewards += reward
 		end
 		Assert.equal(player.money, 60)
 
-		-- 3. first_stone : fondation gratuite (offerte pendant le contrat), +20 €.
-		Assert.equal(Constructions.getPrice("foundation"), 0)
-		Assert.equal(
-			StartupRules.getFreeConstruction(StartupRules.getActive(CONTRACTS, player.state), player.owned),
-			"foundation"
-		)
+		-- 3. first_stone : fondation possédée, +20.
 		player.owned.foundation = true
 		local _, firstStoneReward = reconcile(player)
 		totalRewards += firstStoneReward
 		Assert.equal(player.money, 80)
 
-		-- 4. raise_walls : murs 25 €, +30 €.
+		-- 4. raise_walls : murs possédés, +30.
 		Assert.equal(StartupRules.getActive(CONTRACTS, player.state).id, "raise_walls")
-		pay("walls")
 		player.owned.walls = true
 		local _, wallsReward = reconcile(player)
 		totalRewards += wallsReward
-		Assert.equal(player.money, 85)
+		Assert.equal(player.money, 110)
 
-		-- 5. kitchen : four 40 € + comptoir 25 €, +30 €.
+		-- 5. kitchen : four et comptoir possédés, +30.
 		Assert.equal(StartupRules.getActive(CONTRACTS, player.state).id, "kitchen")
-		pay("oven")
 		player.owned.oven = true
-		pay("counter")
 		player.owned.counter = true
 		local _, kitchenReward = reconcile(player)
 		totalRewards += kitchenReward
-		Assert.equal(player.money, 50)
+		Assert.equal(player.money, 140)
 
-		-- 6. open_service : présentoir 20 € + Chef niveau 1 offert, +20 €.
+		-- 6. open_service : présentoir possédé et Chef recruté, +20.
 		Assert.equal(StartupRules.getActive(CONTRACTS, player.state).id, "open_service")
-		pay("display")
 		player.owned.display = true
 		player.employees.chef = 1
 		local _, serviceReward = reconcile(player)
 		totalRewards += serviceReward
-		Assert.equal(player.money, 50)
+		Assert.equal(player.money, 160)
 
 		Assert.equal(totalRewards, 160)
-		Assert.equal(totalSpent, 110)
-		Assert.equal(player.money, 50)
 		local progress = progressOf(player)
 		Assert.truthy(progress.completed)
 		Assert.equal(progress.step, 6)
@@ -507,7 +491,10 @@ return function(h)
 		local again, extra = reconcile(player)
 		Assert.equal(#again, 0)
 		Assert.equal(extra, 0)
-		Assert.equal(player.money, 50)
+		Assert.equal(player.money, 160)
+		-- Le catalogue actuel reste la source des prix (plus de fondation offerte au catalogue).
+		Assert.equal(Constructions.getPrice("foundation"), 120)
+		Assert.equal(Constructions.getPrice("oven"), 0)
 	end)
 
 	h:add("ancien joueur (legacy) : contrats terminés, aucune récompense, repères ignorés", function()

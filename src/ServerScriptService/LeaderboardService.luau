@@ -361,8 +361,7 @@ local function updateBoard(payload: BoardPayload)
 		if revenueLabel then
 			local entry = payload.byRevenue[index]
 			if entry then
-				revenueLabel.Text =
-					string.format("%d. %s — %s €", index, entry.name, Config.formatMoney(entry.revenue))
+				revenueLabel.Text = string.format("%d. %s — %s", index, entry.name, Config.formatMoney(entry.revenue))
 			else
 				revenueLabel.Text = "—"
 			end

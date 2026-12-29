@@ -37,6 +37,7 @@ export type StartupState = {
 	completed: { [string]: boolean },
 	legacy: boolean,
 	spots: { [string]: { [number]: boolean } },
+	slots: boolean?, -- true = sauvegarde du démarrage par emplacements (refonte holographique)
 }
 
 export type Owned = { [string]: boolean }
@@ -306,7 +307,7 @@ function StartupRules.copyState(source: StartupState, contracts: { Contract }): 
 		for _, contract in contracts do
 			completed[contract.id] = true
 		end
-		return { completed = completed, legacy = true, spots = spots }
+		return { completed = completed, legacy = true, spots = spots, slots = false }
 	end
 	if type(source.spots) == "table" then
 		for _, contract in contracts do
@@ -327,7 +328,10 @@ function StartupRules.copyState(source: StartupState, contracts: { Contract }): 
 			end
 		end
 	end
-	return { completed = completed, legacy = legacy, spots = spots }
+	-- Une fiche non legacy est toujours une sauvegarde du démarrage par emplacements : le
+	-- marqueur évite qu'un joueur ayant déjà acheté des emplacements soit pris pour un ancien
+	-- joueur lors du chargement suivant (SaveSchema.isOldV7Save).
+	return { completed = completed, legacy = legacy, spots = spots, slots = not legacy }
 end
 
 -- Vrai si le contrat actif n'a aucune interaction disponible (repère, construction offerte

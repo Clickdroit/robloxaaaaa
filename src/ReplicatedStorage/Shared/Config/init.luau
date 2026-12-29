@@ -11,7 +11,8 @@
 	- Retention : récompenses quotidiennes ;
 	- Reviews : avis et classement (limites d'affichage) ;
 	- Constructions : catalogue des éléments constructibles (refonte tycoon) ;
-	- Startup : contrats de lancement (refonte tycoon) ;
+	- ConstructionSlots : emplacements physiques du terrain (refonte tycoon) ;
+	- Startup : contrats de lancement (compatibilité des sauvegardes) ;
 	- Ui : formatage des montants et des durées.
 
 	Les réglages réservés au serveur (événements, monétisation, ambiance, quêtes, formules
@@ -31,6 +32,7 @@ local Retention = require(script:WaitForChild("Retention"))
 local Reviews = require(script:WaitForChild("Reviews"))
 local Ui = require(script:WaitForChild("Ui"))
 local Constructions = require(script:WaitForChild("Constructions"))
+local ConstructionSlots = require(script:WaitForChild("ConstructionSlots"))
 local Startup = require(script:WaitForChild("Startup"))
 
 local Config = {}
@@ -165,6 +167,7 @@ Config.Leaderboard = Reviews.Leaderboard
 ------------------------------------------------------------------------------
 
 Config.Constructions = Constructions
+Config.ConstructionSlots = ConstructionSlots
 Config.Startup = Startup
 
 ------------------------------------------------------------------------------

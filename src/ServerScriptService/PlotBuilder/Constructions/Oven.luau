@@ -1,7 +1,7 @@
 --!strict
 --[[
 	PlotBuilder.Constructions.Oven (module serveur)
-	Constructeur du four à pizza du chantier (contrat kitchen, 40 €), enregistré sous
+	Constructeur du four à pizza du chantier (contrat kitchen, 40), enregistré sous
 	l'identifiant "oven" dans ConstructionBuilder par PlotBuilder.
 	Four napolitain compact posé sur la dalle de la salle : socle, corps en briques, dôme,
 	cheminée, bouche avec feu et lueur. Le module ne décide de rien : l'achat, le prix et le

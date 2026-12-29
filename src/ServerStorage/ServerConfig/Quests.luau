@@ -85,12 +85,12 @@ function Quests.formatRatingTarget(tenths: number): string
 	return string.format("%d,%d", math.floor(rounded / 10), rounded % 10)
 end
 
--- Texte affiché d'une quête ("Servir 10 pizzas", "Encaisser 500 €"…).
+-- Texte affiché d'une quête ("Servir 10 pizzas", "Encaisser 500"…).
 function Quests.getQuestText(quest: QuestDef): string
 	if quest.kind == "serve" then
 		return string.format("Servir %d %s", quest.target, if quest.target > 1 then "pizzas" else "pizza")
 	elseif quest.kind == "earn" then
-		return string.format("Encaisser %s €", Config.formatMoney(quest.target))
+		return string.format("Encaisser %s", Config.formatMoney(quest.target))
 	elseif quest.kind == "upgrade" then
 		return string.format(
 			"Acheter %d %s",

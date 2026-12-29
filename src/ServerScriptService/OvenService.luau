@@ -146,8 +146,8 @@ function OvenService.refreshOven(data: GameState.PlotData)
 	local cookPrompt = data.cookPrompt
 	local takePrompt = data.takePrompt
 	local statusLabel = data.statusLabel
-	if data.plotKind ~= "legacy" or cookPrompt == nil or takePrompt == nil or statusLabel == nil then
-		-- Parcelle chantier (pas encore de four) : aucun état de four à pousser.
+	if data.restaurantOpen ~= true or cookPrompt == nil or takePrompt == nil or statusLabel == nil then
+		-- Restaurant fermé (terrain vide, service pas encore ouvert) : aucun état de four à pousser.
 		player:SetAttribute("ReadyPizzas", 0)
 		player:SetAttribute("PendingOrders", 0)
 		player:SetAttribute("VipOrders", 0)
@@ -535,7 +535,7 @@ end
 -- Invitation « Cuisiner » : lance la cuisson de la commande suivante.
 function OvenService.onCookPrompt(data: GameState.PlotData, who: Player)
 	-- 1. Seul le propriétaire de cette parcelle (avec four) peut utiliser son four.
-	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
+	if GameState.plotsByPlayer[who] ~= data or data.restaurantOpen ~= true then
 		return
 	end
 	local cookAnchor = data.cookAnchor
@@ -569,7 +569,7 @@ end
 
 -- Invitation « Récupérer » : donne la première pizza prête au propriétaire.
 function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
-	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
+	if GameState.plotsByPlayer[who] ~= data or data.restaurantOpen ~= true then
 		return
 	end
 	local takeAnchor = data.takeAnchor
@@ -606,8 +606,8 @@ end
 
 -- Invitation « Servir » d'un client : vérifie tout, puis lance le repas.
 function OvenService.onServeRequested(data: GameState.PlotData, customer: CustomerService.Customer, who: Player)
-	-- 1. Propriétaire de la parcelle, client bien en attente à sa place.
-	if GameState.plotsByPlayer[who] ~= data then
+	-- 1. Propriétaire de la parcelle, service ouvert, client bien en attente à sa place.
+	if GameState.plotsByPlayer[who] ~= data or data.restaurantOpen ~= true then
 		return
 	end
 	if not customer.alive or customer.state ~= "waiting" then

@@ -51,11 +51,11 @@ local function formatBoostDuration(seconds: number): string
 	return string.format("%d s", seconds)
 end
 
--- Description lisible d'une récompense quotidienne ("400 € + cuisson −20 % pendant 10 min").
+-- Description lisible d'une récompense quotidienne ("400 + cuisson −20 % pendant 10 min").
 function Retention.getDailyRewardText(reward: DailyReward): string
 	local parts: { string } = {}
 	if reward.cash > 0 then
-		table.insert(parts, Ui.formatMoney(reward.cash) .. " €")
+		table.insert(parts, Ui.formatMoney(reward.cash) .. "")
 	end
 	if reward.cookBoostPercent > 0 and reward.cookBoostSeconds > 0 then
 		table.insert(

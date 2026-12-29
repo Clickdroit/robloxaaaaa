@@ -197,11 +197,8 @@ function PrestigeCelebrationView.play(
 	labels[1].Text = "★ NOUVELLE FRANCHISE ★"
 	labels[2].Text = string.format("Prestige %d · Franchise n° %d", rebirths, rebirths)
 	labels[3].Text = string.format("Revenus permanents ×%s", UiFactory.formatMultiplier(multiplier))
-	labels[4].Text = string.format(
-		"+%d ✦ Jetons Étoile · capital de départ : %s €",
-		starsEarned,
-		Config.formatMoney(startCash)
-	)
+	labels[4].Text =
+		string.format("+%d ✦ Jetons Étoile · capital de départ : %s", starsEarned, Config.formatMoney(startCash))
 	labels[5].Text = "Ta pizzeria repart de zéro, tes bonus permanents restent !"
 
 	overlay.Visible = true

@@ -474,7 +474,7 @@ function RetentionService.claimQuest(player: Player, questId: any): boolean
 		player,
 		"quest",
 		"Quête terminée !",
-		string.format("« %s » — +%s €", ServerConfig.getQuestText(quest), Config.formatMoney(quest.reward))
+		string.format("« %s » — +%s", ServerConfig.getQuestText(quest), Config.formatMoney(quest.reward))
 	)
 	sendState(player)
 	currentHooks.savePlayer(player)

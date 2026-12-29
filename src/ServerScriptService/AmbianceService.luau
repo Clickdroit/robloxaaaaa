@@ -159,7 +159,9 @@ function AmbianceService.markTableDirty(data: GameState.PlotData, tableName: str
 	if data.dirtyTables[tableName] then
 		return
 	end
-	local tableModel = data.model:FindFirstChild(tableName)
+	-- Recherche récursive : tables du chantier enfants de Tables/Terrace/DiningRoom, tables
+	-- de l'ancien jeu (DiningTable<n>) à la racine de la parcelle.
+	local tableModel = data.model:FindFirstChild(tableName, true)
 	if not tableModel or not tableModel:IsA("Model") then
 		return
 	end

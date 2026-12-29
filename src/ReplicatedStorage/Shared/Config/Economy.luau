@@ -25,7 +25,7 @@ export type Recipe = {
 	description: string,
 	unlockCost: number, -- prix de déblocage (0 = débloquée dès le départ)
 	cookTime: number, -- temps de cuisson de base (secondes, comptoir niv. 1)
-	price: number, -- prix de vente de base (€, four niv. 1)
+	price: number, -- prix de vente de base (, four niv. 1)
 	rarity: Rarity,
 }
 
@@ -74,8 +74,8 @@ Economy.MAX_OVEN_LEVEL = 50
 Economy.BASE_PIZZA_VALUE = 5
 
 -- Note : les recettes ont été rééquilibrées pour que chaque déblocage augmente la marge
--- par seconde de cuisson (Margherita 1,7 €/s, Pepperoni 2 €/s, Diavola 2,4 €/s,
--- Quattro Formaggi 2,8 €/s, Calzone 3,25 €/s, Tiramisu 6,7 €/s).
+-- par seconde de cuisson (Margherita 1,7/s, Pepperoni 2/s, Diavola 2,4/s,
+-- Quattro Formaggi 2,8/s, Calzone 3,25/s, Tiramisu 6,7/s).
 
 -- Exposant de la courbe de valeur d'une pizza selon le niveau du four (5 × niveau^1,5).
 local OVEN_VALUE_EXPONENT = 1.5
@@ -88,7 +88,7 @@ Economy.OVEN_WAIT_MAX_SECONDS = 1_800
 
 -- Valeur d'une pizza servie pour un niveau de four donné.
 -- Elle augmente plus vite qu'avant : 5 × niveau^1,5, arrondi à l'euro inférieur.
--- Niveau 1 = 5 €, niveau 2 = 14 €, niveau 10 = 158 €, niveau 50 = 1 767 €.
+-- Niveau 1 = 5, niveau 2 = 14, niveau 10 = 158, niveau 50 = 1 767.
 function Economy.getPizzaValue(ovenLevel: number): number
 	return math.floor(Economy.BASE_PIZZA_VALUE * ovenLevel ^ OVEN_VALUE_EXPONENT)
 end
@@ -104,7 +104,7 @@ end
 -- Prix pour passer au niveau suivant du four.
 -- On vise le temps d'attente ci-dessus, en supposant que le joueur sert chaque pizza
 -- dès qu'elle est prête : prix = revenu par seconde × temps d'attente.
--- Les premiers niveaux sont réduits (Economy.EarlyGame) : niveau 1 -> 2 = 13 €, puis le prix
+-- Les premiers niveaux sont réduits (Economy.EarlyGame) : niveau 1 -> 2 = 13, puis le prix
 -- revient progressivement au prix normal à partir du niveau 6.
 function Economy.getOvenPrice(ovenLevel: number): number
 	local intervalSeconds = Economy.BASE_PIZZA_INTERVAL_TENTHS / Economy.TENTHS_PER_SECOND
@@ -245,7 +245,7 @@ function Economy.getRecipeName(id: string): string
 end
 
 -- Vrai si une recette est débloquée pour une table de recettes débloquées.
--- Les recettes à 0 € (Margherita) sont toujours débloquées.
+-- Les recettes à 0 (Margherita) sont toujours débloquées.
 function Economy.isRecipeUnlocked(unlocked: { [string]: boolean }, id: string): boolean
 	local recipe = Economy.Recipes[id]
 	if not recipe then

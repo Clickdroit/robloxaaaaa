@@ -9,6 +9,8 @@
 local Economy = require("../src/ReplicatedStorage/Shared/Config/Economy")
 local Employees = require("../src/ReplicatedStorage/Shared/Config/Employees")
 local Constructions = require("../src/ReplicatedStorage/Shared/Config/Constructions")
+local ConstructionSlots = require("../src/ReplicatedStorage/Shared/Config/ConstructionSlots")
+local HologramRules = require("../src/ReplicatedStorage/Shared/HologramRules")
 local Startup = require("../src/ReplicatedStorage/Shared/Config/Startup")
 local SaveSchema = require("../src/ServerScriptService/SaveSchema")
 
@@ -48,8 +50,25 @@ Fixtures.config = {
 	getPrestigePerk = function(perkId: string)
 		return PERK_DEFS[perkId]
 	end,
+	-- Fonctions pures de Config (Economy, Employees et formules de Customers, recopiées à
+	-- l'identique car Config/Customers dépend de l'API Roblox script.Parent).
+	getPizzaValue = Economy.getPizzaValue,
+	getMaxReady = Economy.getMaxReady,
+	getUnlockedOrders = Economy.getUnlockedOrders,
+	getUpgradeCost = Employees.getUpgradeCost,
+	getOrderPrice = function(order: any, ovenLevel: number): number
+		local factor = Economy.getPizzaValue(ovenLevel) / Economy.BASE_PIZZA_VALUE
+		return math.max(1, math.floor(order.price * factor))
+	end,
+	getCookTenths = function(order: any, counterLevel: number, ovenSpeedLevel: number?): number
+		local speedLevel = if ovenSpeedLevel then ovenSpeedLevel else 1
+		local factor = Economy.getPizzaIntervalTenths(counterLevel) / Economy.BASE_PIZZA_INTERVAL_TENTHS
+		local speedFactor = Employees.getOvenSpeedFactor(speedLevel)
+		return math.max(1, math.round(order.cookTime * Economy.TENTHS_PER_SECOND * factor * speedFactor))
+	end,
 	Reviews = { cooldownSeconds = 600, maxRatings = 1_000_000 },
 	Constructions = Constructions,
+	ConstructionSlots = ConstructionSlots,
 	Startup = Startup,
 }
 
@@ -70,6 +89,8 @@ Fixtures.serverConfig = {
 Fixtures.Economy = Economy
 Fixtures.Employees = Employees
 Fixtures.Constructions = Constructions
+Fixtures.ConstructionSlots = ConstructionSlots
+Fixtures.HologramRules = HologramRules
 Fixtures.Startup = Startup
 Fixtures.SaveSchema = SaveSchema
 Fixtures.deps = SaveSchema.buildDeps(Fixtures.config, Fixtures.serverConfig)

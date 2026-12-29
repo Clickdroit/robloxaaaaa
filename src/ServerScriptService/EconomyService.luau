@@ -31,7 +31,7 @@ local GameState = require(script.Parent:WaitForChild("GameState"))
 local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
 local OvenService = require(script.Parent:WaitForChild("OvenService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
-local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
+local ConstructionSlotRules = require(script.Parent:WaitForChild("ConstructionSlotRules"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 local RequestUnlock = Remotes:WaitForChild("RequestUnlock") :: RemoteEvent
@@ -215,33 +215,29 @@ function EconomyService.unloadProfile(player: Player)
 	GameState.saveEnabledByPlayer[player] = nil
 end
 
--- Attributs des contrats de lancement, lus par le HUD et le guide visuel.
--- Chantier actif uniquement quand le joueur possède réellement une parcelle "startup" :
--- un ancien joueur (legacy) ou un joueur en file d'attente garde les messages habituels.
+-- Attributs du guide de démarrage, lus par le HUD et le guide visuel.
+-- Actif uniquement sur une parcelle "startup" dont le service n'est pas encore ouvert : le
+-- joueur découvre ses emplacements et construit le four, le comptoir et le présentoir
+-- gratuits. Un ancien joueur (legacy), un joueur en file d'attente ou un restaurant ouvert
+-- gardent les messages habituels.
 local function setStartupAttributes(player: Player)
 	local state = GameState.getStartup(player)
-	local progress = StartupRules.getProgress(Config.Startup.LIST, state)
-	local active = progress.active
 	local data = GameState.plotsByPlayer[player]
-	player:SetAttribute("StartupStep", progress.step)
-	player:SetAttribute("StartupTotal", progress.total)
-	if state.legacy == true or data == nil or data.plotKind ~= "startup" then
+	player:SetAttribute("StartupStep", 0)
+	player:SetAttribute("StartupTotal", 0)
+	if state.legacy == true or data == nil or data.plotKind ~= "startup" or data.restaurantOpen == true then
 		player:SetAttribute("StartupActive", false)
 		player:SetAttribute("StartupContract", "")
 		player:SetAttribute("StartupTitle", "")
 		player:SetAttribute("StartupText", "")
 		return
 	end
-	local employees = GameState.getEmployees(player)
 	player:SetAttribute("StartupActive", true)
-	player:SetAttribute("StartupContract", if active then active.id else "")
-	player:SetAttribute("StartupTitle", if active then active.title else "Chantier terminé")
+	player:SetAttribute("StartupContract", "slots")
+	player:SetAttribute("StartupTitle", "Terrain vide")
 	player:SetAttribute(
 		"StartupText",
-		StartupRules.formatGuide(progress, GameState.getConstructions(player), {
-			chef = employees.chef,
-			serveur = employees.serveur,
-		})
+		"Marche sur un emplacement lumineux pour le débloquer. Le four, le comptoir et le présentoir sont gratuits."
 	)
 end
 
@@ -271,6 +267,14 @@ function EconomyService.refreshPlayer(player: Player)
 	end
 	setStartupAttributes(player)
 
+	-- Constructions possédées (lus par le guide et la boutique) et état du restaurant.
+	local ownedForAttributes = GameState.getConstructions(player)
+	for _, def in Config.Constructions.LIST do
+		player:SetAttribute("Built_" .. def.id, ownedForAttributes[def.id] == true)
+	end
+	local plotForAttributes = GameState.plotsByPlayer[player]
+	player:SetAttribute("RestaurantOpen", plotForAttributes ~= nil and plotForAttributes.restaurantOpen == true)
+
 	local data = GameState.plotsByPlayer[player]
 	if not data then
 		-- En attente de parcelle : aucun four prêt.
@@ -289,9 +293,10 @@ function EconomyService.refreshPlayer(player: Player)
 		return
 	end
 
-	if data.plotKind ~= "legacy" then
-		-- Parcelle chantier : pas encore de four, de comptoir ni de présentoir. Les niveaux de
-		-- l'ancien jeu restent à 0 (boutique et améliorations fermées, guide sur le contrat).
+	if data.restaurantOpen ~= true then
+		-- Terrain vide : le service n'est pas encore ouvert (four + comptoir + présentoir
+		-- requis). Les niveaux restent à 0 (boutique d'améliorations fermée, guide de
+		-- démarrage actif) et aucun état de four n'est poussé.
 		player:SetAttribute("OvenLevel", 0)
 		player:SetAttribute("CounterLevel", 0)
 		player:SetAttribute("DisplayLevel", 0)
@@ -313,20 +318,30 @@ function EconomyService.refreshPlayer(player: Player)
 	player:SetAttribute("CounterLevel", upgrades.counter)
 	player:SetAttribute("DisplayLevel", upgrades.display)
 	player:SetAttribute("OvenSpeedLevel", upgrades.ovenSpeed)
-	player:SetAttribute("TerraceLevel", upgrades.terrace)
+	-- Terrasse : sur un terrain vide, l'amélioration n'est proposée qu'une fois la terrasse
+	-- construite (sinon le HUD afficherait un achat systématiquement refusé par le serveur).
+	local terraceLevel = upgrades.terrace
+	if data.plotKind == "startup" and ownedForAttributes.terrace ~= true then
+		terraceLevel = 0
+	end
+	player:SetAttribute("TerraceLevel", terraceLevel)
 	player:SetAttribute("TipsLevel", upgrades.tips)
 	local employees = GameState.getEmployees(player)
 	player:SetAttribute("Employee_chef", employees.chef)
 	player:SetAttribute("Employee_serveur", employees.serveur)
 	-- Enseigne : skin de Prestige (dorée / néon) et numéro de franchise.
-	local ovenModel = data.model:FindFirstChild("Oven")
-	if ovenModel then
-		ovenModel:SetAttribute("SignSkin", Config.getPrestigeSignSkin(prestige.perks))
-		ovenModel:SetAttribute("Rebirths", prestige.rebirths)
-	end
-	PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
-	if data.signLabel then
-		data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, GameState.makePlotUpgrades(player))
+	if data.plotKind == "legacy" then
+		-- Enseigne et paliers visuels du four de l'ancien jeu (parcelle legacy uniquement :
+		-- le four du chantier est un modèle du catalogue, sans paliers legacy).
+		local ovenModel = data.model:FindFirstChild("Oven")
+		if ovenModel then
+			ovenModel:SetAttribute("SignSkin", Config.getPrestigeSignSkin(prestige.perks))
+			ovenModel:SetAttribute("Rebirths", prestige.rebirths)
+		end
+		PlotBuilder.updateOvenLook(data.model, data.center, upgrades.oven)
+		if data.signLabel then
+			data.signLabel.Text = PlotBuilder.makeSignText(player.DisplayName, GameState.makePlotUpgrades(player))
+		end
 	end
 	OvenService.refreshOven(data)
 end
@@ -336,11 +351,18 @@ end
 ------------------------------------------------------------------------------
 
 local function handleUpgradeRequest(player: Player, id: string)
-	-- 1. Ce joueur a-t-il une parcelle ? (Les améliorations de l'ancien jeu sont réservées aux
-	--    parcelles legacy : un chantier n'a ni four ni comptoir à améliorer.)
+	-- 1. Ce joueur a-t-il une parcelle ? Sur un terrain vide (startup), chaque amélioration
+	--    exige l'équipement construit correspondant (règles pures ConstructionSlotRules) ;
+	--    un ancien joueur (legacy) garde toutes ses améliorations.
+
 	local data = GameState.plotsByPlayer[player]
-	if not data or data.plotKind ~= "legacy" then
+	if not data then
 		return
+	end
+	if data.plotKind == "startup" then
+		if ConstructionSlotRules.checkUpgrade(id, GameState.getConstructions(player)) ~= nil then
+			return
+		end
 	end
 
 	-- 2. Identifiant connu (déjà validé par NetworkRouter) et niveau maximal.
@@ -377,8 +399,9 @@ local function handleUpgradeRequest(player: Player, id: string)
 	-- 6. Achat accepté (sous verrou « economy ») : on retire l'argent et on améliore l'axe choisi.
 	money.Value -= price
 	GameState.setUpgradeLevel(upgrades, id, level + 1)
-	-- Terrasse : on construit la nouvelle table et on ajoute sa place pour les clients.
-	if id == "terrace" then
+	-- Terrasse : sur une parcelle legacy, on construit la nouvelle table et on ajoute sa place
+	-- pour les clients (le chantier a ses propres tables fixes, sans tables legacy à ajouter).
+	if id == "terrace" and data.plotKind == "legacy" then
 		hooks.applyTerraceLevel(data, upgrades.terrace)
 	end
 	EconomyService.refreshPlayer(player)
@@ -394,10 +417,11 @@ end
 ------------------------------------------------------------------------------
 
 local function handleUnlockRequest(player: Player, kind: string, id: string)
-	-- 1. Parcelle possédée et argent disponible. Aucune recette ni employé de l'ancien jeu
-	--    n'est achetable sur un chantier : la cuisine et la boutique viendront avec le four.
+	-- 1. Parcelle possédée et argent disponible. Sur un terrain vide (startup), recettes et
+	--    employés dépendent des équipements réellement construits : le Chef cuit au four, le
+	--    service (recettes, Serveur, Pourboires) exige four + comptoir + présentoir.
 	local data = GameState.plotsByPlayer[player]
-	if not data or data.plotKind ~= "legacy" then
+	if not data then
 		return
 	end
 	local money = GameState.moneyByPlayer[player]
@@ -408,6 +432,17 @@ local function handleUnlockRequest(player: Player, kind: string, id: string)
 	-- 2. Le joueur doit rester près de sa parcelle pour acheter.
 	if not GameState.isPlayerNear(player, data.center, ServerConfig.MAX_UPGRADE_DISTANCE) then
 		return
+	end
+
+	if data.plotKind == "startup" then
+		local owned = GameState.getConstructions(player)
+		local gate = if kind == "recipe"
+			then ConstructionSlotRules.checkRecipe(id, owned)
+			elseif kind == "employee" then ConstructionSlotRules.checkEmployee(id, owned)
+			else "unknown"
+		if gate ~= nil then
+			return
+		end
 	end
 
 	if kind == "recipe" then

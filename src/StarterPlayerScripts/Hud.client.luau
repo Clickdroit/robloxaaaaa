@@ -38,6 +38,7 @@ local RetentionController = require(Controllers:WaitForChild("RetentionControlle
 local ShopController = require(Controllers:WaitForChild("ShopController"))
 local NpcController = require(Controllers:WaitForChild("NpcController"))
 local OvenFlameController = require(Controllers:WaitForChild("OvenFlameController"))
+local ConstructionHologramController = require(Controllers:WaitForChild("ConstructionHologramController"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
@@ -85,6 +86,8 @@ OnboardingController.init({
 NpcController.init()
 -- Flammes des fours : vacillement local de la lumière du feu (purement visuel).
 OvenFlameController.init()
+-- Aperçu holographique des emplacements de construction (purement visuel, un seul à la fois).
+ConstructionHologramController.init()
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")
@@ -171,7 +174,7 @@ local function showMoneyPopup(delta: number)
 
 	local isGain = delta > 0
 	local prefix = if isGain then "+" else "−"
-	popupLabel.Text = string.format("%s%s €", prefix, Config.formatMoney(math.abs(delta)))
+	popupLabel.Text = string.format("%s%s", prefix, Config.formatMoney(math.abs(delta)))
 	popupLabel.TextColor3 = if isGain then COLOR_POPUP_GAIN else COLOR_POPUP_SPEND
 	popupLabel.TextTransparency = 0
 	popupLabel.TextStrokeTransparency = 0.6
@@ -201,7 +204,7 @@ end
 -- Affiche l'argent du joueur.
 local function refreshMoney()
 	local current = money.Value
-	moneyLabel.Text = Config.formatMoney(current) .. " €"
+	moneyLabel.Text = Config.formatMoney(current) .. ""
 
 	if lastMoney ~= nil then
 		local delta = current - lastMoney
@@ -249,7 +252,7 @@ local function updateUpgradeButton(info: UpgradeInfo, available: number)
 		setButtonLook(button, false)
 	else
 		button.Text = string.format(
-			"%s niv. %d → %d · %s €",
+			"%s niv. %d → %d · %s",
 			info.label,
 			info.level,
 			info.level + 1,
@@ -284,10 +287,10 @@ local function refreshOven()
 
 	if rawLevel == 0 then
 		if player:GetAttribute("StartupActive") == true then
-			-- Parcelle en chantier : pas encore de four ni de boutique, on affiche le contrat en cours.
+			-- Terrain vide : pas encore de service ouvert, on affiche la consigne de démarrage.
 			local text = player:GetAttribute("StartupText")
-			readyLabel.Text = if typeof(text) == "string" then text else "Chantier en cours…"
-			setAllButtons("Chantier…")
+			readyLabel.Text = if typeof(text) == "string" then text else "Terrain vide…"
+			setAllButtons("Terrain vide…")
 			return
 		end
 		-- Toutes les parcelles sont prises : le joueur attend son tour.
@@ -373,10 +376,10 @@ local function refreshOven()
 	local examplePriceText = Config.formatMoney(Config.getOrderPrice(exampleOrder, ovenLevel))
 
 	if isCompact then
-		readyLabel.Text = string.format("%d/%d · %d en attente · %s €", ready, capacity, pending, examplePriceText)
+		readyLabel.Text = string.format("%d/%d · %d en attente · %s", ready, capacity, pending, examplePriceText)
 	else
 		readyLabel.Text = string.format(
-			"Pizzas prêtes : %d/%d · en attente : %d\n%s : %s · %s €",
+			"Pizzas prêtes : %d/%d · en attente : %d\n%s : %s · %s",
 			ready,
 			capacity,
 			pending,
@@ -605,7 +608,7 @@ local function onUpgradeClicked(id: string, button: TextButton)
 		local missing = math.max(0, status.price - money.Value)
 		if missing > 0 then
 			NotificationController.show(
-				string.format("Pas assez d'argent : il manque %s €", Config.formatMoney(missing)),
+				string.format("Pas assez d'argent : il manque %s", Config.formatMoney(missing)),
 				"error"
 			)
 		else
