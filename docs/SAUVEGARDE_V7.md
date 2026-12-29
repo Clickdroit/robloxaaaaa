@@ -264,6 +264,15 @@ comme identiques.
   (achats des constructions, poste du Chef, sauvegarde immédiate, reconstruction des éléments
   possédés sans doublon) ; les règles et les prix des boutons sont dans `ConstructionRules`
   (module serveur pur).
+- **construction progressive** (`ConstructionProgression`, module serveur pur, et
+  `ConstructionAnimator`, rendu serveur) : aucune nouvelle donnée sauvegardée, le schéma reste
+  v7 (`v7.schema = 1`). La possession, le contrat et la récompense sont validés dans le même instant que l'achat,
+  puis la sauvegarde immédiate est terminée avant le démarrage de l'animation ; l'état visuel
+  (étape en cours, pièces visibles) n'est jamais persisté et n'a aucune valeur pour la
+  progression. Une animation
+  interrompue ou en erreur est remplacée par l'état final exact des pièces ; à la reconnexion,
+  `ensureOwned` reconstruit directement l'état final sans rejouer d'animation et sans doublon.
+  `PlotService.destroyPlotRuntime` libère les animations de la parcelle avant sa destruction.
 
 ---
 
@@ -271,7 +280,7 @@ comme identiques.
 
 ~~~bash
 rokit install                       # installe rojo, selene, stylua, luau-lsp, lune (rokit.toml)
-lune run tests/run.luau             # 66 tests hors Studio
+lune run tests/run.luau             # 95 tests hors Studio
 rojo build default.project.json -o PizzeriaTycoon.rbxlx
 selene src/ && selene tests/
 stylua --check src/                 # + les fichiers de tests
@@ -301,7 +310,7 @@ Les tests couvrent :
   la copie, fiche invalide (copie brute intégrale, fiche nettoyée) ;
 - **interface de construction** (6 tests) : registres isolés et partagé, doublons, identifiants
   inconnus, constructeur absent, configuration ;
-- **chantier de départ** (16 tests) : nouveau joueur (0 €, aucun contrat, contrat `clear_lot`
+- **chantier de départ** (17 tests) : nouveau joueur (0 €, aucun contrat, contrat `clear_lot`
   actif), repères dans n'importe quel ordre et une seule fois, index invalides et contrats non
   actifs ignorés, `trace_slab`, fondation offerte seulement pendant `first_stone`, ordre strict
   des contrats, conditions `requires` (constructions, employé, recette), chaîne complète
@@ -309,22 +318,43 @@ Les tests couvrent :
   récompense ni repères, réparation d'un état interrompu, trous sans double récompense,
   sauvegarde v7 des repères (valides conservés, invalides retirés, ancien format sans `spots`,
   `legacy` vidé), `split`/`normalizeSaveData`/`samePlayerData`, reconnexion en plein contrat
-  (2 gravats sur 4 puis 1 piquet sur 3) et copie d'état.
+  (2 gravats sur 4 puis 1 piquet sur 3) et copie d'état ;
+- **boutons de construction** (13 tests) : catalogue et prix serveur, achat valide et refusé
+  (argent, déjà possédée, prérequis, progression), gardes serveur (propriétaire, parcelle,
+  legacy, distance, anti-spam), double interaction sans double débit, Chef niveau 1 offert
+  uniquement pendant `open_service`, constructions optionnelles jamais proposées, sauvegarde
+  et reconnexion, reconstruction sans doublon, compatibilité legacy, chaîne complète à 50 € ;
+- **construction progressive** (15 tests) : plans ordonnés et courts (2 à 3 étapes, ≤ 2 s),
+  pièces majeures à l'étape attendue et repli sur l'étape finale, plan de révélation adapté au
+  modèle, achat qui atteint son état final, ordre et horaires des étapes avec pièces visibles
+  à chaque étape, achat unique et déroulé finalisé jamais rejoué, animation interrompue sans
+  perte de possession ni de sauvegarde, reconnexion sans animation, reconstruction sans doublon
+  après rafraîchissements ou nouvel achat, isolation des parcelles entre joueurs, interactions
+  répétées ou presque simultanées sans double débit ni double animation, legacy et schéma v7
+  inchangés (aucune nouvelle clé sauvegardée), économie et contrats intacts (160 € de
+  récompenses, 110 € dépensés, solde 50 €), erreurs et interruptions sans blocage de la
+  progression (solde final 50 €), états terminaux idempotents.
 
 ### Ce qui reste à tester dans Roblox Studio (non exécutable hors Studio)
 
-Les tests Lune valident la logique pure (`SaveSchema`, catalogue, contrats, registre) et
-l'orchestration des étapes 2 et 3 de la migration (`SaveMigration` sur un stockage en mémoire
-qui imite `UpdateAsync` : copie jamais écrasée, copie corrompue, pannes et réponses perdues,
-verrou perdu). Les vrais modules purs `Economy`, `Employees`, `Constructions`, `Startup` et
-`SaveSchema` sont chargés ; les limites de `Config/Prestige`, `Config/Reviews` et `ServerConfig`
-sont recopiées dans `tests/fixtures.luau` (une dérive de ces bornes ne ferait échouer aucun test).
+Les tests Lune valident la logique pure (`SaveSchema`, catalogue, contrats, registre,
+`ConstructionProgression`) et l'orchestration des étapes 2 et 3 de la migration
+(`SaveMigration` sur un stockage en mémoire qui imite `UpdateAsync` : copie jamais écrasée,
+copie corrompue, pannes et réponses perdues, verrou perdu). La construction progressive est
+simulée avec les vrais modules purs (`ConstructionProgression`, `ConstructionRules`,
+`StartupRules`, `SaveSchema`) et des hooks/pièces factices : les tests ne remplacent pas le
+rendu réel de `ConstructionAnimator` (TweenService, poussière, réplication). Les vrais modules
+purs `Economy`, `Employees`, `Constructions`, `Startup`, `SaveSchema` et `ConstructionProgression`
+sont chargés ; les limites de `Config/Prestige`, `Config/Reviews` et `ServerConfig` sont
+recopiées dans `tests/fixtures.luau` (une dérive de ces bornes ne ferait échouer aucun test).
 Restent propres à Roblox Studio : le rendu du chantier (sol nu, gravats, piquets, panneau,
-invitations `ProximityPrompt`, aperçu et construction de la fondation), le HUD et le guide en
-jeu, l'étape 1 de `PlayerStore.load` (pose du verrou, reprise d'une session de ce serveur,
-attente bornée), le câblage des motifs d'échec dans `EconomyService` (expulsions) et le
-comportement réel de `DataStoreService`. Un test DataStore réel reste à faire dans un **lieu de
-test publié** avec « Enable Studio Access to API Services » :
+invitations `ProximityPrompt`), le rendu réel de la construction progressive (fondu des pièces
+étape par étape, absence de flash du bâtiment complet, poussière discrète, rétablissement des
+lumières/particules du four), le HUD et le guide en jeu, l'étape 1 de `PlayerStore.load` (pose
+du verrou, reprise d'une session de ce serveur, attente bornée), le câblage des motifs d'échec
+dans `EconomyService` (expulsions) et le comportement réel de `DataStoreService`. Un test
+DataStore réel reste à faire dans un **lieu de test publié** avec « Enable Studio Access to
+API Services » :
 
 1. Nouveau joueur : 0 €, aucune construction ; recharger → fiche v7 `{ data, v7, lock }` correcte.
 2. Ancien joueur (fiche v6 fabriquée dans le lieu de test) : chargement → `Player_<UserId>_v6_backup`
@@ -337,3 +367,13 @@ test publié** avec « Enable Studio Access to API Services » :
 7. Fiche v7 non `legacy` d'une ancienne partie (argent, améliorations, employés, chiffre
 d'affaires, Prestige) : chargement → `legacy = true`, contrats validés, constructions
 historiques, aucun euro ajouté, fiche réécrite en schéma 1.
+8. Achat d'une construction (fondation, murs, four, comptoir, présentoir) : les pièces
+   apparaissent dans l'ordre prévu en environ 1 s, le modèle complet n'est jamais visible
+   avant l'animation, la poussière est discrète et les flammes/lumières du four fonctionnent
+   après l'animation.
+9. Départ du joueur ou arrêt du serveur pendant l'animation, puis reconnexion : la
+   construction est présente et complète, aucun doublon, aucune nouvelle animation, le
+   contrat et l'argent correspondent à l'achat.
+10. Deux joueurs sur deux parcelles : l'animation de l'un ne touche pas la parcelle de
+    l'autre ; une interaction répétée sur un bouton ne produit ni double achat ni seconde
+    animation.

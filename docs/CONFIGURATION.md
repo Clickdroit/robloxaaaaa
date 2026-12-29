@@ -60,6 +60,18 @@ Quelques valeurs modifiables (Config = partagé, ServerConfig = serveur) :
 
 Les réglages `CUSTOMER_*`, `VIP_CHANCE`, `VIP_PAY_MULTIPLIER`, `VIP_TIP_MULTIPLIER`, `ORDER_MAX_TIP`, `ORDER_TIP_RATE`, `MANUAL_FAST_*`, `HOT_PIZZA_*`, `EARLY_*`, `Events`, `GAMEPASSES`, `DEVELOPER_PRODUCTS`, `RUSH_HOUR`, `QUESTS`, `Ambiance`, `DAILY_MISSED_SECONDS`, `REVIEW_*`, `LEADERBOARD_*` et les seuils anti-triche (`MAX_UPGRADE_DISTANCE`, `OVEN_INTERACT_DISTANCE`, `SERVE_DISTANCE`, `STARTUP_INTERACT_DISTANCE`, `CONSTRUCTION_INTERACT_DISTANCE`, délais anti-spam dont `STARTUP_ACTION_COOLDOWN` et `CONSTRUCTION_ACTION_COOLDOWN`, plafonds de Prestige et d'avis) sont lus via `ServerConfig` (dossier `src/ServerStorage/ServerConfig/`), jamais envoyés au client. Les formats `formatStars` et `shortenName` sont aussi dans `ServerConfig`.
 
-`Constructions.luau`, `Startup.luau`, `StartupRules.luau`, `ConstructionRules.luau`, `SaveSchema.luau`, `SaveMigration.luau` et `ConstructionBuilder.luau` sont des modules purs (aucune API Roblox) : leurs valeurs sont vérifiées par les tests Lune (`lune run tests/run.luau`, voir [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md)).
+**Construction progressive (PR4).** Les étapes visuelles et leurs durées sont des constantes serveur de `src/ServerScriptService/ConstructionProgression.luau` (module pur, non partagé avec le client, non modifiable par le joueur) :
+
+| Construction | Étapes (heure de début, durée du fondu) | Durée totale |
+| --- | --- | ---: |
+| **Fondation** | Terrain préparé (0 s, 0,25 s) → Fondation terminée (0,35 s, 0,35 s) | 0,70 s |
+| **Murs** | Mur du fond (0 s, 0,25 s) → Murs latéraux (0,35 s, 0,30 s) → Façade et entrée (0,75 s, 0,35 s) | 1,10 s |
+| **Four** | Emplacement préparé (0 s, 0,25 s) → Structure du four (0,35 s, 0,35 s) → Four terminé (0,80 s, 0,35 s) | 1,15 s |
+| **Comptoir** | Structure (0 s, 0,25 s) → Plan de travail (0,35 s, 0,30 s) → Finitions et accessoires (0,75 s, 0,35 s) | 1,10 s |
+| **Présentoir** | Structure (0 s, 0,25 s) → Vitrine (0,35 s, 0,30 s) → Présentation (0,75 s, 0,35 s) | 1,10 s |
+
+La durée totale maximale acceptée est `ConstructionProgression.MAX_TOTAL_DURATION = 2` secondes. Les noms des pièces révélées à chaque étape correspondent aux modèles de `PlotBuilder` (`Foundation` et `Constructions/Walls`, `Oven`, `Counter`, `Display`) : une pièce ajoutée plus tard et non listée apparaît automatiquement à l'étape finale. Les durées de fondu, la poussière de chantier (`ConstructionAnimator`) et le nombre de particules ne sont pas réglables par le client ; modifier ces valeurs ne change ni les prix, ni les contrats, ni la sauvegarde.
+
+`Constructions.luau`, `Startup.luau`, `StartupRules.luau`, `ConstructionRules.luau`, `ConstructionProgression.luau`, `SaveSchema.luau`, `SaveMigration.luau` et `ConstructionBuilder.luau` sont des modules purs (aucune API Roblox) : leurs valeurs sont vérifiées par les tests Lune (`lune run tests/run.luau`, voir [SAUVEGARDE_V7.md](SAUVEGARDE_V7.md)).
 
 Les identifiants des sons ne sont pas dans `Config/` : ils sont regroupés dans **`src/StarterPlayerScripts/Controllers/AudioController.luau`** (table `SOUNDS` : `click`, `cashRegister`, `ovenDing`, `upgrade`, `error`, avec identifiant et volume). Pour désactiver un son, laissez son identifiant vide. Les identifiants audio Roblox doivent respecter le format **rbxassetid://...**.
