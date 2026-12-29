@@ -26,6 +26,10 @@ local specs: { { name: string, run: Spec } } = {
 		name = "Construction progressive : étapes, interruptions et reconstruction",
 		run = require("./progression_spec"),
 	},
+	{
+		name = "Nouvelle ville : grille 2x4, périmètre et sélection des terrains",
+		run = require("./city_world_spec"),
+	},
 }
 
 local totalPassed = 0
