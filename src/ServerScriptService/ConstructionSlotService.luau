@@ -8,8 +8,9 @@
 	- pose sur la parcelle les disques lumineux des emplacements non débloqués (SlotPads),
 	  avec leurs attributs (identifiant, nom, prix serveur, texte de prix, information) ;
 	- reçoit les demandes de déblocage du client (RequestSlotUnlock) : un identifiant
-	  d'emplacement seulement, validé (catalogue, propriétaire, distance serveur au centre de
-	  l'emplacement) puis transmis à ConstructionService.unlockSlot qui applique toutes les
+	  d'emplacement seulement, validé (catalogue, propriétaire, distance serveur horizontale
+	  et verticale par rapport à l'emplacement) puis transmis à ConstructionService.unlockSlot
+	  qui applique toutes les
 	  règles (achat unique, prérequis, Prestige, solde, prix serveur).
 
 	Le client ne peut ni fixer un prix ni débloquer quoi que ce soit : il demande, le serveur

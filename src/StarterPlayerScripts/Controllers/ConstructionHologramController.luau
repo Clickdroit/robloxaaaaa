@@ -365,7 +365,16 @@ local function refresh(now: number)
 		return
 	end
 	local pads = readPads(plotModel)
-	local evaluation = HologramRules.evaluate(position.X, position.Z, pads, Config.ConstructionSlots.DETECT_RANGE)
+	-- La hauteur est vérifiée par le même prédicat pur que le serveur : l'emplacement n'est
+	-- « à débloquer » que si le joueur est dessus, debout sur le sol (pas sur le toit).
+	local evaluation = HologramRules.evaluate(
+		position.X,
+		position.Z,
+		pads,
+		Config.ConstructionSlots.DETECT_RANGE,
+		position.Y,
+		Config.ConstructionSlots.isWithinVerticalTolerance
+	)
 	local visible = evaluation.visible
 	if visible == nil then
 		clearHologram()
@@ -389,11 +398,8 @@ local function refresh(now: number)
 	-- sur le sol, pas sur le toit). Le client envoie seulement l'identifiant (jamais de prix)
 	-- avec un délai local par emplacement ; le serveur revérifie tout (propriétaire,
 	-- distance horizontale et verticale, prérequis, Prestige, solde).
-	local verticalOk = if visible.floorY ~= nil
-		then Config.ConstructionSlots.isWithinVerticalTolerance(position.Y, visible.floorY :: number)
-		else true
 	local unlocking = evaluation.unlocking
-	if unlocking ~= nil and verticalOk and tostring(unlocking.id) == visibleId then
+	if unlocking ~= nil and tostring(unlocking.id) == visibleId then
 		local lastRequest = lastRequestAt[visibleId]
 		if lastRequest == nil or now - lastRequest >= REQUEST_COOLDOWN then
 			lastRequestAt[visibleId] = now

@@ -148,11 +148,50 @@ return function(h)
 		local outside = HologramRules.evaluate(slot.x + slot.radius + 0.2, slot.z, pads, Slots.DETECT_RANGE)
 		Assert.equal(outside.visible.id, "foundation")
 		Assert.isNil(outside.unlocking)
-		-- La sélection horizontale ne dépend pas de la hauteur : le contrôle de hauteur
-		-- (debout sur le sol, pas sur le toit) est appliqué séparément par
-		-- ConstructionSlots.isWithinVerticalTolerance, testé dans construction_spec.
 		local onPad = { id = "oven", x = 0, floorY = 0.4, z = 0, radius = 2, price = 0 }
 		Assert.truthy(HologramRules.isOnPad(0.5, -0.5, onPad))
+		-- Contrôle de hauteur (même prédicat pur que le serveur) : debout accepté, toit refusé.
+		local standingY = 0.4 + Slots.CHARACTER_ROOT_HEIGHT
+		Assert.truthy(HologramRules.isOnPad(0, 0, onPad, standingY, Slots.isWithinVerticalTolerance))
+		Assert.truthy(HologramRules.isOnPad(0.5, -0.5, onPad, standingY + 1.5, Slots.isWithinVerticalTolerance))
+		Assert.falsy(HologramRules.isOnPad(0, 0, onPad, standingY + 10, Slots.isWithinVerticalTolerance))
+		-- Bornes exactes de la marge verticale (0,5 et 5,5 studs au-dessus du sol).
+		local minOffset = Slots.CHARACTER_ROOT_HEIGHT - Slots.VERTICAL_TOLERANCE
+		local maxOffset = Slots.CHARACTER_ROOT_HEIGHT + Slots.VERTICAL_TOLERANCE
+		Assert.truthy(Slots.isWithinVerticalTolerance(0.4 + minOffset, 0.4))
+		Assert.truthy(Slots.isWithinVerticalTolerance(0.4 + maxOffset, 0.4))
+		Assert.falsy(Slots.isWithinVerticalTolerance(0.4 + minOffset - 0.01, 0.4))
+		Assert.falsy(Slots.isWithinVerticalTolerance(0.4 + maxOffset + 0.01, 0.4))
+		-- L'évaluation complète ne demande le déblocage que si la hauteur est valide.
+		local foundationSlot = Slots.get("foundation") :: any
+		local standing = HologramRules.evaluate(
+			foundationSlot.x,
+			foundationSlot.z,
+			pads,
+			Slots.DETECT_RANGE,
+			standingY,
+			Slots.isWithinVerticalTolerance
+		)
+		Assert.equal(standing.unlocking.id, "foundation")
+		local roof = HologramRules.evaluate(
+			foundationSlot.x,
+			foundationSlot.z,
+			pads,
+			Slots.DETECT_RANGE,
+			standingY + 10,
+			Slots.isWithinVerticalTolerance
+		)
+		Assert.equal(roof.visible.id, "foundation")
+		Assert.isNil(roof.unlocking, "déblocage refusé depuis le toit")
+		local below = HologramRules.evaluate(
+			foundationSlot.x,
+			foundationSlot.z,
+			pads,
+			Slots.DETECT_RANGE,
+			0.4 + minOffset - 0.01,
+			Slots.isWithinVerticalTolerance
+		)
+		Assert.isNil(below.unlocking, "déblocage refusé sous la borne basse")
 		-- Aucun emplacement : rien à afficher.
 		Assert.isNil(HologramRules.evaluate(0, 0, {}, Slots.DETECT_RANGE).visible)
 		Assert.isNil(HologramRules.evaluate(0, 0, {}, Slots.DETECT_RANGE).unlocking)

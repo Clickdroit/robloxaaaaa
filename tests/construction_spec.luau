@@ -133,6 +133,16 @@ return function(h)
 		Assert.truthy(Slots.isWithinVerticalTolerance(floorSlab + rootHeight + 1.5, floorSlab))
 		Assert.falsy(Slots.isWithinVerticalTolerance(floorSlab + rootHeight + 10, floorSlab))
 		Assert.falsy(Slots.isWithinVerticalTolerance(floorGround - 1, floorGround))
+		-- Bornes exactes verrouillées : 0,5 et 5,5 studs au-dessus du sol sont acceptés,
+		-- juste au-delà est refusé.
+		local minOffset = rootHeight - Slots.VERTICAL_TOLERANCE
+		local maxOffset = rootHeight + Slots.VERTICAL_TOLERANCE
+		Assert.equal(minOffset, 0.5)
+		Assert.equal(maxOffset, 5.5)
+		Assert.truthy(Slots.isWithinVerticalTolerance(floorSlab + minOffset, floorSlab))
+		Assert.falsy(Slots.isWithinVerticalTolerance(floorSlab + minOffset - 0.01, floorSlab))
+		Assert.truthy(Slots.isWithinVerticalTolerance(floorSlab + maxOffset, floorSlab))
+		Assert.falsy(Slots.isWithinVerticalTolerance(floorSlab + maxOffset + 0.01, floorSlab))
 		-- Valeurs invalides : jamais acceptées.
 		Assert.falsy(Slots.isWithinVerticalTolerance(0 / 0, floorGround))
 		Assert.falsy(Slots.isWithinVerticalTolerance(floorGround + rootHeight, 0 / 0))
@@ -144,6 +154,11 @@ return function(h)
 		Assert.equal(slabFloor, floorSlab)
 		local standingY = slabFloor + rootHeight
 		Assert.truthy(Slots.isWithinReach(ovenSlot.x, standingY, ovenSlot.z, ovenSlot, center, true))
+		-- Bornes exactes sur la dalle : 0,5 et 5,5 studs acceptés, juste au-delà refusé.
+		Assert.truthy(Slots.isWithinReach(ovenSlot.x, slabFloor + minOffset, ovenSlot.z, ovenSlot, center, true))
+		Assert.falsy(Slots.isWithinReach(ovenSlot.x, slabFloor + minOffset - 0.01, ovenSlot.z, ovenSlot, center, true))
+		Assert.truthy(Slots.isWithinReach(ovenSlot.x, slabFloor + maxOffset, ovenSlot.z, ovenSlot, center, true))
+		Assert.falsy(Slots.isWithinReach(ovenSlot.x, slabFloor + maxOffset + 0.01, ovenSlot.z, ovenSlot, center, true))
 		-- Debout sur le toit (même x/z, hauteur très supérieure) : refusé.
 		Assert.falsy(Slots.isWithinReach(ovenSlot.x, standingY + 10, ovenSlot.z, ovenSlot, center, true))
 		-- Hors du rayon horizontal, même à la bonne hauteur : refusé.
@@ -153,6 +168,30 @@ return function(h)
 		-- Sans fondation, le sol de terre est utilisé (racine à 3,4 studs).
 		Assert.truthy(Slots.isWithinReach(ovenSlot.x, floorGround + rootHeight, ovenSlot.z, ovenSlot, center, false))
 		Assert.falsy(Slots.isWithinReach(ovenSlot.x, floorGround + rootHeight + 6, ovenSlot.z, ovenSlot, center, false))
+		-- Emplacement hors dalle (fondation) : le sol de terre reste utilisé même si la dalle
+		-- existe. À la borne basse de la terre (0,9), la dalle (0,7) refuserait ce joueur.
+		local foundationSlot = Slots.get("foundation") :: any
+		Assert.equal(Slots.getFloorY(foundationSlot.x, foundationSlot.z, true), floorGround)
+		Assert.truthy(
+			Slots.isWithinReach(
+				foundationSlot.x,
+				floorGround + minOffset,
+				foundationSlot.z,
+				foundationSlot,
+				center,
+				true
+			)
+		)
+		Assert.falsy(
+			Slots.isWithinReach(
+				foundationSlot.x,
+				floorGround + minOffset - 0.01,
+				foundationSlot.z,
+				foundationSlot,
+				center,
+				true
+			)
+		)
 		-- Parcelle décalée dans le monde : la hauteur du centre de la parcelle compte.
 		local shifted = { x = 10, y = 5, z = -3 }
 		local worldFloor = shifted.y + slabFloor

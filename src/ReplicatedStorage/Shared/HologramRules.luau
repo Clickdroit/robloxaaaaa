@@ -3,7 +3,8 @@
 	HologramRules (module partagé, pur Luau : aucune API Roblox)
 	Règles de la prévisualisation holographique des emplacements de construction :
 	- sélection de l'emplacement le plus proche dans la zone de détection (un seul à la fois) ;
-	- détection du joueur debout sur un emplacement (demande de déblocage) ;
+	- détection du joueur debout sur un emplacement (demande de déblocage) : rayon de
+	  marche horizontal et, si fourni, prédicat de hauteur partagé avec le serveur ;
 	- texte de prix sans symbole monétaire (« GRATUIT » si le prix est nul, sinon le montant
 	  avec un espace tous les trois chiffres, ex. « 1 500 »).
 
@@ -29,6 +30,10 @@ export type Evaluation = {
 	unlocking: Pad?, -- emplacement sur lequel le joueur se tient (déblocage à demander)
 }
 
+-- Prédicat de hauteur fourni par l'appelant (Config.ConstructionSlots.isWithinVerticalTolerance) :
+-- (hauteur du HumanoidRootPart, hauteur du sol sous l'emplacement) -> debout à la bonne hauteur.
+export type HeightCheck = (rootY: number, floorY: number) -> boolean
+
 local HologramRules = {}
 
 -- Distance horizontale entre deux points (x, z).
@@ -52,7 +57,8 @@ end
 
 -- Emplacement le plus proche du joueur dans la zone de détection, ou nil si aucun.
 -- Les distances sont horizontales : l'aperçu reste visible depuis la dalle comme depuis la
--- terre. Le contrôle de hauteur ne s'applique qu'au déblocage effectif (ConstructionSlots).
+-- terre. Le contrôle de hauteur ne s'applique qu'au déblocage effectif, via le prédicat
+-- HeightCheck fourni à isOnPad/evaluate.
 function HologramRules.findNearest(x: number, z: number, pads: { Pad }, detectRange: number): Pad?
 	local best: Pad? = nil
 	local bestDistance = detectRange
@@ -66,17 +72,34 @@ function HologramRules.findNearest(x: number, z: number, pads: { Pad }, detectRa
 	return best
 end
 
--- Vrai si le joueur est horizontalement sur l'emplacement (rayon de marche).
-function HologramRules.isOnPad(x: number, z: number, pad: Pad): boolean
-	return horizontalDistance(x, z, pad.x, pad.z) <= pad.radius
+-- Vrai si le joueur est sur l'emplacement : dans le rayon de marche horizontal et, si la
+-- hauteur du root (rootY), le prédicat de hauteur et la hauteur du sol (pad.floorY) sont
+-- fournis, à la bonne hauteur (debout sur le sol, pas sur le toit). Sans ces arguments,
+-- seul le critère horizontal est contrôlé.
+function HologramRules.isOnPad(x: number, z: number, pad: Pad, rootY: number?, isAtHeight: HeightCheck?): boolean
+	if horizontalDistance(x, z, pad.x, pad.z) > pad.radius then
+		return false
+	end
+	if rootY ~= nil and isAtHeight ~= nil and pad.floorY ~= nil then
+		return isAtHeight(rootY, pad.floorY)
+	end
+	return true
 end
 
 -- Évalue l'état d'affichage : un seul hologramme visible (l'emplacement le plus proche dans
--- la zone de détection) et l'emplacement à débloquer si le joueur marche dessus.
-function HologramRules.evaluate(x: number, z: number, pads: { Pad }, detectRange: number): Evaluation
+-- la zone de détection) et l'emplacement à débloquer si le joueur marche dessus (et, si
+-- fournis, est à la bonne hauteur).
+function HologramRules.evaluate(
+	x: number,
+	z: number,
+	pads: { Pad },
+	detectRange: number,
+	rootY: number?,
+	isAtHeight: HeightCheck?
+): Evaluation
 	local visible = HologramRules.findNearest(x, z, pads, detectRange)
 	local unlocking: Pad? = nil
-	if visible ~= nil and HologramRules.isOnPad(x, z, visible) then
+	if visible ~= nil and HologramRules.isOnPad(x, z, visible, rootY, isAtHeight) then
 		unlocking = visible
 	end
 	return { visible = visible, unlocking = unlocking }
