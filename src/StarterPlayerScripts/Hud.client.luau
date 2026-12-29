@@ -39,6 +39,7 @@ local ShopController = require(Controllers:WaitForChild("ShopController"))
 local NpcController = require(Controllers:WaitForChild("NpcController"))
 local OvenFlameController = require(Controllers:WaitForChild("OvenFlameController"))
 local ConstructionHologramController = require(Controllers:WaitForChild("ConstructionHologramController"))
+local PlotSelectionController = require(Controllers:WaitForChild("PlotSelectionController"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
@@ -88,6 +89,8 @@ NpcController.init()
 OvenFlameController.init()
 -- Aperçu holographique des emplacements de construction (purement visuel, un seul à la fois).
 ConstructionHologramController.init()
+-- Sélection du terrain en grille 2x4 à l'arrivée du joueur.
+PlotSelectionController.init(hud)
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")

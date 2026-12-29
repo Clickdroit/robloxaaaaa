@@ -57,6 +57,7 @@ export type StartupState = Startup.StartupState
 -- Parcelles (PlotLayout)
 ------------------------------------------------------------------------------
 
+Config.PlotLayout = PlotLayout
 Config.MAX_PLOTS = PlotLayout.MAX_PLOTS
 Config.PLOT_SPACING = PlotLayout.PLOT_SPACING
 Config.PLOT_SIZE = PlotLayout.PLOT_SIZE

@@ -85,7 +85,9 @@
           "RequestPrestige": { "$className": "RemoteEvent" },
           "RequestPrestigePerk": { "$className": "RemoteEvent" },
           "PrestigeUpdate": { "$className": "RemoteEvent" },
-          "PrestigeCelebration": { "$className": "RemoteEvent" }
+          "PrestigeCelebration": { "$className": "RemoteEvent" },
+          "PlotSelectionState": { "$className": "RemoteEvent" },
+          "RequestPlotSelect": { "$className": "RemoteEvent" }
         }
       }
     },
@@ -125,6 +127,7 @@
       "SaveService": { "$path": "src/ServerScriptService/SaveService.luau" },
       "EconomyService": { "$path": "src/ServerScriptService/EconomyService.luau" },
       "PlotService": { "$path": "src/ServerScriptService/PlotService.luau" },
+      "PlotSelectionRules": { "$path": "src/ServerScriptService/PlotSelectionRules.luau" },
       "PrestigeService": { "$path": "src/ServerScriptService/PrestigeService.luau" },
       "PlayerService": { "$path": "src/ServerScriptService/PlayerService.luau" }
     },
