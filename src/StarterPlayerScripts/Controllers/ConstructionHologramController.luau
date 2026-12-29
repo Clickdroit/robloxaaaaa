@@ -332,12 +332,13 @@ local function readPads(plotModel: Model): { HologramRules.Pad }
 				local nameRaw = child:GetAttribute("Name")
 				local infoRaw = child:GetAttribute("Info")
 				local centerRaw = child:GetAttribute("PlotCenter")
+				local floorRaw = child:GetAttribute("FloorY")
 				local position = child.Position
 				table.insert(pads, {
 					id = slotId,
 					x = position.X,
-					y = position.Y,
 					z = position.Z,
+					floorY = if typeof(floorRaw) == "number" then floorRaw else position.Y,
 					radius = if typeof(radiusRaw) == "number" then radiusRaw else 1.5,
 					price = if typeof(priceRaw) == "number" then priceRaw else nil,
 					name = if type(nameRaw) == "string" then nameRaw else nil,
@@ -384,11 +385,15 @@ local function refresh(now: number)
 		current = built
 	end
 
-	-- Déblocage : le joueur se tient sur l'emplacement affiché. Le client envoie seulement
-	-- l'identifiant (jamais de prix) avec un délai local par emplacement ; le serveur
-	-- revérifie tout (propriétaire, distance, prérequis, Prestige, solde).
+	-- Déblocage : le joueur se tient sur l'emplacement affiché, à la bonne hauteur (debout
+	-- sur le sol, pas sur le toit). Le client envoie seulement l'identifiant (jamais de prix)
+	-- avec un délai local par emplacement ; le serveur revérifie tout (propriétaire,
+	-- distance horizontale et verticale, prérequis, Prestige, solde).
+	local verticalOk = if visible.floorY ~= nil
+		then Config.ConstructionSlots.isWithinVerticalTolerance(position.Y, visible.floorY :: number)
+		else true
 	local unlocking = evaluation.unlocking
-	if unlocking ~= nil and tostring(unlocking.id) == visibleId then
+	if unlocking ~= nil and verticalOk and tostring(unlocking.id) == visibleId then
 		local lastRequest = lastRequestAt[visibleId]
 		if lastRequest == nil or now - lastRequest >= REQUEST_COOLDOWN then
 			lastRequestAt[visibleId] = now

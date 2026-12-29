@@ -15,8 +15,8 @@
 export type Pad = {
 	id: string,
 	x: number, -- position monde du centre de l'emplacement
-	y: number?,
 	z: number,
+	floorY: number?, -- hauteur monde du sol sous l'emplacement (contrôle de hauteur du client)
 	radius: number,
 	price: number?, -- prix serveur (0 ou nil = gratuit)
 	name: string?,
@@ -51,7 +51,8 @@ function HologramRules.formatPrice(price: number?): string
 end
 
 -- Emplacement le plus proche du joueur dans la zone de détection, ou nil si aucun.
--- Les distances sont horizontales (l'altitude de la dalle ou de la terre n'importe pas).
+-- Les distances sont horizontales : l'aperçu reste visible depuis la dalle comme depuis la
+-- terre. Le contrôle de hauteur ne s'applique qu'au déblocage effectif (ConstructionSlots).
 function HologramRules.findNearest(x: number, z: number, pads: { Pad }, detectRange: number): Pad?
 	local best: Pad? = nil
 	local bestDistance = detectRange
@@ -65,7 +66,7 @@ function HologramRules.findNearest(x: number, z: number, pads: { Pad }, detectRa
 	return best
 end
 
--- Vrai si le joueur se tient sur l'emplacement (rayon de marche).
+-- Vrai si le joueur est horizontalement sur l'emplacement (rayon de marche).
 function HologramRules.isOnPad(x: number, z: number, pad: Pad): boolean
 	return horizontalDistance(x, z, pad.x, pad.z) <= pad.radius
 end

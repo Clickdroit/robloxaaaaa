@@ -43,7 +43,7 @@ export type Present = { [string]: boolean }
 export type InteractionGuard = {
 	ownerMatches: boolean, -- le demandeur est propriétaire de cette parcelle
 	plotKind: string, -- type de parcelle ("startup" attendu)
-	nearEnough: boolean, -- distance serveur <= rayon + tolérance
+	nearEnough: boolean, -- distance serveur : rayon + tolérance horizontale ET bonne hauteur
 	cooldownReady: boolean, -- délai anti-spam écoulé
 	legacy: boolean, -- ancien joueur (aucun emplacement de chantier)
 }

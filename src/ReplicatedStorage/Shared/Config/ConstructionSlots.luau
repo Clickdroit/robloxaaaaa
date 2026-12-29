@@ -27,9 +27,19 @@ local ConstructionSlots = {}
 -- Portée horizontale (studs) dans laquelle le client affiche l'hologramme le plus proche.
 ConstructionSlots.DETECT_RANGE = 10
 
--- Tolérance serveur (studs) au-delà du rayon de l'emplacement : le serveur accepte une
--- demande de déblocage si le personnage est à moins de rayon + tolérance du centre.
+-- Tolérance horizontale serveur (studs) au-delà du rayon de l'emplacement : le serveur
+-- accepte une demande de déblocage si le personnage est à moins de rayon + tolérance du
+-- centre (la hauteur est vérifiée séparément, voir VERTICAL_TOLERANCE).
 ConstructionSlots.SERVER_TOLERANCE = 2.5
+
+-- Hauteur typique du HumanoidRootPart au-dessus du sol (studs) : le personnage debout a
+-- son root à environ 3 studs du sol (R6 comme R15).
+ConstructionSlots.CHARACTER_ROOT_HEIGHT = 3.0
+
+-- Marge verticale acceptée autour de cette hauteur (studs) : un joueur debout sur
+-- l'emplacement est accepté, un joueur sur le toit ou en hauteur est refusé. La plage
+-- couvre le sol de terre et la dalle (0,3 stud d'écart) ainsi qu'un petit saut.
+ConstructionSlots.VERTICAL_TOLERANCE = 2.5
 
 -- Délai anti-spam entre deux déblocages acceptés sur une même parcelle (secondes).
 ConstructionSlots.ACTION_COOLDOWN = 0.2
@@ -117,6 +127,39 @@ end
 -- Vrai si le point (x, z) est sur l'emplacement (rayon de marche).
 function ConstructionSlots.isOnSlot(x: number, z: number, slot: SlotDef): boolean
 	return ConstructionSlots.horizontalDistance(x, z, slot) <= slot.radius
+end
+
+-- Vrai si la hauteur du HumanoidRootPart (rootY) correspond à un personnage debout sur le
+-- sol d'hauteur floorY : ni sous le terrain, ni sur le toit ou un meuble. La marge couvre
+-- la hauteur naturelle du root, l'écart terre/dalle et un petit saut.
+function ConstructionSlots.isWithinVerticalTolerance(rootY: number, floorY: number): boolean
+	if rootY ~= rootY or floorY ~= floorY then
+		return false
+	end
+	local offset = rootY - floorY
+	local minOffset = ConstructionSlots.CHARACTER_ROOT_HEIGHT - ConstructionSlots.VERTICAL_TOLERANCE
+	local maxOffset = ConstructionSlots.CHARACTER_ROOT_HEIGHT + ConstructionSlots.VERTICAL_TOLERANCE
+	return offset >= minOffset and offset <= maxOffset
+end
+
+-- Vrai si le personnage (position monde du HumanoidRootPart) peut débloquer l'emplacement :
+-- distance horizontale <= rayon + SERVER_TOLERANCE ET hauteur compatible avec le sol sous
+-- l'emplacement (terre ou dalle). Règle pure utilisée par le serveur et vérifiée par les tests.
+function ConstructionSlots.isWithinReach(
+	x: number,
+	y: number,
+	z: number,
+	slot: SlotDef,
+	center: { x: number, y: number, z: number },
+	foundationBuilt: boolean
+): boolean
+	local dx = x - center.x
+	local dz = z - center.z
+	if ConstructionSlots.horizontalDistance(dx, dz, slot) > slot.radius + ConstructionSlots.SERVER_TOLERANCE then
+		return false
+	end
+	local floorY = center.y + ConstructionSlots.getFloorY(slot.x, slot.z, foundationBuilt)
+	return ConstructionSlots.isWithinVerticalTolerance(y, floorY)
 end
 
 -- Position monde du centre de l'emplacement (x, y au sol, z).

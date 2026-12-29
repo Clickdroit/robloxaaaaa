@@ -95,6 +95,8 @@ return function(h)
 		end
 		Assert.truthy(Slots.DETECT_RANGE >= 6, "portée de détection trop faible")
 		Assert.truthy(Slots.SERVER_TOLERANCE > 0, "tolérance serveur absente")
+		Assert.truthy(Slots.CHARACTER_ROOT_HEIGHT > 0, "hauteur de personnage absente")
+		Assert.truthy(Slots.VERTICAL_TOLERANCE > 0, "tolérance verticale absente")
 		Assert.truthy(Slots.ACTION_COOLDOWN > 0, "anti-spam absent")
 	end)
 
@@ -118,6 +120,62 @@ return function(h)
 		Assert.equal(Slots.horizontalDistance(3, 4, slot), 5)
 		Assert.truthy(Slots.isOnSlot(1.5, 1.0, slot))
 		Assert.falsy(Slots.isOnSlot(2.1, 0, slot))
+	end)
+
+	h:add("emplacements : tolérance verticale, pas de déblocage depuis le toit", function()
+		-- Le personnage debout a son HumanoidRootPart à ~3 studs au-dessus du sol.
+		local rootHeight = Slots.CHARACTER_ROOT_HEIGHT
+		local floorGround = 0.4
+		local floorSlab = 0.7
+		Assert.truthy(Slots.isWithinVerticalTolerance(floorGround + rootHeight, floorGround))
+		Assert.truthy(Slots.isWithinVerticalTolerance(floorSlab + rootHeight, floorSlab))
+		-- Un petit saut reste accepté ; un joueur sur le toit ou sous le terrain est refusé.
+		Assert.truthy(Slots.isWithinVerticalTolerance(floorSlab + rootHeight + 1.5, floorSlab))
+		Assert.falsy(Slots.isWithinVerticalTolerance(floorSlab + rootHeight + 10, floorSlab))
+		Assert.falsy(Slots.isWithinVerticalTolerance(floorGround - 1, floorGround))
+		-- Valeurs invalides : jamais acceptées.
+		Assert.falsy(Slots.isWithinVerticalTolerance(0 / 0, floorGround))
+		Assert.falsy(Slots.isWithinVerticalTolerance(floorGround + rootHeight, 0 / 0))
+
+		-- Règle complète serveur (horizontale + hauteur) sur l'emplacement du four.
+		local ovenSlot = Slots.get("oven") :: any
+		local center = { x = 0, y = 0, z = 0 }
+		local slabFloor = Slots.getFloorY(ovenSlot.x, ovenSlot.z, true)
+		Assert.equal(slabFloor, floorSlab)
+		local standingY = slabFloor + rootHeight
+		Assert.truthy(Slots.isWithinReach(ovenSlot.x, standingY, ovenSlot.z, ovenSlot, center, true))
+		-- Debout sur le toit (même x/z, hauteur très supérieure) : refusé.
+		Assert.falsy(Slots.isWithinReach(ovenSlot.x, standingY + 10, ovenSlot.z, ovenSlot, center, true))
+		-- Hors du rayon horizontal, même à la bonne hauteur : refusé.
+		local edge = ovenSlot.radius + Slots.SERVER_TOLERANCE
+		Assert.truthy(Slots.isWithinReach(ovenSlot.x + edge - 0.05, standingY, ovenSlot.z, ovenSlot, center, true))
+		Assert.falsy(Slots.isWithinReach(ovenSlot.x + edge + 0.05, standingY, ovenSlot.z, ovenSlot, center, true))
+		-- Sans fondation, le sol de terre est utilisé (racine à 3,4 studs).
+		Assert.truthy(Slots.isWithinReach(ovenSlot.x, floorGround + rootHeight, ovenSlot.z, ovenSlot, center, false))
+		Assert.falsy(Slots.isWithinReach(ovenSlot.x, floorGround + rootHeight + 6, ovenSlot.z, ovenSlot, center, false))
+		-- Parcelle décalée dans le monde : la hauteur du centre de la parcelle compte.
+		local shifted = { x = 10, y = 5, z = -3 }
+		local worldFloor = shifted.y + slabFloor
+		Assert.truthy(
+			Slots.isWithinReach(
+				shifted.x + ovenSlot.x,
+				worldFloor + rootHeight,
+				shifted.z + ovenSlot.z,
+				ovenSlot,
+				shifted,
+				true
+			)
+		)
+		Assert.falsy(
+			Slots.isWithinReach(
+				shifted.x + ovenSlot.x,
+				shifted.y + standingY + 10,
+				shifted.z + ovenSlot.z,
+				ovenSlot,
+				shifted,
+				true
+			)
+		)
 	end)
 
 	h:add("emplacements : gardes d'interaction (propriétaire, parcelle, legacy, distance, anti-spam)", function()

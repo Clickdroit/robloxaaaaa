@@ -140,6 +140,8 @@ local function createPad(data: GameState.PlotData, slot: any, def: any, foundati
 	pad:SetAttribute("PriceText", HologramRules.formatPrice(def.price))
 	pad:SetAttribute("Info", def.info)
 	pad:SetAttribute("Radius", slot.radius)
+	-- Hauteur monde du sol sous l'emplacement (le client vérifie la hauteur du joueur avec).
+	pad:SetAttribute("FloorY", pos.y)
 	pad:SetAttribute("PlotCenter", data.center)
 	return pad
 end
@@ -183,12 +185,18 @@ local function onRequest(player: Player, id: string)
 	if position == nil then
 		return
 	end
-	-- Distance horizontale serveur entre le personnage et le centre de l'emplacement :
-	-- le joueur doit marcher sur l'emplacement (rayon + tolérance de validation).
-	local dx = position.X - (data.center.X + slot.x)
-	local dz = position.Z - (data.center.Z + slot.z)
-	local distance = math.sqrt(dx * dx + dz * dz)
-	local nearEnough = distance <= slot.radius + Config.ConstructionSlots.SERVER_TOLERANCE
+	-- Distance serveur (horizontale + hauteur) entre le personnage et l'emplacement : le
+	-- joueur doit marcher sur l'emplacement, pas se tenir sur le toit ou au-dessus.
+	local owned = GameState.getConstructions(data.owner)
+	local foundationBuilt = owned.foundation == true or data.model:FindFirstChild("Foundation") ~= nil
+	local nearEnough = Config.ConstructionSlots.isWithinReach(
+		position.X,
+		position.Y,
+		position.Z,
+		slot,
+		{ x = data.center.X, y = data.center.Y, z = data.center.Z },
+		foundationBuilt
+	)
 	ConstructionService.unlockSlot(data, id, player, nearEnough)
 end
 

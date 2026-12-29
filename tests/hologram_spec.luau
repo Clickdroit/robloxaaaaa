@@ -21,7 +21,7 @@ local function makePad(id: string, x: number, z: number, radius: number, price: 
 		id = id,
 		x = x,
 		z = z,
-		y = 0,
+		floorY = 0.4,
 		radius = radius,
 		price = price,
 		name = if def then def.name else id,
@@ -148,8 +148,10 @@ return function(h)
 		local outside = HologramRules.evaluate(slot.x + slot.radius + 0.2, slot.z, pads, Slots.DETECT_RANGE)
 		Assert.equal(outside.visible.id, "foundation")
 		Assert.isNil(outside.unlocking)
-		-- La distance est horizontale : l'altitude (dalle ou terre) n'empêche pas la détection.
-		local onPad = { id = "oven", x = 0, y = 5, z = 0, radius = 2, price = 0 }
+		-- La sélection horizontale ne dépend pas de la hauteur : le contrôle de hauteur
+		-- (debout sur le sol, pas sur le toit) est appliqué séparément par
+		-- ConstructionSlots.isWithinVerticalTolerance, testé dans construction_spec.
+		local onPad = { id = "oven", x = 0, floorY = 0.4, z = 0, radius = 2, price = 0 }
 		Assert.truthy(HologramRules.isOnPad(0.5, -0.5, onPad))
 		-- Aucun emplacement : rien à afficher.
 		Assert.isNil(HologramRules.evaluate(0, 0, {}, Slots.DETECT_RANGE).visible)

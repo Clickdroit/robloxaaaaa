@@ -8,8 +8,8 @@
 
 	Chaque demande est validée côté serveur, dans cet ordre :
 	- gardes : propriétaire de la parcelle, parcelle « startup », joueur non legacy, distance
-	  serveur (rayon de l'emplacement + tolérance, calculée par ConstructionSlotService) et
-	  anti-spam ;
+	  serveur (rayon + tolérance horizontale et hauteur compatible avec le sol, calculée par
+	  ConstructionSlotService) et anti-spam ;
 	- règles pures ConstructionSlotRules : construction du catalogue, achat unique (jamais
 	  deux fois), prérequis remplis, Prestige minimal, prix lu dans le catalogue serveur et
 	  solde suffisant (un déblocage gratuit ne débite rien) ;
