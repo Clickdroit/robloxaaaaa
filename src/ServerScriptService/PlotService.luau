@@ -8,8 +8,10 @@
 	- terrasse (tables ajoutées lors de l'amélioration) et déplacement du personnage sur la parcelle.
 ]]
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Remotes = Shared:WaitForChild("Remotes")
 local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
@@ -25,6 +27,11 @@ local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
 local ConstructionSlotService = require(script.Parent:WaitForChild("ConstructionSlotService"))
 local RestaurantService = require(script.Parent:WaitForChild("RestaurantService"))
+local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
+local PlotSelectionRules = require(script.Parent:WaitForChild("PlotSelectionRules"))
+
+local PlotSelectionState = Remotes:WaitForChild("PlotSelectionState") :: RemoteEvent
+local RequestPlotSelect = Remotes:WaitForChild("RequestPlotSelect") :: RemoteEvent
 
 local PlotService = {}
 
@@ -32,28 +39,126 @@ local PlotService = {}
 local plotsFolder = workspace:WaitForChild("Plots")
 
 local groundInitialized = false
+local remoteRegistered = false
 
--- Centre de la parcelle pour un emplacement donné.
--- Les parcelles sont alignées sur une ligne, centrées autour de x = 0.
+-- Centre de la parcelle pour un emplacement donné (grille 2x4, façade orientée +Z).
 local function getSlotCenter(slot: number): Vector3
-	local x = (slot - (Config.MAX_PLOTS + 1) / 2) * Config.PLOT_SPACING
-	return Vector3.new(x, 0, 0)
+	local x, y, z = Config.PlotLayout.getSlotCoords(slot)
+	return Vector3.new(x, y, z)
 end
 
--- Si tu augmentes MAX_PLOTS dans Config, le sol est élargi automatiquement.
--- Appelé une seule fois par le bootstrap, avant toute construction de parcelle.
-function PlotService.init()
-	if groundInitialized then
+local function buildSelectionPayload(player: Player, notice: string?)
+	local ownerNamesBySlot: { [number]: string } = {}
+	for owner, data in GameState.plotsByPlayer do
+		ownerNamesBySlot[data.slot] = owner.DisplayName
+	end
+
+	local ownPlot = GameState.plotsByPlayer[player]
+	if ownPlot then
+		return {
+			mode = "assigned",
+			assignedSlot = ownPlot.slot,
+			slots = PlotSelectionRules.buildSlotStates(GameState.usedSlots, ownerNamesBySlot, Config.MAX_PLOTS),
+			queuePosition = 0,
+			queueCount = #GameState.waitingPlayers,
+			notice = notice,
+		}
+	end
+
+	local queuePos = table.find(GameState.waitingPlayers, player) or 0
+	local hasFree = PlotService.findFreeSlot() ~= nil
+	local mode = if not hasFree or queuePos > 1 then "waiting" else "select"
+	return {
+		mode = mode,
+		assignedSlot = 0,
+		slots = PlotSelectionRules.buildSlotStates(GameState.usedSlots, ownerNamesBySlot, Config.MAX_PLOTS),
+		queuePosition = queuePos,
+		queueCount = #GameState.waitingPlayers,
+		notice = notice,
+	}
+end
+
+function PlotService.sendSelectionState(player: Player, notice: string?)
+	if player.Parent ~= Players then
 		return
 	end
-	groundInitialized = true
+	PlotSelectionState:FireClient(player, buildSelectionPayload(player, notice))
+end
 
-	local ground = workspace:WaitForChild("World"):WaitForChild("Ground")
-	if ground:IsA("BasePart") then
-		local neededWidth: number = Config.MAX_PLOTS * Config.PLOT_SPACING + 30
-		if ground.Size.X < neededWidth then
-			ground.Size = Vector3.new(neededWidth, ground.Size.Y, ground.Size.Z)
+function PlotService.broadcastSelectionState()
+	for _, other in Players:GetPlayers() do
+		if GameState.moneyByPlayer[other] and not GameState.plotsByPlayer[other] then
+			PlotService.sendSelectionState(other)
 		end
+	end
+end
+
+-- Appelé une seule fois par le bootstrap, avant toute construction de parcelle.
+function PlotService.init()
+	if not groundInitialized then
+		groundInitialized = true
+		local ground = workspace:WaitForChild("World"):WaitForChild("Ground")
+		if ground:IsA("BasePart") then
+			local neededWidth: number = Config.PlotLayout.GRID_COLS * Config.PlotLayout.PLOT_SPACING_X + 120
+			local neededDepth: number = Config.PlotLayout.GRID_ROWS * Config.PlotLayout.PLOT_SPACING_Z + 120
+			local newX = math.max(ground.Size.X, neededWidth)
+			local newZ = math.max(ground.Size.Z, neededDepth)
+			if newX ~= ground.Size.X or newZ ~= ground.Size.Z then
+				ground.Size = Vector3.new(newX, ground.Size.Y, newZ)
+			end
+		end
+	end
+
+	if not remoteRegistered then
+		remoteRegistered = true
+		NetworkRouter.register({
+			name = "RequestPlotSelect",
+			remote = RequestPlotSelect,
+			cooldown = 0.4,
+			lock = "plotSelect",
+			validate = function(_player: Player, args: NetworkRouter.Args): { any }?
+				if args.n ~= 1 then
+					return nil
+				end
+				local rawSlot = args[1]
+				if not PlotSelectionRules.isValidSlot(rawSlot, Config.MAX_PLOTS) then
+					return nil
+				end
+				return { rawSlot }
+			end,
+			handler = function(player: Player, slotArg: any)
+				local slot = slotArg :: number
+				if not GameState.moneyByPlayer[player] then
+					return
+				end
+				if GameState.plotsByPlayer[player] then
+					PlotService.sendSelectionState(player)
+					return
+				end
+				local waitingIndex = table.find(GameState.waitingPlayers, player)
+				if #GameState.waitingPlayers > 0 and waitingIndex ~= 1 then
+					PlotService.sendSelectionState(player, "Une file d'attente est en cours, patiente un instant.")
+					return
+				end
+				if GameState.usedSlots[slot] then
+					PlotService.sendSelectionState(player, "Ce terrain vient d'être pris par un autre joueur.")
+					return
+				end
+
+				local ok, err = pcall(PlotService.givePlot, player, slot)
+				if not ok then
+					warn(string.format("Attribution du terrain %d impossible pour %s : %s", slot, player.Name, tostring(err)))
+					PlotService.sendSelectionState(player, "Impossible d'attribuer ce terrain, réessaie.")
+					return
+				end
+
+				if waitingIndex then
+					table.remove(GameState.waitingPlayers, waitingIndex)
+				end
+				PlotService.sendSelectionState(player)
+				PlotService.broadcastSelectionState()
+			end,
+		})
 	end
 end
 

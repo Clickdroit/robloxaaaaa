@@ -48,13 +48,14 @@ function PlayerService.onPlayerAdded(player: Player)
 		return
 	end
 
-	-- 3. Une parcelle libre ? Sinon, le joueur attend son tour.
+	-- 3. Une parcelle libre ? Le joueur choisit son terrain ; sinon, il entre en file d'attente.
 	local slot = PlotService.findFreeSlot()
-	if slot then
-		PlotService.givePlot(player, slot)
+	EconomyService.refreshPlayer(player) -- OvenLevel = 0 tant que le terrain n'est pas choisi
+	if slot and #GameState.waitingPlayers == 0 then
+		PlotService.sendSelectionState(player)
 	else
 		table.insert(GameState.waitingPlayers, player)
-		EconomyService.refreshPlayer(player) -- OvenLevel = 0 : en attente d'une parcelle
+		PlotService.sendSelectionState(player)
 		warn("Toutes les parcelles sont prises : " .. player.Name .. " attend son tour")
 	end
 end
@@ -78,7 +79,7 @@ function PlayerService.onPlayerRemoving(player: Player)
 	end
 
 	-- 3. Parcelle : nettoyage complet (connexions, employés, clients, tables sales, modèle)
-	--    puis remise de l'emplacement au premier joueur qui attend.
+	--    puis notification du premier joueur en attente (ou mise à jour des joueurs en sélection).
 	local data = GameState.plotsByPlayer[player]
 	if data then
 		GameState.plotsByPlayer[player] = nil
@@ -90,15 +91,13 @@ function PlayerService.onPlayerRemoving(player: Player)
 		-- On libère l'emplacement et on enlève la parcelle de la partie.
 		GameState.usedSlots[data.slot] = nil
 
-		-- Une place vient de se libérer : on la donne au premier joueur qui attend.
-		local nextPlayer = table.remove(GameState.waitingPlayers, 1)
+		local nextPlayer = GameState.waitingPlayers[1]
 		if nextPlayer then
-			local ok, err = pcall(PlotService.givePlot, nextPlayer, data.slot)
-			if not ok then
-				warn(string.format("Parcelle impossible à attribuer à %s : %s", nextPlayer.Name, tostring(err)))
-				table.insert(GameState.waitingPlayers, 1, nextPlayer)
-			end
+			PlotService.sendSelectionState(nextPlayer, "Un terrain vient de se libérer ! Choisis ton emplacement.")
 		end
+		PlotService.broadcastSelectionState()
+	elseif waitingIndex then
+		PlotService.broadcastSelectionState()
 	end
 
 	-- 4. Sauvegarder les données et libérer le verrou de session.

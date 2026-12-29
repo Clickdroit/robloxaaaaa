@@ -172,6 +172,9 @@ NetworkRouter.register({
 		ReviewService.sendState(player)
 		LeaderboardService.sendToClient(player)
 		PrestigeService.sendPrestigeState(player)
+		if not GameState.plotsByPlayer[player] then
+			PlotService.sendSelectionState(player)
+		end
 	end,
 })
 
