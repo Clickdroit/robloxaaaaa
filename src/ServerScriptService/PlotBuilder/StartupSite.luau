@@ -717,7 +717,7 @@ local function addBoard(parent: Instance, center: Vector3, view: View, boardText
 	end
 
 	local headerText = if view.allCompleted
-		then "CHANTIER · TERMINÉ"
+		then "RESTAURANT · OUVERT"
 		else string.format("CHANTIER · ÉTAPE %d/%d", math.min(view.step + 1, view.total), view.total)
 	local header = addLabel("Header", 20, 8, COLOR_BOARD_HEADER, false)
 	header.TextSize = 14
@@ -738,7 +738,7 @@ end
 local function makeBoardText(view: View): string
 	local active = view.activeId ~= ""
 	if not active then
-		return "Tous les contrats de lancement sont terminés."
+		return "Chantier terminé ! Le restaurant est ouvert : sers tes premiers clients."
 	end
 	if view.kind == "spots" then
 		return string.format("%s\n(%d/%d)", view.description, view.spotsDone, view.spotsCount)

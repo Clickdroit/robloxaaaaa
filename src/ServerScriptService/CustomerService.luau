@@ -36,6 +36,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local ServerStorage = game:GetService("ServerStorage")
 local ServerConfig = require(ServerStorage:WaitForChild("ServerConfig"))
 local Common = require(script.Parent:WaitForChild("PlotBuilder"):WaitForChild("Common"))
+local CustomerRouteRules = require(script.Parent:WaitForChild("CustomerRouteRules"))
 
 local CustomerService = {}
 
@@ -1022,8 +1023,23 @@ local function getRoute(session: Session, spot: Spot): Route
 		-- Sortie : allée à droite des tables (jamais à travers une autre table) → arche.
 		exit = { Vector3.new(cx - 6.2, 0, markerPos.Z + 2.3), gateIn }
 	else
-		approach = { gateIn, Vector3.new(markerPos.X, 0, markerPos.Z) }
-		exit = { gateIn }
+		-- Comptoir : sur une parcelle startup, le client passe par la porte de la salle.
+		local doorway = session.plotModel:FindFirstChild("Doorway")
+		local doorwayPosition = if doorway and doorway:IsA("BasePart") then doorway.Position else nil
+		local centerPos = session.center
+		local route = CustomerRouteRules.counterRoute(
+			{ x = centerPos.X, y = 0, z = centerPos.Z },
+			{ x = markerPos.X, y = 0, z = markerPos.Z },
+			if doorwayPosition then { x = doorwayPosition.X, y = 0, z = doorwayPosition.Z } else nil
+		)
+		approach = {}
+		for _, point in route.approach do
+			table.insert(approach, Vector3.new(point.x, 0, point.z))
+		end
+		exit = {}
+		for _, point in route.exit do
+			table.insert(exit, Vector3.new(point.x, 0, point.z))
+		end
 	end
 	local route: Route = { approach = approach, exit = exit }
 	session.routes[spot.marker] = route

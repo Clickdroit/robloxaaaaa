@@ -236,13 +236,13 @@ local function setStartupAttributes(player: Player)
 	player:SetAttribute("StartupActive", true)
 	player:SetAttribute("StartupContract", if active then active.id else "")
 	player:SetAttribute("StartupTitle", if active then active.title else "Chantier terminé")
-	player:SetAttribute(
-		"StartupText",
-		StartupRules.formatGuide(progress, GameState.getConstructions(player), {
+	local startupText = if progress.completed
+		then "Restaurant ouvert : sers tes premiers clients !"
+		else StartupRules.formatGuide(progress, GameState.getConstructions(player), {
 			chef = employees.chef,
 			serveur = employees.serveur,
 		})
-	)
+	player:SetAttribute("StartupText", startupText)
 end
 
 -- Écrit tous les attributs du joueur et met à jour le décor de sa parcelle.
@@ -286,25 +286,40 @@ function EconomyService.refreshPlayer(player: Player)
 		player:SetAttribute("PendingOrders", 0)
 		player:SetAttribute("VipOrders", 0)
 		player:SetAttribute("Cooking", "")
+		player:SetAttribute("ShopAvailable", false)
 		return
 	end
 
+	-- L'ancienne boutique (améliorations, recettes, employés) reste réservée aux parcelles legacy.
+	player:SetAttribute("ShopAvailable", data.plotKind == "legacy")
+
 	if data.plotKind ~= "legacy" then
-		-- Parcelle chantier : pas encore de four, de comptoir ni de présentoir. Les niveaux de
-		-- l'ancien jeu restent à 0 (boutique et améliorations fermées, guide sur le contrat).
-		player:SetAttribute("OvenLevel", 0)
-		player:SetAttribute("CounterLevel", 0)
-		player:SetAttribute("DisplayLevel", 0)
-		player:SetAttribute("OvenSpeedLevel", 0)
-		player:SetAttribute("TerraceLevel", 0)
-		player:SetAttribute("TipsLevel", 0)
 		local employees = GameState.getEmployees(player)
 		player:SetAttribute("Employee_chef", employees.chef)
 		player:SetAttribute("Employee_serveur", employees.serveur)
-		player:SetAttribute("ReadyPizzas", 0)
-		player:SetAttribute("PendingOrders", 0)
-		player:SetAttribute("VipOrders", 0)
-		player:SetAttribute("Cooking", "")
+		if not data.restaurantOpen then
+			-- Parcelle chantier pas encore ouverte : pas de four, de comptoir ni de présentoir.
+			player:SetAttribute("OvenLevel", 0)
+			player:SetAttribute("CounterLevel", 0)
+			player:SetAttribute("DisplayLevel", 0)
+			player:SetAttribute("OvenSpeedLevel", 0)
+			player:SetAttribute("TerraceLevel", 0)
+			player:SetAttribute("TipsLevel", 0)
+			player:SetAttribute("ReadyPizzas", 0)
+			player:SetAttribute("PendingOrders", 0)
+			player:SetAttribute("VipOrders", 0)
+			player:SetAttribute("Cooking", "")
+			return
+		end
+		-- Restaurant ouvert : les niveaux de base (1) sont exposés au HUD et le four est actif.
+		local upgrades = GameState.getUpgrades(player)
+		player:SetAttribute("OvenLevel", upgrades.oven)
+		player:SetAttribute("CounterLevel", upgrades.counter)
+		player:SetAttribute("DisplayLevel", upgrades.display)
+		player:SetAttribute("OvenSpeedLevel", upgrades.ovenSpeed)
+		player:SetAttribute("TerraceLevel", upgrades.terrace)
+		player:SetAttribute("TipsLevel", upgrades.tips)
+		OvenService.refreshOven(data)
 		return
 	end
 

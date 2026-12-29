@@ -10,6 +10,7 @@
 ]]
 
 local Common = require(script.Parent:WaitForChild("Common"))
+local Foundation = require(script.Parent:WaitForChild("Foundation"))
 
 local CustomerSpots = {}
 
@@ -65,6 +66,22 @@ function CustomerSpots.addTableSpot(plot: Model, tableModel: Model, index: numbe
 	local marker = createMarker(terrace, markerName, spotPos)
 	marker:SetAttribute("Kind", "table")
 	marker:SetAttribute("TableName", tableModel.Name)
+end
+
+-- Ajoute le passage de porte de la salle d'une parcelle startup ouverte : les clients
+-- traversent l'ouverture du mur avant au lieu de viser le comptoir à travers le mur.
+-- Idempotent : un passage déjà posé n'est jamais recréé.
+function CustomerSpots.addDoorway(plot: Model, center: Vector3): BasePart
+	local existing = plot:FindFirstChild("Doorway")
+	if existing and existing:IsA("BasePart") then
+		return existing
+	end
+	-- Repère placé dans la salle, sur l'axe de la porte (juste derrière le mur avant) :
+	-- le trajet traverse ainsi l'ouverture au centre, loin des montants.
+	local doorZ = Foundation.SLAB_OFFSET.Z + Foundation.SLAB_SIZE.Z / 2 - 0.7
+	local marker = createMarker(plot, "Doorway", center + Vector3.new(0, PLOT_TOP + 0.5, doorZ))
+	marker:SetAttribute("Kind", "doorway")
+	return marker
 end
 
 -- Ajoute les repères d'accueil des clients sur une parcelle déjà construite.

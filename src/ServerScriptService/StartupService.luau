@@ -32,6 +32,7 @@ local SaveService = require(script.Parent:WaitForChild("SaveService"))
 local StartupRules = require(script.Parent:WaitForChild("StartupRules"))
 local ConstructionRules = require(script.Parent:WaitForChild("ConstructionRules"))
 local ConstructionService = require(script.Parent:WaitForChild("ConstructionService"))
+local RestaurantService = require(script.Parent:WaitForChild("RestaurantService"))
 local StartupSite = require(script.Parent:WaitForChild("PlotBuilder"):WaitForChild("StartupSite"))
 
 -- Bannière/son éphémères (payload < 200 octets) : l'état réel (argent, contrat) vient du serveur.
@@ -119,7 +120,7 @@ local function buildView(player: Player, state: StartupRules.StartupState): Star
 		total = progress.total,
 		allCompleted = active == nil,
 		activeId = if active then active.id else "",
-		title = if active then active.title else "Chantier terminé",
+		title = if active then active.title else "Restaurant ouvert",
 		description = if active then active.description else "",
 		kind = if active then active.kind else "done",
 		spotsKind = if active and active.spotsKind then active.spotsKind else "",
@@ -251,6 +252,12 @@ function StartupService.refreshSite(data: GameState.PlotData)
 		if connection ~= nil then
 			table.insert(rig.connections, Lifecycle.trackPlot(data, connection))
 		end
+	end
+
+	-- Chantier terminé : le restaurant s'ouvre (une seule fois) et reste ouvert à la reconnexion.
+	-- Le HUD est rafraîchi tout de suite pour passer du guide de chantier au service normal.
+	if RestaurantService.ensureOpen(data) then
+		EconomyService.refreshPlayer(player)
 	end
 end
 

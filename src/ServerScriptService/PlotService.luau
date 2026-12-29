@@ -157,6 +157,7 @@ local function buildPlotData(player: Player, slot: number): GameState.PlotData
 		plotData.center = center
 		plotData.model = builtPlot
 		plotData.plotKind = if legacyPlot then "legacy" else "startup"
+		plotData.restaurantOpen = legacyPlot
 		plotData.signLabel = if visuals then visuals.signLabel else nil
 		plotData.cookPrompt = if visuals then visuals.cookPrompt else nil
 		plotData.takePrompt = if visuals then visuals.takePrompt else nil

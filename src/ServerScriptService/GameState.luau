@@ -103,6 +103,7 @@ export type PlotData = {
 	center: Vector3, -- centre de la parcelle (pour le décor et les attributs)
 	model: Model, -- la parcelle elle-même
 	plotKind: PlotKind, -- "legacy" (restaurant complet) ou "startup" (chantier)
+	restaurantOpen: boolean, -- restaurant en service (true sur legacy, à l'ouverture d'un chantier terminé)
 	signLabel: TextLabel?, -- enseigne au-dessus du four (parcelle legacy uniquement)
 	cookPrompt: ProximityPrompt?, -- invitation « Cuisiner » du four (parcelle legacy uniquement)
 	takePrompt: ProximityPrompt?, -- invitation « Récupérer » du présentoir (parcelle legacy uniquement)

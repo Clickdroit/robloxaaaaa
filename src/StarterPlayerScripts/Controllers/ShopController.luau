@@ -106,10 +106,11 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		return 0
 	end
 
-	-- Vrai quand le joueur a une parcelle prête (OvenLevel >= 1).
+	-- Vrai quand le joueur a une parcelle prête (OvenLevel >= 1) et que la boutique est ouverte
+	-- (elle reste réservée aux anciennes parcelles legacy).
 	local function hasPlot(): boolean
 		local raw = player:GetAttribute("OvenLevel")
-		return typeof(raw) == "number" and raw > 0
+		return typeof(raw) == "number" and raw > 0 and player:GetAttribute("ShopAvailable") ~= false
 	end
 
 	local function isRecipeUnlocked(id: string): boolean
@@ -406,7 +407,7 @@ function ShopController.init(hud: ScreenGui, card: Frame, money: IntValue)
 		local total = player:GetAttribute("StartupTotal")
 		if typeof(step) == "number" and typeof(total) == "number" and total > 0 and step >= total then
 			NotificationController.show(
-				"Chantier terminé ! Le service ouvrira dans une prochaine mise à jour.",
+				"Le restaurant est ouvert ! La boutique arrive dans une prochaine mise à jour.",
 				"info"
 			)
 		else

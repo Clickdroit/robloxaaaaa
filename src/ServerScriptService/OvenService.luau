@@ -26,6 +26,7 @@ local LeaderboardService = require(script.Parent:WaitForChild("LeaderboardServic
 local MonetizationService = require(script.Parent:WaitForChild("MonetizationService"))
 local GameState = require(script.Parent:WaitForChild("GameState"))
 local AmbianceService = require(script.Parent:WaitForChild("AmbianceService"))
+local RestaurantRules = require(script.Parent:WaitForChild("RestaurantRules"))
 
 -- Effets éphémères : payload < 80 octets, une perte ne change jamais l'état du jeu.
 local SaleCompleted = Remotes:WaitForChild("SaleCompleted") :: UnreliableRemoteEvent
@@ -146,8 +147,8 @@ function OvenService.refreshOven(data: GameState.PlotData)
 	local cookPrompt = data.cookPrompt
 	local takePrompt = data.takePrompt
 	local statusLabel = data.statusLabel
-	if data.plotKind ~= "legacy" or cookPrompt == nil or takePrompt == nil or statusLabel == nil then
-		-- Parcelle chantier (pas encore de four) : aucun état de four à pousser.
+	if not data.restaurantOpen or cookPrompt == nil or takePrompt == nil or statusLabel == nil then
+		-- Parcelle chantier pas encore ouverte (pas de four en service) : aucun état à pousser.
 		player:SetAttribute("ReadyPizzas", 0)
 		player:SetAttribute("PendingOrders", 0)
 		player:SetAttribute("VipOrders", 0)
@@ -534,23 +535,21 @@ end
 
 -- Invitation « Cuisiner » : lance la cuisson de la commande suivante.
 function OvenService.onCookPrompt(data: GameState.PlotData, who: Player)
-	-- 1. Seul le propriétaire de cette parcelle (avec four) peut utiliser son four.
-	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
-		return
-	end
 	local cookAnchor = data.cookAnchor
 	if cookAnchor == nil then
 		return
 	end
 
-	-- 2. Le joueur doit être vivant et près du four (position venue du serveur).
-	if not GameState.isPlayerNear(who, cookAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
-		return
-	end
-
-	-- 3. Anti-spam.
+	-- 1-3. Gardes serveur : propriétaire, restaurant ouvert, distance du four, anti-spam.
 	local now = os.clock()
-	if now - data.lastCookAction < ServerConfig.OVEN_ACTION_COOLDOWN then
+	if
+		RestaurantRules.checkInteraction({
+			ownerMatches = GameState.plotsByPlayer[who] == data,
+			restaurantOpen = data.restaurantOpen,
+			nearEnough = GameState.isPlayerNear(who, cookAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE),
+			cooldownReady = now - data.lastCookAction >= ServerConfig.OVEN_ACTION_COOLDOWN,
+		}) ~= nil
+	then
 		return
 	end
 
@@ -569,18 +568,19 @@ end
 
 -- Invitation « Récupérer » : donne la première pizza prête au propriétaire.
 function OvenService.onTakePrompt(data: GameState.PlotData, who: Player)
-	if GameState.plotsByPlayer[who] ~= data or data.plotKind ~= "legacy" then
-		return
-	end
 	local takeAnchor = data.takeAnchor
 	if takeAnchor == nil then
 		return
 	end
-	if not GameState.isPlayerNear(who, takeAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE) then
-		return
-	end
 	local now = os.clock()
-	if now - data.lastTakeAction < ServerConfig.OVEN_ACTION_COOLDOWN then
+	if
+		RestaurantRules.checkInteraction({
+			ownerMatches = GameState.plotsByPlayer[who] == data,
+			restaurantOpen = data.restaurantOpen,
+			nearEnough = GameState.isPlayerNear(who, takeAnchor.Position, ServerConfig.OVEN_INTERACT_DISTANCE),
+			cooldownReady = now - data.lastTakeAction >= ServerConfig.OVEN_ACTION_COOLDOWN,
+		}) ~= nil
+	then
 		return
 	end
 
@@ -606,22 +606,21 @@ end
 
 -- Invitation « Servir » d'un client : vérifie tout, puis lance le repas.
 function OvenService.onServeRequested(data: GameState.PlotData, customer: CustomerService.Customer, who: Player)
-	-- 1. Propriétaire de la parcelle, client bien en attente à sa place.
-	if GameState.plotsByPlayer[who] ~= data then
-		return
-	end
+	-- 1. Client bien en attente à sa place.
 	if not customer.alive or customer.state ~= "waiting" then
 		return
 	end
 
-	-- 2. Distance entre le joueur et le client (position du client côté serveur).
-	if not GameState.isPlayerNear(who, customer.root.Position, ServerConfig.SERVE_DISTANCE) then
-		return
-	end
-
-	-- 3. Anti-spam.
+	-- 2-3. Gardes serveur : propriétaire, restaurant ouvert, distance du client, anti-spam.
 	local now = os.clock()
-	if now - data.lastServeAction < ServerConfig.SERVE_ACTION_COOLDOWN then
+	if
+		RestaurantRules.checkInteraction({
+			ownerMatches = GameState.plotsByPlayer[who] == data,
+			restaurantOpen = data.restaurantOpen,
+			nearEnough = GameState.isPlayerNear(who, customer.root.Position, ServerConfig.SERVE_DISTANCE),
+			cooldownReady = now - data.lastServeAction >= ServerConfig.SERVE_ACTION_COOLDOWN,
+		}) ~= nil
+	then
 		return
 	end
 
