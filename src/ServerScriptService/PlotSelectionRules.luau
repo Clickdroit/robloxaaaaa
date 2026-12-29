@@ -2,7 +2,7 @@
 --[[
 	PlotSelectionRules (module serveur pur, aucune API Roblox)
 	Règles pures d'attribution atomique des 8 terrains et de gestion de la file d'attente.
-	Testé hors Studio avec Lune.
+	Utilisé directement par PlotService et PlayerService en production, et testé hors Studio avec Lune.
 ]]
 
 export type SlotStatus = {
@@ -21,7 +21,12 @@ function PlotSelectionRules.isValidSlot(slot: any, maxPlots: number): boolean
 		and math.floor(slot) == slot
 end
 
--- Tente d'attribuer atomiquement `slot` à `player`.
+-- Vrai si la file d'attente est vide ou si `player` est en tête de file.
+function PlotSelectionRules.canSelectFromQueue(waitingPlayers: { any }, player: any): boolean
+	return #waitingPlayers == 0 or waitingPlayers[1] == player
+end
+
+-- Tente d'attribuer atomiquement `slot` à `player` sur une table `playerSlots`.
 -- Renvoie (true, "ok") si l'attribution réussit, sinon (false, raison).
 function PlotSelectionRules.tryClaimSlot(
 	usedSlots: { [number]: boolean },
@@ -45,7 +50,43 @@ function PlotSelectionRules.tryClaimSlot(
 	return true, "ok"
 end
 
--- Libère l'emplacement d'un joueur et renvoie le numéro libéré (ou nil).
+-- Valide toutes les règles serveur de sélection (slot valide, aucun terrain déjà possédé,
+-- priorité de file d'attente, disponibilité) et verrouille atomiquement `usedSlots[slot] = true`.
+-- Utilisé directement par PlotService dans RequestPlotSelect.
+function PlotSelectionRules.validateAndClaim(
+	usedSlots: { [number]: boolean },
+	plotsByPlayer: { [any]: any },
+	waitingPlayers: { any },
+	player: any,
+	slot: any,
+	maxPlots: number
+): (boolean, string)
+	if not PlotSelectionRules.isValidSlot(slot, maxPlots) then
+		return false, "invalid_slot"
+	end
+	if plotsByPlayer[player] ~= nil then
+		return false, "already_owns_plot"
+	end
+	if not PlotSelectionRules.canSelectFromQueue(waitingPlayers, player) then
+		return false, "queue_blocked"
+	end
+	if usedSlots[slot :: number] == true then
+		return false, "slot_taken"
+	end
+
+	usedSlots[slot :: number] = true
+	return true, "ok"
+end
+
+-- Retire `player` de la file d'attente une fois son terrain attribué.
+function PlotSelectionRules.finishSelection(waitingPlayers: { any }, player: any)
+	local idx = table.find(waitingPlayers, player)
+	if idx then
+		table.remove(waitingPlayers, idx)
+	end
+end
+
+-- Libère l'emplacement d'un joueur (sur table `playerSlots`) et renvoie le numéro libéré (ou nil).
 function PlotSelectionRules.releaseSlot(
 	usedSlots: { [number]: boolean },
 	playerSlots: { [any]: number },
@@ -58,6 +99,17 @@ function PlotSelectionRules.releaseSlot(
 	playerSlots[player] = nil
 	usedSlots[slot] = nil
 	return slot
+end
+
+-- Libère un emplacement de production (`usedSlots[slot] = nil`) après déconnexion
+-- et renvoie le premier joueur en attente (ou nil).
+function PlotSelectionRules.releasePlotAndGetNext(
+	usedSlots: { [number]: boolean },
+	waitingPlayers: { any },
+	slot: number
+): any?
+	usedSlots[slot] = nil
+	return waitingPlayers[1]
 end
 
 -- Construit la liste des états des emplacements pour l'aperçu client.

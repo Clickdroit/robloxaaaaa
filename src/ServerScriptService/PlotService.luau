@@ -131,30 +131,35 @@ function PlotService.init()
 				if not GameState.moneyByPlayer[player] then
 					return
 				end
-				if GameState.plotsByPlayer[player] then
-					PlotService.sendSelectionState(player)
-					return
-				end
-				local waitingIndex = table.find(GameState.waitingPlayers, player)
-				if #GameState.waitingPlayers > 0 and waitingIndex ~= 1 then
-					PlotService.sendSelectionState(player, "Une file d'attente est en cours, patiente un instant.")
-					return
-				end
-				if GameState.usedSlots[slot] then
-					PlotService.sendSelectionState(player, "Ce terrain vient d'être pris par un autre joueur.")
+
+				local okClaim, reason = PlotSelectionRules.validateAndClaim(
+					GameState.usedSlots,
+					GameState.plotsByPlayer,
+					GameState.waitingPlayers,
+					player,
+					slot,
+					Config.MAX_PLOTS
+				)
+				if not okClaim then
+					if reason == "already_owns_plot" then
+						PlotService.sendSelectionState(player)
+					elseif reason == "queue_blocked" then
+						PlotService.sendSelectionState(player, "Une file d'attente est en cours, patiente un instant.")
+					elseif reason == "slot_taken" then
+						PlotService.sendSelectionState(player, "Ce terrain vient d'être pris par un autre joueur.")
+					end
 					return
 				end
 
 				local ok, err = pcall(PlotService.givePlot, player, slot)
 				if not ok then
+					GameState.usedSlots[slot] = nil
 					warn(string.format("Attribution du terrain %d impossible pour %s : %s", slot, player.Name, tostring(err)))
 					PlotService.sendSelectionState(player, "Impossible d'attribuer ce terrain, réessaie.")
 					return
 				end
 
-				if waitingIndex then
-					table.remove(GameState.waitingPlayers, waitingIndex)
-				end
+				PlotSelectionRules.finishSelection(GameState.waitingPlayers, player)
 				PlotService.sendSelectionState(player)
 				PlotService.broadcastSelectionState()
 			end,

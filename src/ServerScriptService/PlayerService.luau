@@ -13,6 +13,7 @@ local Lifecycle = require(script.Parent:WaitForChild("Lifecycle"))
 local NetworkRouter = require(script.Parent:WaitForChild("NetworkRouter"))
 local EconomyService = require(script.Parent:WaitForChild("EconomyService"))
 local PlotService = require(script.Parent:WaitForChild("PlotService"))
+local PlotSelectionRules = require(script.Parent:WaitForChild("PlotSelectionRules"))
 local PrestigeService = require(script.Parent:WaitForChild("PrestigeService"))
 local SaveService = require(script.Parent:WaitForChild("SaveService"))
 
@@ -89,9 +90,11 @@ function PlayerService.onPlayerRemoving(player: Player)
 		PlotService.destroyPlotRuntime(data)
 
 		-- On libère l'emplacement et on enlève la parcelle de la partie.
-		GameState.usedSlots[data.slot] = nil
-
-		local nextPlayer = GameState.waitingPlayers[1]
+		local nextPlayer = PlotSelectionRules.releasePlotAndGetNext(
+			GameState.usedSlots,
+			GameState.waitingPlayers,
+			data.slot
+		)
 		if nextPlayer then
 			PlotService.sendSelectionState(nextPlayer, "Un terrain vient de se libérer ! Choisis ton emplacement.")
 		end
