@@ -31,19 +31,6 @@ local registry: { [Model]: any } = {}
 local connections: { [Model]: RBXScriptConnection } = {}
 local pedestrianCount = 0
 
--- Configuration complète attendue par PedestrianRules (zones + parcelles).
-local function buildRuleConfig(): any
-	local ped = CityConfig.Pedestrians
-	return {
-		walkSpeed = ped.walkSpeed,
-		bodyHalf = ped.bodyHalf,
-		maxWaitSeconds = ped.maxWaitSeconds,
-		walkable = ped.walkable,
-		obstacles = ped.obstacles,
-		plots = CityConfig.PLOTS,
-	}
-end
-
 local function findRoute(routeId: string): any?
 	for _, route in CityConfig.Pedestrians.routes do
 		if route.id == routeId then
@@ -92,7 +79,11 @@ function PedestrianService.init()
 	end
 	started = true
 
-	local ruleConfig = buildRuleConfig()
+	-- Époque partagée : tous les clients placent les piétons au même instant,
+	-- y compris un joueur qui rejoint en cours de partie.
+	Workspace:SetAttribute("CityPedestrianEpoch", Workspace:GetServerTimeNow())
+
+	local ruleConfig = PedestrianRules.buildConfig(CityConfig)
 	local validRoutes: { [string]: boolean } = {}
 	for _, route in CityConfig.Pedestrians.routes do
 		local errors = PedestrianRules.validateRoute(route, ruleConfig)

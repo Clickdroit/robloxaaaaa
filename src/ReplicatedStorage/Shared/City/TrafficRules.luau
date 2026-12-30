@@ -205,8 +205,7 @@ function TrafficRules.planVehicles(trafficConfig: any): { any }
 		else
 			-- Sur une ligne, deux véhicules actifs se suivent à la vitesse commune :
 			-- l'écart minimal vaut minGap, et l'attente de réapparition laisse passer les autres.
-			maxBySpacing =
-				math.max(1, math.floor(cycle.total / ((trafficConfig.minGap / speed) + route.respawnDelay * 0.5)))
+			maxBySpacing = math.max(1, math.floor(cycle.total / ((trafficConfig.minGap / speed) + cycle.respawn * 0.5)))
 		end
 		local count = math.min(route.vehicleCount or 1, maxBySpacing)
 		for i = 1, count do
@@ -223,7 +222,7 @@ function TrafficRules.planVehicles(trafficConfig: any): { any }
 			})
 		end
 	end
-	-- Plafond global : on retire d'abord les véhicules des itinéraires les plus chargés.
+	-- Plafond global : on retire les derniers véhicules planifiés (itinéraires en fin de liste).
 	while #planned > trafficConfig.maxVehicles do
 		table.remove(planned)
 	end
@@ -276,6 +275,12 @@ function TrafficRules.validateRoute(route: any, trafficConfig: any): { string }
 	if (closed and #waypoints < 3) or (not closed and #waypoints < 2) then
 		table.insert(errors, string.format("%s : trop peu de points de passage", tostring(route.id)))
 		return errors
+	end
+	if route.speed ~= nil and (type(route.speed) ~= "number" or route.speed <= 0) then
+		table.insert(errors, string.format("%s : vitesse invalide", tostring(route.id)))
+	end
+	if route.vehicleCount ~= nil and (type(route.vehicleCount) ~= "number" or route.vehicleCount < 1) then
+		table.insert(errors, string.format("%s : nombre de véhicules invalide", tostring(route.id)))
 	end
 	for index, wp in waypoints do
 		if not TrafficRules.isOnRoad(wp.x, wp.z, trafficConfig.roads, 0) then
@@ -384,6 +389,25 @@ function TrafficRules.pruneTracked(tracked: { [any]: any }, isAlive: (any) -> bo
 		tracked[key] = nil
 	end
 	return #removed
+end
+
+-- Assemble la configuration complète attendue par les règles à partir de Config.City.
+-- Partagée par TrafficService et les tests, pour tester exactement ce que le service utilise.
+function TrafficRules.buildConfig(cityConfig: any): any
+	local traffic = cityConfig.Traffic
+	return {
+		maxVehicles = traffic.maxVehicles,
+		defaultSpeed = traffic.defaultSpeed,
+		minGap = traffic.minGap,
+		cornerRadius = traffic.cornerRadius,
+		fadeDistance = traffic.fadeDistance,
+		vehicleHalfWidth = traffic.vehicleHalfWidth,
+		roads = traffic.roads,
+		intersections = traffic.intersections,
+		colors = traffic.colors,
+		routes = traffic.routes,
+		plots = cityConfig.PLOTS,
+	}
 end
 
 return TrafficRules

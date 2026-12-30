@@ -93,7 +93,12 @@ ConstructionHologramController.init()
 -- Sélection du terrain en grille 2x4 à l'arrivée du joueur.
 PlotSelectionController.init(hud)
 -- Ville vivante : véhicules et piétons animés localement (calcul déterministe).
-CityController.init()
+task.spawn(function()
+	local ok, err = pcall(CityController.init)
+	if not ok then
+		warn("CityController : " .. tostring(err))
+	end
+end)
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")

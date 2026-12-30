@@ -30,24 +30,6 @@ local started = false
 local vehiclesFolder: Folder? = nil
 local vehicleCount = 0
 
--- Configuration complète attendue par TrafficRules (chaussées + parcelles).
-local function buildRuleConfig(): any
-	local traffic = CityConfig.Traffic
-	return {
-		maxVehicles = traffic.maxVehicles,
-		defaultSpeed = traffic.defaultSpeed,
-		minGap = traffic.minGap,
-		cornerRadius = traffic.cornerRadius,
-		fadeDistance = traffic.fadeDistance,
-		vehicleHalfWidth = traffic.vehicleHalfWidth,
-		roads = traffic.roads,
-		intersections = traffic.intersections,
-		colors = traffic.colors,
-		routes = traffic.routes,
-		plots = CityConfig.PLOTS,
-	}
-end
-
 local function ensureFolder(parent: Instance, name: string): Folder
 	local existing = parent:FindFirstChild(name)
 	if existing and existing:IsA("Folder") then
@@ -65,7 +47,7 @@ function TrafficService.init()
 	end
 	started = true
 
-	local ruleConfig = buildRuleConfig()
+	local ruleConfig = TrafficRules.buildConfig(CityConfig)
 	for _, route in CityConfig.Traffic.routes do
 		local errors = TrafficRules.validateRoute(route, ruleConfig)
 		for _, err in errors do

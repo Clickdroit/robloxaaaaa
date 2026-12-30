@@ -138,15 +138,43 @@ function PedestrianRules.getPose(cycle: Cycle, route: any, elapsed: number): Pos
 	}
 end
 
+-- Temps écoulé partagé (secondes, dans [0, total[) depuis l'époque serveur :
+-- un client qui rejoint en cours de partie place chaque piéton exactement
+-- là où les autres joueurs le voient au même instant.
+function PedestrianRules.getSharedElapsed(serverNow: number, epoch: number, total: number): number
+	local elapsed = serverNow - epoch
+	if type(elapsed) ~= "number" or elapsed ~= elapsed or elapsed == math.huge or elapsed == -math.huge then
+		return 0
+	end
+	if type(total) ~= "number" or total <= 0 then
+		return 0
+	end
+	elapsed = elapsed % total
+	if elapsed < 0 then
+		elapsed += total
+	end
+	return elapsed
+end
+
 -- Crée l'état d'un marcheur (déphasage initial pour éviter les départs simultanés).
-function PedestrianRules.createWalker(route: any, defaultSpeed: number, startFraction: number?): Walker
+-- `elapsedOffset` ajoute le temps écoulé depuis l'époque partagée (synchronisation des joueurs).
+function PedestrianRules.createWalker(
+	route: any,
+	defaultSpeed: number,
+	startFraction: number?,
+	elapsedOffset: number?
+): Walker
 	local cycle = PedestrianRules.buildCycle(route, defaultSpeed)
 	local fraction = startFraction or route.startFraction or 0
 	fraction = fraction % 1
 	if fraction < 0 then
 		fraction += 1
 	end
-	local elapsed = fraction * cycle.total
+	local offset = elapsedOffset or 0
+	if type(offset) ~= "number" or offset ~= offset or offset == math.huge or offset == -math.huge then
+		offset = 0
+	end
+	local elapsed = (fraction * cycle.total + offset) % cycle.total
 	local walker: Walker = {
 		routeId = route.id,
 		cycle = cycle,
@@ -228,6 +256,9 @@ function PedestrianRules.validateRoute(route: any, config: any): { string }
 	if #waypoints < 3 then
 		table.insert(errors, string.format("%s : trop peu de points de passage", tostring(route.id)))
 		return errors
+	end
+	if route.speed ~= nil and (type(route.speed) ~= "number" or route.speed <= 0) then
+		table.insert(errors, string.format("%s : vitesse invalide", tostring(route.id)))
 	end
 	local half = config.bodyHalf or 1.05
 	for index, wp in waypoints do
@@ -334,6 +365,21 @@ function PedestrianRules.pruneWalkers(walkers: { [any]: any }, isAlive: (any) ->
 		walkers[key] = nil
 	end
 	return #removed
+end
+
+-- Assemble la configuration complète attendue par les règles à partir de Config.City.
+-- Partagée par PedestrianService et les tests, pour tester exactement ce que le service utilise.
+function PedestrianRules.buildConfig(cityConfig: any): any
+	local ped = cityConfig.Pedestrians
+	return {
+		walkSpeed = ped.walkSpeed,
+		bodyHalf = ped.bodyHalf,
+		maxWaitSeconds = ped.maxWaitSeconds,
+		maxStepSeconds = ped.maxStepSeconds,
+		walkable = ped.walkable,
+		obstacles = ped.obstacles,
+		plots = cityConfig.PLOTS,
+	}
 end
 
 return PedestrianRules

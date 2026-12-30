@@ -8,7 +8,7 @@ La ville vivante est **purement décorative**. Elle ne touche ni aux 8 parcelles
 
 ## Principes
 
-- **Le serveur décide, le client anime.** Le serveur crée les véhicules, les piétons et les intérieurs, puis publie des attributs et des époques partagées. Le client calcule les positions localement à partir de `Workspace:GetServerTimeNow()` et des règles pures partagées. Aucun `CFrame` de véhicule ou de PNJ n'est répliqué.
+- **Le serveur décide, le client anime.** Le serveur crée les véhicules, les piétons et les intérieurs, puis publie des attributs et les époques partagées `Workspace.CityTrafficEpoch`, `Workspace.CityPedestrianEpoch` et `Workspace.CityCycleEpoch`. Le client calcule les positions localement à partir de `Workspace:GetServerTimeNow()` et des règles pures partagées. Aucun `CFrame` de véhicule ou de PNJ n'est répliqué.
 - **Aucun nouvel échange réseau.** Pas de `RemoteEvent` ajouté : la synchronisation passe par les attributs répliqués et les époques.
 - **Aucun script par PNJ, aucune boucle serveur pour les déplacements.** Le client utilise une seule boucle `Heartbeat` pour tous les véhicules et tous les piétons. Aucun `PathfindingService` n'est utilisé : les trajets sont fixes et connus.
 - **Règles pures testables hors Studio.** `TrafficRules`, `PedestrianRules`, `DayNightRules` et `BuildingRules` ne dépendent d'aucune API Roblox. Les services et le contrôleur les appellent ; les tests Lune vérifient ces mêmes modules.
@@ -37,7 +37,7 @@ Total : 7 véhicules pour un plafond de `maxVehicles = 8`. Les virages des boucl
 - un point de passage est hors chaussée ;
 - un virage sort d'une chaussée, d'un carrefour ou entre dans une parcelle ;
 - un segment traverse une parcelle (emprise 32 × 32 et marges d'extension) ;
-- la vitesse est nulle ou négative, ou le nombre de véhicules est nul ;
+- une vitesse déclarée est nulle ou négative, ou un nombre de véhicules déclaré est inférieur à 1 ;
 - une boucle a moins de trois points.
 
 `TrafficRules.planVehicles` limite le nombre total de véhicules à `maxVehicles` et écarte tout véhicule trop proche du précédent sur le même itinéraire (`minGap = 36` studs). Le décalage de départ (`StartOffset`) est exprimé en **secondes** : pour un itinéraire de durée totale `total` et `count` véhicules, le véhicule `i` part à `(i - 1) × (total / count)`.
@@ -73,15 +73,19 @@ Chaque point de passage peut porter un temps d'arrêt (`wait`, borné par `maxWa
 - un point de passage ou le corps du piéton (`bodyHalf = 1.05`) sort des zones marchables (trottoirs, place, traversées piétonnes) ;
 - le corps entre dans un obstacle fixe (bancs, arbres, lampadaires) ou dans une parcelle ;
 - un temps d'arrêt est négatif ou dépasse `maxWaitSeconds` ;
-- une boucle a moins de deux points, ou la vitesse est nulle.
+- une boucle a moins de trois points, ou une vitesse déclarée est nulle ou négative.
 
 `PedestrianRules.planPedestrians` répartit les piétons dans la limite du plafond et pose `RouteId`, `StartFraction` et `Seed` sur chaque modèle construit dans `Workspace.City.Pedestrians`.
+
+### Synchronisation entre joueurs
+
+`PedestrianService.init` publie `Workspace.CityPedestrianEpoch = Workspace:GetServerTimeNow()`. Quand `CityController` enregistre un piéton, il ajoute le temps écoulé depuis cette époque (`PedestrianRules.getSharedElapsed`) au déphasage `StartFraction`. Tous les joueurs voient donc les piétons au même endroit au même instant, y compris un joueur qui rejoint en cours de partie.
 
 ### Blocages et nettoyage
 
 - **Anti-téléportation** : le pas de temps client est borné par `maxStepSeconds = 0.5` ; un `dt` invalide (négatif, nul, `NaN`, `infini`) est ignoré.
 - **Retour d'onglet** : un grand `dt` est borné, pas appliqué d'un coup. Le piéton reprend sa marche sans sauter.
-- **Réparation** : `stepWalker` compte les réparations (`recoveries`) et remet le piéton sur son cycle si son état devient incohérent ; il ne reste jamais bloqué.
+- **Réparation** : `stepWalker` compte les réparations (`recoveries`) et remet le piéton au début de son cycle si le temps écoulé ou la pose devient invalide (`NaN`) ; il ne reste jamais bloqué.
 - **Nettoyage** : `pruneWalkers` retire du suivi client les piétons dont le modèle a été supprimé. Côté serveur, `PedestrianService.destroyPedestrian` et `destroyAll` retirent proprement modèles et connexions.
 - **Animation** : les bras et les jambes sont animés localement par `CityController` à partir de la position dans le cycle (aucune réplication de `Motor6D`).
 
@@ -106,9 +110,8 @@ Trois bâtiments décoratifs de la rangée sud deviennent explorables à pied, s
 
 ### Règles vérifiées
 
-`BuildingRules.validateBuilding` et `validateConfig` vérifient que :
+Les tests vérifient que chaque bâtiment (modèle et partie à retirer) existe dans `World.model.json`. `BuildingRules.validateBuilding` et `validateConfig` vérifient que :
 
-- chaque bâtiment existe dans `World.model.json` (modèle et partie à retirer) ;
 - l'entrée est sur le trottoir sud, avant le passage (`entry.z <= passage.minZ`), et le passage rejoint bien la façade (`passage.maxZ >= frontZ`) ;
 - la porte est dans le passage, et l'intérieur reste dans l'emprise du bâtiment ;
 - le bâtiment, le passage et l'intérieur ne chevauchent aucune parcelle ni ses marges d'extension (`plotMargin = 2` en plus des buffers de 24 × 26) ;
@@ -149,7 +152,7 @@ Chaque bâtiment reçoit deux `PointLight` suspendus. `BuildingInteriorService` 
 | `src/ServerScriptService/City/DayNightService.luau` | Horloge et éclairage serveur, lampadaires, consommateurs, extension météo. |
 | `src/ServerScriptService/City/BuildingInteriorService.luau` | Barrière sud découpée, façades, passages et intérieurs meublés et éclairés des trois bâtiments. |
 | `src/StarterPlayerScripts/Controllers/CityController.luau` | Animation locale des véhicules et des piétons (une seule boucle `Heartbeat`). |
-| `tests/city_living_spec.luau` | 18 tests Lune de la ville vivante. |
+| `tests/city_living_spec.luau` | 19 tests Lune de la ville vivante. |
 
 ### Branchements
 
@@ -164,7 +167,7 @@ Aucun autre service n'est modifié. Les parcelles, la sélection des terrains, l
 
 ## F. Tests
 
-`tests/city_living_spec.luau` ajoute 18 cas à `tests/run.luau`. Tous appellent les vrais modules de production et lisent `World.model.json` pour les coordonnées réelles.
+`tests/city_living_spec.luau` ajoute 19 cas à `tests/run.luau`. Tous appellent les vrais modules de production et lisent `World.model.json` pour les coordonnées réelles. Les configurations de règles sont assemblées par `buildConfig` de chaque module, comme dans les services.
 
 **Circulation (6 cas)**
 
@@ -175,29 +178,30 @@ Aucun autre service n'est modifié. Les parcelles, la sélection des terrains, l
 5. Nettoyage des véhicules supprimés (`pruneTracked`).
 6. Cap interpolé sans saut (`smoothHeading`).
 
-**Piétons (4 cas)**
+**Piétons (5 cas)**
 
 7. Itinéraires valides sur trottoirs, hors obstacles et parcelles (`validateRoute`).
 8. Plan de peuplement configurable et déplacements déterministes (`planPedestrians`, `getPose`).
-9. Gestion des blocages : `dt` invalide, retour d'onglet, reprise (`stepWalker`).
-10. Nettoyage des PNJ supprimés (`pruneWalkers`).
+9. Synchronisation entre joueurs : époque partagée, joueur qui rejoint plus tard ou un tour plus tard (`getSharedElapsed`, `createWalker`).
+10. Gestion des blocages : `dt` invalide, retour d'onglet, reprise (`stepWalker`).
+11. Nettoyage des PNJ supprimés (`pruneWalkers`).
 
 **Bâtiments (3 cas)**
 
-11. Trois bâtiments accessibles présents dans `World.model.json`.
-12. Entrées et sorties, passages et absence de chevauchement avec les parcelles (`validateBuilding`, `validateConfig`).
-13. Barrière sud réelle et découpage en segments étanches (`getBarrierSegments` comparé à `SouthBarrier`).
+12. Trois bâtiments accessibles présents dans `World.model.json`.
+13. Entrées et sorties, passages et absence de chevauchement avec les parcelles (`validateBuilding`, `validateConfig`).
+14. Barrière sud réelle et découpage en segments étanches (`getBarrierSegments` comparé à `SouthBarrier`).
 
 **Jour/nuit (4 cas)**
 
-14. Durée du cycle : 10 min jour, 5 min nuit, 15 min total.
-15. Transitions progressives et boucle sans saut.
-16. État des lampadaires et des lumières intérieures (`isLampOn`, `isInteriorLit`).
-17. Synchronisation de l'heure et joueur qui rejoint en cours de partie (`getElapsed`, `wrapElapsed`).
+15. Durée du cycle : 10 min jour, 5 min nuit, 15 min total.
+16. Transitions progressives et boucle sans saut.
+17. État des lampadaires et des lumières intérieures (`isLampOn`, `isInteriorLit`).
+18. Synchronisation de l'heure et joueur qui rejoint en cours de partie (`getElapsed`, `wrapElapsed`).
 
 **Météo (1 cas)**
 
-18. Modificateur borné, sans changer l'heure ni la période (`sanitizeWeatherModifier`, `applyWeatherModifier`).
+19. Modificateur borné, sans changer l'heure ni la période (`sanitizeWeatherModifier`, `applyWeatherModifier`).
 
 ### Réparation des tests de `main`
 

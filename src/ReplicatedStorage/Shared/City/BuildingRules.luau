@@ -242,4 +242,19 @@ function BuildingRules.validateConfig(config: any): { string }
 	return errors
 end
 
+-- Assemble la configuration complète attendue par les règles à partir de Config.City.
+-- Partagée par BuildingInteriorService et les tests, pour tester exactement ce que le service utilise.
+function BuildingRules.buildConfig(cityConfig: any): any
+	local buildings = cityConfig.Buildings
+	return {
+		wallThickness = buildings.wallThickness,
+		backWallThickness = buildings.backWallThickness,
+		plotMargin = buildings.plotMargin,
+		sidewalk = buildings.sidewalk,
+		barrier = buildings.barrier,
+		buildings = buildings.buildings,
+		plots = cityConfig.PLOTS,
+	}
+end
+
 return BuildingRules

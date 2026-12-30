@@ -2052,15 +2052,7 @@ function BuildingInteriorService.init()
 	lights = {}
 
 	local buildingsConfig = CityConfig.Buildings
-	local ruleConfig: any = {
-		wallThickness = buildingsConfig.wallThickness,
-		backWallThickness = buildingsConfig.backWallThickness,
-		plotMargin = buildingsConfig.plotMargin,
-		sidewalk = buildingsConfig.sidewalk,
-		barrier = buildingsConfig.barrier,
-		buildings = buildingsConfig.buildings,
-		plots = CityConfig.PLOTS,
-	}
+	local ruleConfig: any = BuildingRules.buildConfig(CityConfig)
 	for _, err in BuildingRules.validateConfig(ruleConfig) do
 		warn("BuildingInteriorService : " .. err)
 	end

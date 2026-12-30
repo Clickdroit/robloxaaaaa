@@ -101,10 +101,17 @@ local function addPedestrian(model: Model)
 			limbs[name] = part
 		end
 	end
+	-- Époque partagée : le piéton est placé là où les autres joueurs le voient au même instant.
+	local elapsedOffset: number = 0
+	local epochValue = Workspace:GetAttribute("CityPedestrianEpoch")
+	if type(epochValue) == "number" then
+		local cycleTotal = PedestrianRules.buildCycle(route, CityConfig.Pedestrians.walkSpeed).total
+		elapsedOffset = PedestrianRules.getSharedElapsed(Workspace:GetServerTimeNow(), epochValue, cycleTotal)
+	end
 	walkers[model] = {
 		model = model,
 		route = route,
-		walker = PedestrianRules.createWalker(route, CityConfig.Pedestrians.walkSpeed, fraction),
+		walker = PedestrianRules.createWalker(route, CityConfig.Pedestrians.walkSpeed, fraction, elapsedOffset),
 		limbs = limbs,
 		seed = seed % 17,
 	}
@@ -188,23 +195,36 @@ local function updatePedestrians(dt: number)
 	end
 end
 
+local function vehicleEntryAlive(entry: any): boolean
+	return entry.model.Parent ~= nil
+end
+
+local function walkerEntryAlive(entry: any): boolean
+	return entry.model.Parent ~= nil
+end
+
 local function pruneAll()
-	TrafficRules.pruneTracked(vehicles, function(entry: any): boolean
-		return entry.model.Parent ~= nil
-	end)
-	PedestrianRules.pruneWalkers(walkers, function(entry: any): boolean
-		return entry.model.Parent ~= nil
-	end)
+	TrafficRules.pruneTracked(vehicles, vehicleEntryAlive)
+	PedestrianRules.pruneWalkers(walkers, walkerEntryAlive)
 end
 
 function CityController.init()
 	if initialized then
 		return
 	end
+	-- Attente bornée : un dossier absent ou en retard ne bloque jamais le HUD.
+	local city = Workspace:WaitForChild("City", 10)
+	if not city or not city:IsA("Folder") then
+		warn("CityController : dossier Workspace.City introuvable")
+		return
+	end
+	local trafficFolder = city:WaitForChild("Traffic", 10)
+	local pedestriansFolder = city:WaitForChild("Pedestrians", 10)
+	if not trafficFolder or not pedestriansFolder then
+		warn("CityController : dossiers Traffic ou Pedestrians introuvables")
+		return
+	end
 	initialized = true
-	local city = Workspace:WaitForChild("City")
-	local trafficFolder = city:WaitForChild("Traffic")
-	local pedestriansFolder = city:WaitForChild("Pedestrians")
 
 	-- Véhicules et piétons déjà présents, puis ceux ajoutés plus tard.
 	local function registerFrom(instance: Instance)

@@ -46,47 +46,17 @@ local function findDescendant(node: any, name: string): any?
 	return nil
 end
 
+-- Mêmes configs que les services (assemblées par les règles elles-mêmes).
 local function trafficRuleConfig(): any
-	local traffic = CityConfig.Traffic
-	return {
-		maxVehicles = traffic.maxVehicles,
-		defaultSpeed = traffic.defaultSpeed,
-		minGap = traffic.minGap,
-		cornerRadius = traffic.cornerRadius,
-		fadeDistance = traffic.fadeDistance,
-		vehicleHalfWidth = traffic.vehicleHalfWidth,
-		roads = traffic.roads,
-		intersections = traffic.intersections,
-		colors = traffic.colors,
-		routes = traffic.routes,
-		plots = CityConfig.PLOTS,
-	}
+	return TrafficRules.buildConfig(CityConfig)
 end
 
 local function pedestrianRuleConfig(): any
-	local ped = CityConfig.Pedestrians
-	return {
-		walkSpeed = ped.walkSpeed,
-		bodyHalf = ped.bodyHalf,
-		maxWaitSeconds = ped.maxWaitSeconds,
-		maxStepSeconds = ped.maxStepSeconds,
-		walkable = ped.walkable,
-		obstacles = ped.obstacles,
-		plots = CityConfig.PLOTS,
-	}
+	return PedestrianRules.buildConfig(CityConfig)
 end
 
 local function buildingRuleConfig(): any
-	local buildings = CityConfig.Buildings
-	return {
-		wallThickness = buildings.wallThickness,
-		backWallThickness = buildings.backWallThickness,
-		plotMargin = buildings.plotMargin,
-		sidewalk = buildings.sidewalk,
-		barrier = buildings.barrier,
-		buildings = buildings.buildings,
-		plots = CityConfig.PLOTS,
-	}
+	return BuildingRules.buildConfig(CityConfig)
 end
 
 return function(harness: Harness.Harness)
@@ -374,6 +344,37 @@ return function(harness: Harness.Harness)
 			Assert.equals(pa.x, pb.x, "x identique")
 			Assert.equals(pa.z, pb.z, "z identique")
 		end
+	end)
+
+	harness:add("piétons : synchronisation entre joueurs (époque partagée)", function()
+		local config = pedestrianRuleConfig()
+		local route = CityConfig.Pedestrians.routes[2]
+		local walkSpeed = config.walkSpeed
+		local cycleTotal = PedestrianRules.buildCycle(route, walkSpeed).total
+		local epoch = 1000
+		local fraction = route.startFraction or 0
+		-- Joueur A présent à l'époque, joueur B qui rejoint 250 s plus tard.
+		local joinA = 1000
+		local joinB = 1250
+		local offsetA = PedestrianRules.getSharedElapsed(joinA, epoch, cycleTotal)
+		local offsetB = PedestrianRules.getSharedElapsed(joinB, epoch, cycleTotal)
+		local walkerA = PedestrianRules.createWalker(route, walkSpeed, fraction, offsetA)
+		local walkerB = PedestrianRules.createWalker(route, walkSpeed, fraction, offsetB)
+		-- Au même instant t = 1250, les deux joueurs voient le même piéton.
+		local poseA = PedestrianRules.stepWalker(walkerA, route, joinB - joinA, 1000)
+		Assert.equals(poseA.x, walkerB.pose.x, "x synchronisé")
+		Assert.equals(poseA.z, walkerB.pose.z, "z synchronisé")
+		Assert.equals(poseA.segment, walkerB.pose.segment, "segment synchronisé")
+		-- Un joueur qui rejoint un tour complet plus tard est encore au même endroit.
+		local joinC = joinB + cycleTotal
+		local offsetC = PedestrianRules.getSharedElapsed(joinC, epoch, cycleTotal)
+		local poseA2 = PedestrianRules.stepWalker(walkerA, route, joinC - joinB, 5000)
+		local walkerC = PedestrianRules.createWalker(route, walkSpeed, fraction, offsetC)
+		Assert.equals(poseA2.x, walkerC.pose.x, "x identique après un tour")
+		Assert.equals(poseA2.z, walkerC.pose.z, "z identique après un tour")
+		-- Décalage neutre si l'époque ou le cycle est invalide.
+		Assert.equals(PedestrianRules.getSharedElapsed(0 / 0, epoch, cycleTotal), 0, "époque NaN neutre")
+		Assert.equals(PedestrianRules.getSharedElapsed(5, 5, 0), 0, "cycle nul neutre")
 	end)
 
 	harness:add("piétons : gestion des blocages (dt invalide, retour d'onglet, reprise)", function()

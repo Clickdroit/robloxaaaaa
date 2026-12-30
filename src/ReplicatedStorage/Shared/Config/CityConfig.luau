@@ -36,14 +36,6 @@ CityConfig.PLOTS = {
 	},
 }
 
--- Limites de la zone jouable (périmètre intérieur des barrières invisibles).
-CityConfig.WORLD_BOUNDS = {
-	minX = -152,
-	maxX = 152,
-	minZ = -108,
-	maxZ = 102,
-}
-
 ------------------------------------------------------------------------------
 -- 1. Circulation (TrafficService)
 ------------------------------------------------------------------------------
@@ -246,7 +238,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row1_front_west",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.15,
 			waypoints = {
 				{ x = -121, z = -40.25, wait = 0 },
@@ -258,7 +250,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row1_front_center",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.4,
 			waypoints = {
 				{ x = -58, z = -40.25, wait = 0 },
@@ -271,7 +263,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row1_front_east",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.7,
 			waypoints = {
 				{ x = 121, z = -40.25, wait = 0 },
@@ -283,7 +275,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row2_front_west",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.2,
 			waypoints = {
 				{ x = -121, z = 66.7, wait = 0 },
@@ -295,7 +287,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row2_front_center",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.55,
 			waypoints = {
 				{ x = -58, z = 66.7, wait = 0 },
@@ -308,7 +300,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row2_front_east",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.8,
 			waypoints = {
 				{ x = 121, z = 66.7, wait = 0 },
@@ -320,7 +312,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "row2_back_center",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.3,
 			waypoints = {
 				{ x = -58, z = 19.3, wait = 0 },
@@ -332,7 +324,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "shops_promenade",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.1,
 			waypoints = {
 				{ x = -48, z = 99.9, wait = 0 },
@@ -346,7 +338,7 @@ CityConfig.Pedestrians = {
 		},
 		{
 			id = "shops_west",
-			y = 0.2,
+			y = 0.25,
 			startFraction = 0.65,
 			waypoints = {
 				{ x = -140, z = 99.9, wait = 0 },
