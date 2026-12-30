@@ -30,6 +30,10 @@ local specs: { { name: string, run: Spec } } = {
 		name = "Nouvelle ville : grille 2x4, périmètre et sélection des terrains",
 		run = require("./city_world_spec"),
 	},
+	{
+		name = "Ville vivante : circulation, piétons, bâtiments et cycle jour/nuit",
+		run = require("./city_living_spec"),
+	},
 }
 
 local totalPassed = 0

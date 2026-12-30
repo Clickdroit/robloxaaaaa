@@ -78,6 +78,7 @@ robloxaaaaa/
 ├── REGLAGES.md
 ├── docs/
 │   ├── GAMEPLAY.md
+│   ├── CITY_LIVING.md
 │   ├── ARCHITECTURE.md
 │   ├── CONFIGURATION.md
 │   ├── SAUVEGARDE_V7.md
@@ -95,12 +96,15 @@ robloxaaaaa/
 │   ├── builder_spec.luau
 │   ├── startup_spec.luau
 │   ├── construction_spec.luau
-│   └── progression_spec.luau
+│   ├── progression_spec.luau
+│   ├── city_world_spec.luau
+│   └── city_living_spec.luau
 └── src/
     ├── ReplicatedStorage/
     │   └── Shared/
     │       ├── Config/
     │       │   ├── init.luau
+    │       │   ├── CityConfig.luau
     │       │   ├── Constructions.luau
     │       │   ├── Customers.luau
     │       │   ├── Economy.luau
@@ -111,6 +115,11 @@ robloxaaaaa/
     │       │   ├── Reviews.luau
     │       │   ├── Startup.luau
     │       │   └── Ui.luau
+    │       ├── City/
+    │       │   ├── BuildingRules.luau
+    │       │   ├── DayNightRules.luau
+    │       │   ├── PedestrianRules.luau
+    │       │   └── TrafficRules.luau
     │       └── Remotes/
     │           ├── RequestUpgrade
     │           ├── RequestUnlock
@@ -172,6 +181,12 @@ robloxaaaaa/
     │   ├── SaveMigration.luau
     │   ├── ConstructionBuilder.luau
     │   └── PlayerStore.luau
+    │   ├── City/
+    │   │   ├── BuildingInteriorService.luau
+    │   │   ├── CityModels.luau
+    │   │   ├── DayNightService.luau
+    │   │   ├── PedestrianService.luau
+    │   │   └── TrafficService.luau
     ├── StarterGui/
     │   └── HudGui.model.json
     ├── StarterPlayerScripts/
@@ -187,6 +202,7 @@ robloxaaaaa/
     │       ├── PrestigeController.luau
     │       ├── RetentionController.luau
     │       ├── ShopController.luau
+    │       ├── CityController.luau
     │       └── UiFactory.luau
     └── Workspace/
         └── World.model.json
@@ -199,11 +215,23 @@ robloxaaaaa/
 | **stylua.toml** | Style de code Luau (tabulations, 120 colonnes, guillemets doubles) : `stylua --check src/`. |
 | **rokit.toml** | Outils de développement épinglés (Rokit) : Rojo 7.8.1, Selene 0.33.0, StyLua 2.7.0, luau-lsp 1.71.0, Lune 0.11.2 (`rokit install`). |
 | **tests/** | Tests hors Studio exécutés avec Lune (`lune run tests/run.luau`) : catalogue et contrats de lancement, schéma de sauvegarde v7 et migration v1 à v6, réparation des fiches v7 d'ancienne partie, sauvegarde de secours, interface de construction, règles du chantier de départ (repères, fondation offerte, récompenses uniques, sauvegarde des repères, reconnexion, ancien joueur), boutons physiques de construction (`construction_spec.luau` : prix, gardes serveur, anti-spam, Chef offert uniquement pendant `open_service`, sauvegarde/reconnexion, reconstruction sans doublons, legacy, solde final 50 €) et construction progressive (`progression_spec.luau` : étapes ordonnées et courtes, pièces majeures par étape, achat unique, interruption/erreur sans perte de possession, reconnexion en état final, isolation des parcelles, legacy, économie et solde 50 € inchangés). |
+| **tests/city_living_spec.luau** | Tests de la ville vivante (18 cas, suite « Ville vivante » de `tests/run.luau`) branchés sur les vrais modules de production et sur `World.model.json` : circulation (itinéraires, chaussées réelles, plafond et espacement, réapparition et fondu, nettoyage, cap), piétons (trottoirs et obstacles, peuplement et déterminisme, blocages, nettoyage), bâtiments (présence dans le monde, entrées et sorties sans chevauchement des parcelles, découpage réel de la barrière sud) et jour/nuit (durées, transitions et boucle, lampadaires et intérieurs, synchronisation et arrivée en cours de cycle, modificateur météo borné). |
 | **.luaurc** | Configuration Luau lue par `luau-lsp` : mode strict par défaut. |
 | **.gitignore** | Exclut les fichiers générés (dont `PizzeriaTycoon.rbxlx`), les journaux et les fichiers d'éditeur. |
 | **PizzeriaTycoon.rbxlx** | Lieu compilé par `rojo build default.project.json -o PizzeriaTycoon.rbxlx` ; généré et non versionné. |
 | **Config/init.luau** | Point d'entrée des réglages partagés serveur + client (`ReplicatedStorage.Shared.Config`) : ré-exporte la même API publique qu'avant (`Recipes`, `Employees`, `Upgrades`, `Prestige`, `Reviews`, commandes, prix, formats…) à partir des sous-modules thématiques. Les `require("Config")` existants ne changent pas. |
 | **Config/*.luau** | Sous-modules partagés : `Economy` (argent, début de partie, four, comptoir, présentoir, recettes, prix), `Employees` (Chef, Serveur, améliorations du restaurant), `Customers` (commandes, prix, capacité d'accueil), `PlotLayout` (parcelles), `Prestige` (Rebirths, Jetons Étoile, perks), `Retention` (récompenses quotidiennes), `Reviews` (limites d'affichage des avis et du classement), `Ui` (formatage des montants et des durées), `Constructions` et `Startup` (modules purs de la refonte tycoon, testables hors Studio avec Lune). |
+| **Config/CityConfig.luau** | Paramètres partagés de la ville vivante (module pur) : emprises des parcelles et limites du monde, chaussées, carrefours et itinéraires de circulation, zones marchables, obstacles et itinéraires des piétons, images clés du cycle jour/nuit (10 min de jour, 5 min de nuit), descriptif des trois bâtiments accessibles et de la barrière sud, bornes du futur modificateur météo (aucune météo active). Ré-exporté sous `Config.City` par `Config/init.luau`. |
+| **City/TrafficRules.luau** | Logique pure de la circulation (aucune API Roblox) : trajectoires arrondies (`buildPath`), position déterministe d'un véhicule (`getVehicleState`, `getCycle`), plan de répartition (`planVehicles`), validation des itinéraires (`validateRoute` : points sur une chaussée, virages dans un carrefour ou hors parcelle, aucun véhicule dans une parcelle), lissage du cap (`smoothHeading`) et nettoyage (`pruneTracked`). |
+| **City/PedestrianRules.luau** | Logique pure des piétons (aucune API Roblox) : horaire d'un itinéraire en boucle avec arrêts (`buildCycle`), pose à un instant donné (`getPose`), avancement protégé contre les blocages (`stepWalker`, pas de temps borné par `maxStepSeconds`), validation (`validateRoute` : trottoirs et place uniquement, corps hors obstacles et hors parcelles, arrêts bornés), peuplement (`planPedestrians`) et nettoyage (`pruneWalkers`). |
+| **City/DayNightRules.luau** | Logique pure du cycle jour/nuit (aucune API Roblox) : état complet par interpolation linéaire des images clés (`getState` : période, heure, luminosité, ambiance, atmosphère, `lampLevel`, `interiorLevel`, `nightFactor`), heure à partir de l'époque partagée (`getElapsed`, `wrapElapsed`), périodes (`getPeriod`), seuils des lampadaires et des intérieurs (`isLampOn`, `isInteriorLit`), signature d'état (`signature`) et point d'extension météo borné (`sanitizeWeatherModifier`, `applyWeatherModifier`). |
+| **City/BuildingRules.luau** | Logique pure des bâtiments accessibles (aucune API Roblox) : emprises (`getFootprint`, `getPassageRect`, `getInteriorRect`), ouvertures de la barrière sud (`getOpenings`, `getBarrierSegments` : segments principaux et linteaux invisibles), emprises des parcelles avec marge (`getPlotRects`) et validations (`validateBuilding`, `validateConfig` : entrée et sortie hors parcelle, passage continu du trottoir à la façade, porte dans le passage, aucun chevauchement avec les parcelles ni leurs extensions). |
+| **City/CityModels.luau** | Fabrique serveur des modèles décoratifs de la ville vivante : berlines (châssis, cabine vitrée, roues, phares, feux arrière) et piétons R6 fins avec accessoires variés. Pièces ancrées, sans collision ni requête physique ; aucun déplacement n'est répliqué. |
+| **City/TrafficService.luau** | Met en place les véhicules décoratifs : valide les itinéraires, répartit 7 véhicules (3 sur la boucle `perimeter`, 2 sur la boucle `center`, 2 sur la ligne `express`) dans `Workspace.City.Traffic`, pose les attributs `RouteId`, `StartOffset` (en secondes) et `VehicleSpeed` et publie l'époque partagée `Workspace.CityTrafficEpoch`. Aucune IA, aucune physique, aucune réplication de `CFrame`. |
+| **City/PedestrianService.luau** | Met en place les 10 piétons de ville (un par itinéraire en boucle) dans `Workspace.City.Pedestrians`, pose `RouteId`, `StartFraction` et `Seed`, publie `Workspace.CityPedestrianCount` et tient un registre pour supprimer proprement un PNJ ou tout nettoyer. Aucun script par PNJ, aucune boucle serveur, aucun `PathfindingService`. |
+| **City/DayNightService.luau** | Cycle jour/nuit centralisé et synchronisé : une horloge serveur (`Workspace.CityCycleEpoch`, `CityCycleDuration`), écriture de toutes les valeurs d'éclairage sur `Lighting` et son `Atmosphere` (donc répliquées à tous les joueurs, y compris en cours de nuit), attributs `CityPeriod`, `CityClockTime`, `CityNightFactor`, `CityLampLevel`, `CityInteriorLevel`, `CityWeatherActive` sur `Workspace` et sur chaque joueur à son arrivée (`syncPlayer`), pilotage des 16 lampadaires existants (`World.StreetFurniture.StreetLight_*`, `PointLight` enfant), prévenance des consommateurs enregistrés (`registerConsumer`, utilisée par les intérieurs), et point d'extension météo `setWeatherModifier` / `clearWeatherModifier` (aucune météo active). |
+| **City/BuildingInteriorService.luau** | Rend trois bâtiments décoratifs de la rangée sud accessibles sans téléportation : MERCATO (`Res_S3`), TOUR HORIZON (`Tower_S4`) et LES JARDINS (`Res_S5`). Découpe la barrière invisible `SouthBarrier` selon `BuildingRules` (quatre segments principaux et trois linteaux invisibles au-dessus des passages), retire le bloc massif du rez-de-chaussée (`GroundFloor` ou `Lobby`), construit une façade vitrée, une porte ouverte, un passage couvert et un intérieur meublé et éclairé (deux `PointLight` par bâtiment, intérieur suivant `interiorLevel` du cycle jour/nuit). Aucune interaction complexe : les bâtiments sont uniquement explorables. `destroyAll` retire tout ce qui a été créé. |
+| **Controllers/CityController.luau** | Contrôleur client de la ville vivante : une seule boucle `Heartbeat` pour tous les véhicules et tous les piétons. Véhicules : position et cap calculés à partir des attributs répliqués, de `Workspace.CityTrafficEpoch` et de `Workspace:GetServerTimeNow()` (`TrafficRules.getVehicleState`), fondu d'apparition et de disparition en bout d'itinéraire ouvert. Piétons : avancement par `PedestrianRules.stepWalker` (pas borné, réparation anti-blocage) et animation procédurale des bras et des jambes. Nettoyage des entrées dont le modèle a été supprimé. Aucune décision de jeu, aucun `CFrame` répliqué. |
 | **Config/Constructions.luau** | Catalogue central des constructions de la refonte tycoon (module pur) : liste ordonnée `LIST`, identifiants, prérequis, prix, zones, niveau de Prestige minimal, déblocages de zone et de recette (le Four débloque Margherita), `LEGACY_V1_OWNED` (constructions reconstituées des anciennes fiches), helpers `get`, `getPrice`, `prerequisitesMet`, `createOwned`, `createZones`. |
 | **Config/Startup.luau** | Contrats de lancement de la refonte tycoon (module pur) : `clear_lot` et `trace_slab` (repères physiques gravats/piquets), `first_stone` (fondation offerte), `raise_walls`, `kitchen` (four + comptoir), `open_service` (présentoir + Chef offert). Chaque contrat fixe ses conditions, sa récompense et ce qu'il débloque ; helpers `getStep`, `getActive`, `isCompleted`, `createState` (`completed`, `legacy`, `spots`). |
 | **ServerConfig/init.luau** | Point d'entrée des réglages réservés au serveur (`ServerStorage.ServerConfig`, jamais envoyés au client) : ré-exporte les modules ci-dessous. |
@@ -294,6 +322,8 @@ Les Developer Products passent par `MarketplaceService.ProcessReceipt`. Le reçu
 
 **Optimisation de l'interface et des effets.** `EventService` ne tourne que sur trois boucles `task.spawn` à attentes longues (60 à 220 s selon l'événement) ; il n'envoie que 2 messages par événement (`FireAllClients` au début et à la fin) et un seul `FireClient` pour le Critique Gastronomique. Tous les tweens, pop-ups et effets sont dessinés côté client à partir de payloads légers. `NotificationController` réutilise un pool de bannières (les nœuds Frame, UIStroke, UIPadding, TextLabel et UIScale sont créés une seule fois) au lieu de les recréer à chaque toast ; `PrestigeCelebrationView` crée le voile et la bannière une seule fois par HUD, annule la célébration précédente si un nouveau Prestige arrive, et déconnecte la connexion `Destroying` du HUD quand celui-ci est détruit. Les panneaux (`ShopController`, `RetentionController`, `PrestigeController`, `UiFactory`) sont construits une seule fois puis mis à jour sur place. Les deux anciennes boucles permanentes ont été supprimées : l'annulation de la confirmation de Prestige est un seul `task.delay` programmé à l'armement, et le compte à rebours d'avis ne tourne que lorsque le panneau d'avis est ouvert. `HudGui.model.json` ne contient **aucune image ni icône** (`ImageLabel`, `ImageButton`, `Texture` et `rbxassetid://` absents de l'UI ; seuls les sons d'`AudioController` utilisent des identifiants audio) : il n'y a donc aucune texture à réduire ou à regrouper en sprite sheet.
 
-**Réglages partagés et réglages serveur.** `ReplicatedStorage.Shared.Config` est un dossier de modules thématiques (`Economy`, `Employees`, `Customers`, `PlotLayout`, `Prestige`, `Retention`, `Reviews`, `Ui`, `Constructions`, `Startup`) dont `init.luau` ré-exporte l'API publique sous le nom `Config` : seuls les prix, coûts, recettes, bonus et textes utiles à l'affichage sont envoyés au client. Tout ce qui ne sert qu'au serveur (événements et leurs probabilités, monétisation, ambiance et ses formules, quêtes, rupture de série quotidienne, apparition des clients, seuils anti-triche, paramètres et formules d'avis, de réputation et de classement) est rangé dans `ServerStorage.ServerConfig` : le client ne les télécharge pas et ne peut pas les lire. Les serveurs qui en ont besoin font `require(ServerStorage:WaitForChild("ServerConfig"))`.
+**Ville vivante (PR #34).** La ville est purement décorative et indépendante des parcelles, des pizzerias et des sauvegardes. Le serveur construit les véhicules, les piétons et les intérieurs des trois bâtiments sud, puis publie des attributs et des époques (`Workspace.CityTrafficEpoch`, `Workspace.CityCycleEpoch`) ; le client anime localement les véhicules et les piétons à partir de `Workspace:GetServerTimeNow()` et des règles pures partagées (`TrafficRules`, `PedestrianRules`), sans réplication de `CFrame`, sans RemoteEvent et sans script par PNJ. Le cycle jour/nuit est décidé par le serveur : il écrit `Lighting` et `Atmosphere`, donc répliqués à tous les joueurs, allume les 16 lampadaires existants et règle les lumières intérieures des bâtiments. Les véhicules et les piétons n'ont ni collision ni requête physique et ne peuvent pas traverser une parcelle (validé par les règles et les tests). Aucun champ de sauvegarde n'est ajouté : le schéma v7 reste inchangé.
+
+**Réglages partagés et réglages serveur.** `ReplicatedStorage.Shared.Config` est un dossier de modules thématiques (`Economy`, `Employees`, `Customers`, `PlotLayout`, `Prestige`, `Retention`, `Reviews`, `Ui`, `Constructions`, `Startup`, `CityConfig`) dont `init.luau` ré-exporte l'API publique sous le nom `Config` : seuls les prix, coûts, recettes, bonus et textes utiles à l'affichage sont envoyés au client. Tout ce qui ne sert qu'au serveur (événements et leurs probabilités, monétisation, ambiance et ses formules, quêtes, rupture de série quotidienne, apparition des clients, seuils anti-triche, paramètres et formules d'avis, de réputation et de classement) est rangé dans `ServerStorage.ServerConfig` : le client ne les télécharge pas et ne peut pas les lire. Les serveurs qui en ont besoin font `require(ServerStorage:WaitForChild("ServerConfig"))`.
 
 Cette séparation évite de faire confiance au client pour les opérations qui influencent la progression ou l'économie du jeu.

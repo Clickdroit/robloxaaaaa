@@ -40,6 +40,7 @@ local NpcController = require(Controllers:WaitForChild("NpcController"))
 local OvenFlameController = require(Controllers:WaitForChild("OvenFlameController"))
 local ConstructionHologramController = require(Controllers:WaitForChild("ConstructionHologramController"))
 local PlotSelectionController = require(Controllers:WaitForChild("PlotSelectionController"))
+local CityController = require(Controllers:WaitForChild("CityController"))
 
 local RequestUpgrade = Remotes:WaitForChild("RequestUpgrade") :: RemoteEvent
 -- Effets éphémères (texte 3D, particules, bannière, son) : envoi non fiable, payload < 1000 octets.
@@ -91,6 +92,8 @@ OvenFlameController.init()
 ConstructionHologramController.init()
 -- Sélection du terrain en grille 2x4 à l'arrivée du joueur.
 PlotSelectionController.init(hud)
+-- Ville vivante : véhicules et piétons animés localement (calcul déterministe).
+CityController.init()
 
 -- L'argent est dans leaderstats ("Argent"), rempli par le serveur.
 local leaderstats = player:WaitForChild("leaderstats")

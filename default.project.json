@@ -66,6 +66,7 @@
       "Shared": {
         "$className": "Folder",
         "Config": { "$path": "src/ReplicatedStorage/Shared/Config" },
+        "City": { "$path": "src/ReplicatedStorage/Shared/City" },
         "HologramRules": { "$path": "src/ReplicatedStorage/Shared/HologramRules.luau" },
         "Remotes": {
           "$className": "Folder",
@@ -129,7 +130,8 @@
       "PlotService": { "$path": "src/ServerScriptService/PlotService.luau" },
       "PlotSelectionRules": { "$path": "src/ServerScriptService/PlotSelectionRules.luau" },
       "PrestigeService": { "$path": "src/ServerScriptService/PrestigeService.luau" },
-      "PlayerService": { "$path": "src/ServerScriptService/PlayerService.luau" }
+      "PlayerService": { "$path": "src/ServerScriptService/PlayerService.luau" },
+      "City": { "$path": "src/ServerScriptService/City" }
     },
 
     "StarterGui": {

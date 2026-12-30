@@ -13,6 +13,7 @@
 	- Constructions : catalogue des éléments constructibles (refonte tycoon) ;
 	- ConstructionSlots : emplacements physiques du terrain (refonte tycoon) ;
 	- Startup : contrats de lancement (compatibilité des sauvegardes) ;
+	- CityConfig : ville vivante (circulation, piétons, cycle jour/nuit, bâtiments accessibles) ;
 	- Ui : formatage des montants et des durées.
 
 	Les réglages réservés au serveur (événements, monétisation, ambiance, quêtes, formules
@@ -34,6 +35,7 @@ local Ui = require(script:WaitForChild("Ui"))
 local Constructions = require(script:WaitForChild("Constructions"))
 local ConstructionSlots = require(script:WaitForChild("ConstructionSlots"))
 local Startup = require(script:WaitForChild("Startup"))
+local CityConfig = require(script:WaitForChild("CityConfig"))
 
 local Config = {}
 
@@ -170,6 +172,12 @@ Config.Leaderboard = Reviews.Leaderboard
 Config.Constructions = Constructions
 Config.ConstructionSlots = ConstructionSlots
 Config.Startup = Startup
+
+------------------------------------------------------------------------------
+-- Ville vivante (CityConfig)
+------------------------------------------------------------------------------
+
+Config.City = CityConfig
 
 ------------------------------------------------------------------------------
 -- Affichage (Ui)
