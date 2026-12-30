@@ -28840,7 +28840,7 @@
             "Anchored": true,
             "CanCollide": true,
             "CanTouch": false,
-            "CanQuery": true,
+            "CanQuery": false,
             "CastShadow": false,
             "Massless": false,
             "Color": [
@@ -28880,7 +28880,7 @@
             "Anchored": true,
             "CanCollide": true,
             "CanTouch": false,
-            "CanQuery": true,
+            "CanQuery": false,
             "CastShadow": false,
             "Massless": false,
             "Color": [
@@ -28920,7 +28920,7 @@
             "Anchored": true,
             "CanCollide": true,
             "CanTouch": false,
-            "CanQuery": true,
+            "CanQuery": false,
             "CastShadow": false,
             "Massless": false,
             "Color": [
@@ -28960,7 +28960,7 @@
             "Anchored": true,
             "CanCollide": true,
             "CanTouch": false,
-            "CanQuery": true,
+            "CanQuery": false,
             "CastShadow": false,
             "Massless": false,
             "Color": [
