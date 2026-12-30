@@ -47,6 +47,11 @@ local ConstructionService = require(script.Parent:WaitForChild("ConstructionServ
 local ConstructionSlotService = require(script.Parent:WaitForChild("ConstructionSlotService"))
 local RestaurantService = require(script.Parent:WaitForChild("RestaurantService"))
 local PlayerService = require(script.Parent:WaitForChild("PlayerService"))
+local CityServices = script.Parent:WaitForChild("City")
+local BuildingInteriorService = require(CityServices:WaitForChild("BuildingInteriorService"))
+local DayNightService = require(CityServices:WaitForChild("DayNightService"))
+local TrafficService = require(CityServices:WaitForChild("TrafficService"))
+local PedestrianService = require(CityServices:WaitForChild("PedestrianService"))
 
 -- Demande de l'état de rétention, d'avis et de classement à l'arrivée du client (client -> serveur).
 local RequestRetentionState = Remotes:WaitForChild("RequestRetentionState") :: RemoteEvent
@@ -60,6 +65,14 @@ local STATE_REQUEST_COOLDOWN = 1
 
 -- Le sol doit être assez large pour toutes les parcelles (élargi avant toute construction).
 PlotService.init()
+
+-- Ville vivante (PR #34) : cycle jour/nuit d'abord (époque partagée et éclairage),
+-- puis intérieurs accessibles (branchés sur le cycle), circulation et piétons.
+-- Ces services sont indépendants des parcelles, des pizzerias et des sauvegardes.
+DayNightService.init()
+BuildingInteriorService.init()
+TrafficService.init()
+PedestrianService.init()
 
 -- Monétisation (MonetizationService.init) + RequestUpgrade / RequestUnlock.
 -- Les rappels évitent les dépendances circulaires entre EconomyService, PlotService et PrestigeService.

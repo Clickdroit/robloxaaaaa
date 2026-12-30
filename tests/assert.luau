@@ -71,6 +71,13 @@ function Assert.falsy(value: any, message: string?)
 	end
 end
 
+-- Alias lisibles utilisés par les spécifications de la ville (city_world_spec, city_living_spec).
+Assert.equals = Assert.equal
+Assert.isTrue = Assert.truthy
+Assert.isTruthy = Assert.truthy
+Assert.isFalse = Assert.falsy
+Assert.isFalsy = Assert.falsy
+
 function Assert.isNil(value: any, message: string?)
 	if value ~= nil then
 		error(string.format("%s : attendu nil, obtenu %s", message or "nil attendu", formatValue(value)), 2)

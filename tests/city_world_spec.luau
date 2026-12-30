@@ -205,52 +205,55 @@ return function(harness: Harness.Harness)
 	end)
 
 	harness:add("conservation de la progression indépendante du numéro de terrain", function()
-		local sample = SaveSchema.createDefault(Fixtures.deps)
-		sample.data.money = 1250
-		sample.data.upgrades.oven = 3
-		sample.v7.constructions.foundation = true
-		sample.v7.constructions.oven = true
+		local sample = Fixtures.newProfile()
+		sample.money = 1250
+		sample.upgrades.oven = 3
+		sample.constructions.foundation = true
+		sample.constructions.oven = true
 
 		-- Le schéma v7 ne stocke aucun numéro de terrain : la fiche reste identique quel que soit le slot choisi
-		local packed = SaveSchema.packRecord(sample, "session_1", 1000)
-		Assert.equals(packed.data.money, 1250, "argent conservé")
-		Assert.equals(packed.data.upgrades.oven, 3, "niveau four conservé")
-		Assert.isTrue(packed.v7.constructions.foundation == true, "fondation conservée")
-		Assert.isTrue(packed.v7.constructions.oven == true, "four conservé")
-		Assert.isTrue((packed.data :: any).slot == nil and (packed.v7 :: any).slot == nil, "aucun couplage au slot")
+		local base, v7 = SaveSchema.split(sample, Fixtures.deps)
+		Assert.equals(base.money, 1250, "argent conservé")
+		Assert.equals(base.upgrades.oven, 3, "niveau four conservé")
+		Assert.isTrue(v7.constructions.foundation == true, "fondation conservée")
+		Assert.isTrue(v7.constructions.oven == true, "four conservé")
+		Assert.isTrue((base :: any).slot == nil and (v7 :: any).slot == nil, "aucun couplage au slot")
 	end)
 
-	harness:add("barrières invisibles (CanQuery=false, CastShadow=false) et continuité dans World.model.json", function()
-		local raw = fs.readFile("src/Workspace/World.model.json")
-		local world = serde.decode("json", raw)
-		local barriersFolder: any = nil
-		for _, child in world.children do
-			if child.name == "PerimeterBarriers" then
-				barriersFolder = child
-				break
+	harness:add(
+		"barrières invisibles (CanQuery=false, CastShadow=false) et continuité dans World.model.json",
+		function()
+			local raw = fs.readFile("src/Workspace/World.model.json")
+			local world = serde.decode("json", raw)
+			local barriersFolder: any = nil
+			for _, child in world.children do
+				if child.name == "PerimeterBarriers" then
+					barriersFolder = child
+					break
+				end
 			end
+			Assert.isTrue(barriersFolder ~= nil, "dossier PerimeterBarriers présent")
+
+			local byName: { [string]: any } = {}
+			for _, b in barriersFolder.children do
+				byName[b.name] = b
+				Assert.equals(b.properties.Transparency, 1, "barrière invisible")
+				Assert.equals(b.properties.CanCollide, true, "barrière solide")
+				Assert.equals(b.properties.CanQuery, false, "CanQuery désactivé pour ne pas bloquer les raycasts")
+				Assert.equals(b.properties.CastShadow, false, "CastShadow désactivé")
+				Assert.isTrue(b.properties.Size[2] >= 100, "hauteur suffisante anti-saut")
+			end
+
+			Assert.isTrue(byName.NorthBarrier ~= nil, "NorthBarrier présente")
+			Assert.isTrue(byName.SouthBarrier ~= nil, "SouthBarrier présente")
+			Assert.isTrue(byName.WestBarrier ~= nil, "WestBarrier présente")
+			Assert.isTrue(byName.EastBarrier ~= nil, "EastBarrier présente")
+
+			local bounds = PlotLayout.WORLD_BOUNDS
+			local northSpanX = byName.NorthBarrier.properties.Size[1] / 2
+			Assert.isTrue(northSpanX >= math.abs(bounds.minX), "NorthBarrier couvre toute la largeur")
+			local westSpanZ = byName.WestBarrier.properties.Size[3] / 2
+			Assert.isTrue(westSpanZ >= (bounds.maxZ - bounds.minZ) / 2, "WestBarrier couvre toute la profondeur")
 		end
-		Assert.isTrue(barriersFolder ~= nil, "dossier PerimeterBarriers présent")
-
-		local byName: { [string]: any } = {}
-		for _, b in barriersFolder.children do
-			byName[b.name] = b
-			Assert.equals(b.properties.Transparency, 1, "barrière invisible")
-			Assert.equals(b.properties.CanCollide, true, "barrière solide")
-			Assert.equals(b.properties.CanQuery, false, "CanQuery désactivé pour ne pas bloquer les raycasts")
-			Assert.equals(b.properties.CastShadow, false, "CastShadow désactivé")
-			Assert.isTrue(b.properties.Size[2] >= 100, "hauteur suffisante anti-saut")
-		end
-
-		Assert.isTrue(byName.NorthBarrier ~= nil, "NorthBarrier présente")
-		Assert.isTrue(byName.SouthBarrier ~= nil, "SouthBarrier présente")
-		Assert.isTrue(byName.WestBarrier ~= nil, "WestBarrier présente")
-		Assert.isTrue(byName.EastBarrier ~= nil, "EastBarrier présente")
-
-		local bounds = PlotLayout.WORLD_BOUNDS
-		local northSpanX = byName.NorthBarrier.properties.Size[1] / 2
-		Assert.isTrue(northSpanX >= math.abs(bounds.minX), "NorthBarrier couvre toute la largeur")
-		local westSpanZ = byName.WestBarrier.properties.Size[3] / 2
-		Assert.isTrue(westSpanZ >= (bounds.maxZ - bounds.minZ) / 2, "WestBarrier couvre toute la profondeur")
-	end)
+	)
 end
